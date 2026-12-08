@@ -1,0 +1,113 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Cairo', sans-serif;
+    --font-sans: 'IBM Plex Sans Arabic', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html, body {
+    font-family: var(--font-sans);
+    background-color: #0B0E14;
+    color: #EDF1F7;
+    touch-action: pan-x pan-y;
+    overscroll-behavior-y: contain;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  @media (max-width: 1023px) {
+    input:not([type='range']):not([type='checkbox']):not([type='radio']),
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  /* Use Arabic-native IBM Plex Sans Arabic with tabular numerals so Arabic text never falls back to wide monospace glyphs */
+  .font-mono-nums {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Strict Latin/numeric monospace utility for coordinates & ticker symbols */
+  .font-code-mono {
+    font-family: var(--font-mono), var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars for dark tactical surfaces */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B0E14;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #242D3F;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #36435C;
+}
+
+/* GTA V Tactical Dark Map Styling for Leaflet */
+.gta-leaflet-map {
+  background: #13171e !important;
+  font-family: var(--font-sans) !important;
+}
+
+.gta-leaflet-map .leaflet-tile-pane {
+  filter: brightness(0.86) contrast(1.48) saturate(0.1);
+}
+
+.gta-leaflet-map .leaflet-div-icon {
+  background: transparent;
+  border: none;
+}
+
+.gta-leaflet-map .leaflet-control-attribution {
+  background: rgba(11, 14, 20, 0.72) !important;
+  color: #64748b !important;
+  font-size: 9px !important;
+  border-top-left-radius: 6px;
+}
+
+.gta-leaflet-map .leaflet-control-attribution a {
+  color: #94a3b8 !important;
+}
+
+/* MapLibre GL GTA V Dark Tactical Map Overrides */
+.gta-maplibre-container .maplibregl-ctrl-attrib {
+  background: rgba(11, 14, 20, 0.72) !important;
+  color: #64748b !important;
+  font-size: 9px !important;
+  border-top-left-radius: 6px;
+}
+
+.gta-maplibre-container .maplibregl-ctrl-attrib a {
+  color: #94a3b8 !important;
+}
+
+.gta-maplibre-container .maplibregl-canvas {
+  outline: none;
+}
+
+

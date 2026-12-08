@@ -1,0 +1,1265 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  type Timestamp,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import type {
+  Achievement,
+  ChatMessage,
+  ClubGoal,
+  InstantSnap,
+  LexiconWord,
+  LoreDistrict,
+  LoreEventMarker,
+  Member,
+  MemberId,
+  PresenceCode,
+  PrivatePost,
+  TradeUpdate,
+  UnResolution,
+  UnVoteChoice,
+  VoteValue,
+  WalletTransaction,
+} from '../types/club';
+
+export const CLUB_ID = 'el-coach-main';
+const VALID_SEATS: MemberId[] = ['rashid', 'sultan', 'fahad'];
+const FALLBACK_AVATAR = '/src/assets/images/el_coach_sunglasses_1796474667002.jpg';
+const FALLBACK_SNAP = '/src/assets/images/instant_rooftop_night_1796428451052.jpg';
+
+function clampText(val: string | undefined, max: number, fallback = ''): string {
+  const s = (val ?? fallback).trim();
+  return s.length > max ? s.slice(0, max) : s;
+}
+
+const SAFE_BOUNDED_DATA_URL_RE =
+  /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+function sanitizeImageUrl(url: string | undefined, fallback: string): string {
+  const raw = (url ?? '').trim();
+  if (!raw) {
+    return fallback;
+  }
+  if (raw.startsWith('data:')) {
+    if (raw.length <= 240_000 && SAFE_BOUNDED_DATA_URL_RE.test(raw)) {
+      return raw;
+    }
+    return fallback;
+  }
+  return raw.slice(0, 1024);
+}
+
+function tsMillis(val: unknown): number {
+  if (val && typeof val === 'object' && 'toMillis' in val && typeof (val as Timestamp).toMillis === 'function') {
+    return (val as Timestamp).toMillis();
+  }
+  return 0;
+}
+
+export interface LocalClubSeedData {
+  tradingBalance: number;
+  personalFogMode: boolean;
+  districts: LoreDistrict[];
+  markers: LoreEventMarker[];
+  achievements: Achievement[];
+  transactions: WalletTransaction[];
+  trades: TradeUpdate[];
+  goals: ClubGoal[];
+  words: LexiconWord[];
+  resolutions: UnResolution[];
+  messages: ChatMessage[];
+  snaps: InstantSnap[];
+  posts: PrivatePost[];
+}
+
+export interface EnsureMembershipResult {
+  seatId: MemberId;
+  inviteOpen: boolean;
+  isOwnerOrAdmin: boolean;
+  createdNewClub: boolean;
+}
+
+let inFlightEnsureKey: string | null = null;
+let inFlightEnsurePromise: Promise<EnsureMembershipResult> | null = null;
+
+async function seedLocalWorkspaceToCloud(uid: string, seed: LocalClubSeedData): Promise<void> {
+  const tasks: Promise<void>[] = [];
+  seed.districts.slice(0, 25).forEach((d) => tasks.push(cloudCreateDistrict(uid, d)));
+  seed.markers.slice(0, 25).forEach((m) => tasks.push(cloudCreateMarker(uid, m)));
+  seed.achievements.slice(0, 25).forEach((a) => tasks.push(cloudCreateAchievement(uid, a)));
+  seed.transactions.slice(0, 25).forEach((t) => tasks.push(cloudCreateTransaction(uid, t)));
+  seed.trades.slice(0, 25).forEach((tr) => tasks.push(cloudCreateTrade(uid, tr)));
+  seed.goals.slice(0, 25).forEach((g) => tasks.push(cloudCreateGoal(uid, g)));
+  seed.words.slice(0, 25).forEach((w) => tasks.push(cloudCreateWord(uid, w)));
+  seed.resolutions.slice(0, 25).forEach((r) => tasks.push(cloudCreateResolution(uid, r)));
+  seed.messages.slice(0, 25).forEach((msg) => tasks.push(cloudCreateMessage(uid, msg)));
+  seed.snaps.slice(0, 25).forEach((sn) => tasks.push(cloudCreateSnap(uid, sn)));
+  seed.posts.slice(0, 25).forEach((p) => tasks.push(cloudCreatePost(uid, p)));
+  if (tasks.length > 0) {
+    await Promise.all(tasks);
+  }
+}
+
+export async function ensureClubMembershipAndSeats(
+  uid: string,
+  email: string,
+  preferredSeatId: MemberId,
+  defaultMembers: Member[],
+  localSeed?: LocalClubSeedData
+): Promise<EnsureMembershipResult> {
+  const key = `${uid}:${preferredSeatId}`;
+  if (inFlightEnsurePromise && inFlightEnsureKey === key) {
+    return inFlightEnsurePromise;
+  }
+
+  const run = (async (): Promise<EnsureMembershipResult> => {
+    const membershipPath = `clubs/${CLUB_ID}/memberships/${uid}`;
+    const clubPath = `clubs/${CLUB_ID}`;
+
+    let assignedSeat: MemberId = preferredSeatId;
+    let existingRole: 'admin' | 'member' = 'member';
+    let createdNewClub = false;
+
+    try {
+      const memberSnap = await getDoc(doc(db, 'clubs', CLUB_ID, 'memberships', uid));
+      if (memberSnap.exists()) {
+        const data = memberSnap.data();
+        if (VALID_SEATS.includes(data.memberSeatId)) {
+          assignedSeat = data.memberSeatId;
+        }
+        if (data.role === 'admin') {
+          existingRole = 'admin';
+        }
+      } else {
+        const targetRole: 'admin' | 'member' =
+          email === 'stfucinoo@gmail.com' ? 'admin' : 'member';
+        try {
+          await setDoc(doc(db, 'clubs', CLUB_ID, 'memberships', uid), {
+            clubId: CLUB_ID,
+            uid,
+            email: clampText(email, 254, 'member@elcoach.app'),
+            memberSeatId: preferredSeatId,
+            role: targetRole,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Club root document may not exist yet — create root workspace first, then membership
+          createdNewClub = true;
+          await setDoc(doc(db, 'clubs', CLUB_ID), {
+            id: CLUB_ID,
+            name: 'El Coach App',
+            ownerId: uid,
+            tradingBalance: Math.max(0, Number(localSeed?.tradingBalance ?? 0)),
+            personalFogMode: Boolean(localSeed?.personalFogMode ?? false),
+            inviteOpen: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          await setDoc(doc(db, 'clubs', CLUB_ID, 'memberships', uid), {
+            clubId: CLUB_ID,
+            uid,
+            email: clampText(email, 254, 'member@elcoach.app'),
+            memberSeatId: preferredSeatId,
+            role: targetRole,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        existingRole = targetRole;
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, membershipPath);
+    }
+
+    let inviteOpen = true;
+    let isOwnerOrAdmin = existingRole === 'admin' || email === 'stfucinoo@gmail.com';
+    try {
+      const clubSnap = await getDoc(doc(db, 'clubs', CLUB_ID));
+      if (clubSnap.exists()) {
+        const cdata = clubSnap.data();
+        inviteOpen = Boolean(cdata.inviteOpen ?? true);
+        if (cdata.ownerId === uid) isOwnerOrAdmin = true;
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, clubPath);
+    }
+
+    // Ensure the 3 squad seat documents exist in Firestore
+    const seatsPath = `clubs/${CLUB_ID}/squadSeats`;
+    try {
+      const seatsQuery = query(
+        collection(db, 'clubs', CLUB_ID, 'squadSeats'),
+        where('clubId', '==', CLUB_ID),
+        limit(10)
+      );
+      const existingSeatsSnap = await getDocs(seatsQuery);
+      const existingIds = new Set(existingSeatsSnap.docs.map((d) => d.id));
+
+      for (const member of defaultMembers) {
+        if (!existingIds.has(member.id)) {
+          await setDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', member.id), {
+            clubId: CLUB_ID,
+            id: member.id,
+            name: clampText(member.name, 60, member.id),
+            loreTitle: clampText(member.loreTitle, 80, 'عضو'),
+            deviceLabel: clampText(member.deviceLabel, 80, 'حساب عضو'),
+            bio: clampText(member.bio, 240),
+            avatarUrl: sanitizeImageUrl(member.avatarUrl, ''),
+            accentColor: clampText(member.accentColor, 20, '#E5A93C'),
+            presence: member.presence,
+            customStatus: clampText(member.customStatus, 160),
+            personalBalance: Math.max(0, member.personalBalance),
+            lat: member.location.lat,
+            lng: member.location.lng,
+            mapX: member.location.mapX,
+            mapY: member.location.mapY,
+            districtId: clampText(member.location.districtId, 128),
+            lorePlaceName: clampText(member.location.lorePlaceName, 160),
+            locationSource: member.location.source,
+            locationUpdatedAt: clampText(member.location.updatedAt, 60),
+            authorId: uid,
+            updatedBy: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, seatsPath);
+    }
+
+    if (createdNewClub && localSeed) {
+      await seedLocalWorkspaceToCloud(uid, localSeed);
+    }
+
+    return { seatId: assignedSeat, inviteOpen, isOwnerOrAdmin, createdNewClub };
+  })();
+
+  inFlightEnsureKey = key;
+  inFlightEnsurePromise = run.finally(() => {
+    if (inFlightEnsurePromise === run) {
+      inFlightEnsurePromise = null;
+      inFlightEnsureKey = null;
+    }
+  });
+  return inFlightEnsurePromise;
+}
+
+export interface CloudSyncCallbacks {
+  onWorkspace: (patch: { tradingBalance: number; personalFogMode: boolean; inviteOpen: boolean }) => void;
+  onSeats: (members: Member[]) => void;
+  onDistricts: (districts: LoreDistrict[]) => void;
+  onMarkers: (markers: LoreEventMarker[]) => void;
+  onAchievements: (achievements: Achievement[]) => void;
+  onTransactions: (transactions: WalletTransaction[]) => void;
+  onTrades: (trades: TradeUpdate[]) => void;
+  onGoals: (goals: ClubGoal[]) => void;
+  onWords: (words: LexiconWord[]) => void;
+  onResolutions: (resolutions: UnResolution[]) => void;
+  onMessages: (messages: ChatMessage[]) => void;
+  onSnaps: (snaps: InstantSnap[]) => void;
+  onPosts: (posts: PrivatePost[]) => void;
+}
+
+export function subscribeToClubWorkspace(
+  defaultMembers: Member[],
+  callbacks: CloudSyncCallbacks
+): Unsubscribe {
+  const unsubscribers: Unsubscribe[] = [];
+
+  // 1. Workspace doc
+  const clubPath = `clubs/${CLUB_ID}`;
+  unsubscribers.push(
+    onSnapshot(
+      doc(db, 'clubs', CLUB_ID),
+      (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data();
+        callbacks.onWorkspace({
+          tradingBalance: Number(d.tradingBalance ?? 0),
+          personalFogMode: Boolean(d.personalFogMode),
+          inviteOpen: Boolean(d.inviteOpen ?? true),
+        });
+      },
+      (error) => handleFirestoreError(error, OperationType.GET, clubPath)
+    )
+  );
+
+  // 2. Squad seats
+  const seatsPath = `clubs/${CLUB_ID}/squadSeats`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'squadSeats'), where('clubId', '==', CLUB_ID), limit(10)),
+      (snap) => {
+        const byId = new Map<string, Record<string, unknown>>();
+        snap.docs.forEach((docSnap) => byId.set(docSnap.id, docSnap.data()));
+        const merged = defaultMembers.map((base) => {
+          const d = byId.get(base.id);
+          if (!d) return base;
+          return {
+            ...base,
+            name: String(d.name ?? base.name),
+            loreTitle: String(d.loreTitle ?? base.loreTitle),
+            deviceLabel: String(d.deviceLabel ?? base.deviceLabel),
+            bio: typeof d.bio === 'string' ? d.bio : (base.bio ?? ''),
+            avatarUrl: d.avatarUrl !== undefined ? String(d.avatarUrl) : base.avatarUrl,
+            accentColor: String(d.accentColor ?? base.accentColor),
+            presence: (d.presence as PresenceCode) ?? base.presence,
+            customStatus: String(d.customStatus ?? ''),
+            personalBalance: Number(d.personalBalance ?? 0),
+            location: {
+              lat: Number(d.lat ?? base.location.lat),
+              lng: Number(d.lng ?? base.location.lng),
+              mapX: Number(d.mapX ?? base.location.mapX),
+              mapY: Number(d.mapY ?? base.location.mapY),
+              districtId: String(d.districtId ?? ''),
+              lorePlaceName: String(d.lorePlaceName ?? base.location.lorePlaceName),
+              source: (d.locationSource as 'manual' | 'gps') ?? 'manual',
+              updatedAt: String(d.locationUpdatedAt ?? base.location.updatedAt),
+            },
+          };
+        });
+        callbacks.onSeats(merged);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, seatsPath)
+    )
+  );
+
+  // 3. Districts
+  const districtsPath = `clubs/${CLUB_ID}/districts`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'districts'), where('clubId', '==', CLUB_ID), limit(100)),
+      (snap) => {
+        const list: LoreDistrict[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const coords = Array.isArray(d.coordinates)
+            ? d.coordinates.map((pt: { lat: number; lng: number }) => [Number(pt.lat), Number(pt.lng)] as [number, number])
+            : [];
+          return {
+            id: String(d.id ?? docSnap.id),
+            loreName: String(d.loreName ?? ''),
+            realAreaRef: String(d.realAreaRef ?? ''),
+            threatLevel: d.threatLevel ?? 'low',
+            riskSummary: String(d.riskSummary ?? ''),
+            loreNotes: String(d.loreNotes ?? ''),
+            sharedRevealed: Boolean(d.sharedRevealed),
+            revealedBy: Array.isArray(d.revealedBy) ? d.revealedBy : [],
+            crossedOut: Boolean(d.crossedOut),
+            crossedOutReason: d.crossedOutReason ? String(d.crossedOutReason) : undefined,
+            coordinates: coords,
+            centerLatLng: { lat: Number(d.centerLat ?? 35.697), lng: Number(d.centerLng ?? -0.633) },
+          };
+        });
+        callbacks.onDistricts(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, districtsPath)
+    )
+  );
+
+  // 4. Markers
+  const markersPath = `clubs/${CLUB_ID}/markers`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'markers'), where('clubId', '==', CLUB_ID), limit(200)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            title: String(d.title ?? ''),
+            category: d.category,
+            ownerId: d.ownerId ? (d.ownerId as MemberId) : undefined,
+            districtId: d.districtId ? String(d.districtId) : undefined,
+            lat: Number(d.lat),
+            lng: Number(d.lng),
+            mapX: Number(d.mapX),
+            mapY: Number(d.mapY),
+            description: String(d.description ?? ''),
+            rewardPoints: Number(d.rewardPoints ?? 0),
+            status: d.status ?? 'active',
+            crossedOut: Boolean(d.crossedOut),
+            crossedOutReason: d.crossedOutReason ? String(d.crossedOutReason) : undefined,
+            createdBy: d.createdBy,
+            timestamp: String(d.timestampLabel ?? 'الآن'),
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => b._ts - a._ts);
+        callbacks.onMarkers(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, markersPath)
+    )
+  );
+
+  // 5. Achievements
+  const achievementsPath = `clubs/${CLUB_ID}/achievements`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'achievements'), where('clubId', '==', CLUB_ID), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            title: String(d.title ?? ''),
+            description: String(d.description ?? ''),
+            authorId: d.authorSeatId as MemberId,
+            category: d.category,
+            createdAt: String(d.createdLabel ?? 'الآن'),
+            votes: (d.votes ?? {}) as Partial<Record<MemberId, VoteValue>>,
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => b._ts - a._ts);
+        callbacks.onAchievements(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, achievementsPath)
+    )
+  );
+
+  // 6. Transactions
+  const txPath = `clubs/${CLUB_ID}/transactions`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'transactions'), where('clubId', '==', CLUB_ID), limit(200)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            memberId: d.memberId as MemberId,
+            walletType: d.walletType,
+            direction: d.direction,
+            amount: Number(d.amount ?? 0),
+            note: String(d.note ?? ''),
+            createdAt: String(d.createdLabel ?? 'الآن'),
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => b._ts - a._ts);
+        callbacks.onTransactions(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, txPath)
+    )
+  );
+
+  // 7. Trades
+  const tradesPath = `clubs/${CLUB_ID}/trades`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'trades'), where('clubId', '==', CLUB_ID), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            authorId: d.authorSeatId as MemberId,
+            asset: String(d.asset ?? ''),
+            side: d.side,
+            pnlChange: Number(d.pnlChange ?? 0),
+            summary: String(d.summary ?? ''),
+            createdAt: String(d.createdLabel ?? 'الآن'),
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => b._ts - a._ts);
+        callbacks.onTrades(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, tradesPath)
+    )
+  );
+
+  // 8. Goals
+  const goalsPath = `clubs/${CLUB_ID}/goals`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'goals'), where('clubId', '==', CLUB_ID), limit(50)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            title: String(d.title ?? ''),
+            description: String(d.description ?? ''),
+            category: d.category,
+            currentValue: Number(d.currentValue ?? 0),
+            targetValue: Number(d.targetValue ?? 1),
+            unit: String(d.unit ?? ''),
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => b._ts - a._ts);
+        callbacks.onGoals(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, goalsPath)
+    )
+  );
+
+  // 9. Lexicon Words
+  const wordsPath = `clubs/${CLUB_ID}/words`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'words'), where('clubId', '==', CLUB_ID), limit(150)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            term: String(d.term ?? ''),
+            meaning: String(d.meaning ?? ''),
+            example: String(d.example ?? ''),
+            loreContext: String(d.loreContext ?? ''),
+            authorId: d.authorSeatId as MemberId,
+            monthKey: String(d.monthKey ?? ''),
+            createdAt: String(d.createdLabel ?? 'الآن'),
+            ratings: (d.ratings ?? {}) as Partial<Record<MemberId, number>>,
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => b._ts - a._ts);
+        callbacks.onWords(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, wordsPath)
+    )
+  );
+
+  // 10. UN Resolutions
+  const resolutionsPath = `clubs/${CLUB_ID}/resolutions`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'resolutions'), where('clubId', '==', CLUB_ID), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            title: String(d.title ?? ''),
+            description: String(d.description ?? ''),
+            authorId: d.authorSeatId as MemberId,
+            monthKey: String(d.monthKey ?? ''),
+            createdAt: String(d.createdLabel ?? 'الآن'),
+            votes: (d.votes ?? {}) as Partial<Record<MemberId, UnVoteChoice>>,
+            vetoedBy: d.vetoedBy ? (d.vetoedBy as MemberId) : undefined,
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => b._ts - a._ts);
+        callbacks.onResolutions(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, resolutionsPath)
+    )
+  );
+
+  // 11. Chat Messages (chronological ascending)
+  const messagesPath = `clubs/${CLUB_ID}/messages`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'messages'), where('clubId', '==', CLUB_ID), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            senderId: d.senderId as MemberId,
+            text: String(d.text ?? ''),
+            createdAt: String(d.createdLabel ?? 'الآن'),
+            encryptedTag: String(d.encryptedTag ?? 'E2EE'),
+            reactions: Array.isArray(d.reactions) ? (d.reactions as MemberId[]) : [],
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => a._ts - b._ts || a.id.localeCompare(b.id));
+        callbacks.onMessages(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, messagesPath)
+    )
+  );
+
+  // 12. Instant Snaps
+  const snapsPath = `clubs/${CLUB_ID}/snaps`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'snaps'), where('clubId', '==', CLUB_ID), limit(50)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            senderId: d.senderId as MemberId,
+            caption: String(d.caption ?? ''),
+            imageUrl: String(d.imageUrl ?? FALLBACK_SNAP),
+            districtName: String(d.districtName ?? ''),
+            createdAt: String(d.createdLabel ?? 'الآن'),
+            reactions: Array.isArray(d.reactions) ? (d.reactions as MemberId[]) : [],
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => b._ts - a._ts);
+        callbacks.onSnaps(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, snapsPath)
+    )
+  );
+
+  // 13. Private Posts
+  const postsPath = `clubs/${CLUB_ID}/posts`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'posts'), where('clubId', '==', CLUB_ID), limit(50)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id ?? docSnap.id),
+            authorId: d.authorSeatId as MemberId,
+            title: String(d.title ?? ''),
+            body: String(d.body ?? ''),
+            imageUrl: d.imageUrl ? String(d.imageUrl) : undefined,
+            createdAt: String(d.createdLabel ?? 'الآن'),
+            acknowledgedBy: Array.isArray(d.acknowledgedBy) ? (d.acknowledgedBy as MemberId[]) : [],
+            _ts: tsMillis(d.createdAt),
+          };
+        });
+        list.sort((a, b) => b._ts - a._ts);
+        callbacks.onPosts(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, postsPath)
+    )
+  );
+
+  return () => {
+    unsubscribers.forEach((unsub) => unsub());
+  };
+}
+
+// --- Cloud Mutation Helpers (strictly aligned to firebase-blueprint.json & firestore.rules) ---
+
+export async function cloudSwitchMemberSeat(uid: string, seatId: MemberId): Promise<void> {
+  const path = `clubs/${CLUB_ID}/memberships/${uid}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'memberships', uid), {
+      memberSeatId: seatId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudUpdateSeatProfile(
+  uid: string,
+  seatId: MemberId,
+  patch: {
+    name: string;
+    avatarUrl: string;
+    loreTitle?: string;
+    deviceLabel?: string;
+    bio?: string;
+  }
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/squadSeats/${seatId}`;
+  const payload: Record<string, unknown> = {
+    name: clampText(patch.name, 60),
+    avatarUrl: sanitizeImageUrl(patch.avatarUrl, ''),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.loreTitle !== undefined) {
+    payload.loreTitle = clampText(patch.loreTitle, 80);
+  }
+  if (patch.deviceLabel !== undefined) {
+    payload.deviceLabel = clampText(patch.deviceLabel, 80);
+  }
+  if (patch.bio !== undefined) {
+    payload.bio = clampText(patch.bio, 240);
+  }
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', seatId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudUpdateSeatPresence(
+  uid: string,
+  seatId: MemberId,
+  presence: PresenceCode,
+  customStatus: string
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/squadSeats/${seatId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', seatId), {
+      presence,
+      customStatus: clampText(customStatus, 160),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudUpdateSeatLocation(
+  uid: string,
+  seatId: MemberId,
+  loc: {
+    lat: number;
+    lng: number;
+    mapX: number;
+    mapY: number;
+    districtId: string;
+    lorePlaceName: string;
+    source: 'manual' | 'gps';
+    updatedAtLabel: string;
+  }
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/squadSeats/${seatId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', seatId), {
+      lat: loc.lat,
+      lng: loc.lng,
+      mapX: loc.mapX,
+      mapY: loc.mapY,
+      districtId: clampText(loc.districtId, 128),
+      lorePlaceName: clampText(loc.lorePlaceName, 160),
+      locationSource: loc.source,
+      locationUpdatedAt: clampText(loc.updatedAtLabel, 60),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudUpdateSeatBalance(
+  uid: string,
+  seatId: MemberId,
+  personalBalance: number
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/squadSeats/${seatId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', seatId), {
+      personalBalance: Math.max(0, Math.round(personalBalance)),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudSetWorkspaceFog(personalFogMode: boolean): Promise<void> {
+  const path = `clubs/${CLUB_ID}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID), {
+      personalFogMode,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudSetWorkspaceTradingBalance(tradingBalance: number): Promise<void> {
+  const path = `clubs/${CLUB_ID}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID), {
+      tradingBalance: Math.max(0, tradingBalance),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudSetInviteOpen(inviteOpen: boolean): Promise<void> {
+  const path = `clubs/${CLUB_ID}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID), {
+      inviteOpen,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudCreateDistrict(uid: string, district: LoreDistrict): Promise<void> {
+  const path = `clubs/${CLUB_ID}/districts/${district.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'districts', district.id), {
+      clubId: CLUB_ID,
+      id: district.id,
+      loreName: clampText(district.loreName, 80),
+      realAreaRef: clampText(district.realAreaRef, 120),
+      threatLevel: district.threatLevel,
+      riskSummary: clampText(district.riskSummary, 300),
+      loreNotes: clampText(district.loreNotes, 500),
+      sharedRevealed: district.sharedRevealed,
+      revealedBy: district.revealedBy.slice(0, 3),
+      crossedOut: Boolean(district.crossedOut),
+      crossedOutReason: clampText(district.crossedOutReason, 160),
+      coordinates: district.coordinates.slice(0, 40).map(([lat, lng]) => ({ lat, lng })),
+      centerLat: district.centerLatLng.lat,
+      centerLng: district.centerLatLng.lng,
+      authorId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudUpdateDistrict(
+  districtId: string,
+  patch: Partial<{
+    loreName: string;
+    realAreaRef: string;
+    threatLevel: LoreDistrict['threatLevel'];
+    riskSummary: string;
+    loreNotes: string;
+    coordinates: [number, number][];
+    centerLatLng: { lat: number; lng: number };
+    sharedRevealed: boolean;
+    revealedBy: MemberId[];
+    crossedOut: boolean;
+    crossedOutReason: string;
+  }>
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/districts/${districtId}`;
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.loreName !== undefined) payload.loreName = clampText(patch.loreName, 80);
+  if (patch.realAreaRef !== undefined) payload.realAreaRef = clampText(patch.realAreaRef, 120);
+  if (patch.threatLevel !== undefined) payload.threatLevel = patch.threatLevel;
+  if (patch.riskSummary !== undefined) payload.riskSummary = clampText(patch.riskSummary, 300);
+  if (patch.loreNotes !== undefined) payload.loreNotes = clampText(patch.loreNotes, 500);
+  if (patch.coordinates !== undefined) {
+    payload.coordinates = patch.coordinates.slice(0, 40).map(([lat, lng]) => ({ lat, lng }));
+  }
+  if (patch.centerLatLng !== undefined) {
+    payload.centerLat = patch.centerLatLng.lat;
+    payload.centerLng = patch.centerLatLng.lng;
+  }
+  if (patch.sharedRevealed !== undefined) payload.sharedRevealed = patch.sharedRevealed;
+  if (patch.revealedBy !== undefined) payload.revealedBy = patch.revealedBy.slice(0, 3);
+  if (patch.crossedOut !== undefined) payload.crossedOut = patch.crossedOut;
+  if (patch.crossedOutReason !== undefined) {
+    payload.crossedOutReason = clampText(patch.crossedOutReason, 160);
+  }
+
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'districts', districtId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudDeleteDistrict(districtId: string): Promise<void> {
+  const path = `clubs/${CLUB_ID}/districts/${districtId}`;
+  try {
+    await deleteDoc(doc(db, 'clubs', CLUB_ID, 'districts', districtId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function cloudCreateMarker(uid: string, marker: LoreEventMarker): Promise<void> {
+  const path = `clubs/${CLUB_ID}/markers/${marker.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'markers', marker.id), {
+      clubId: CLUB_ID,
+      id: marker.id,
+      title: clampText(marker.title, 100),
+      category: marker.category,
+      ownerId: marker.ownerId ?? '',
+      districtId: clampText(marker.districtId, 128),
+      lat: marker.lat,
+      lng: marker.lng,
+      mapX: marker.mapX ?? 50,
+      mapY: marker.mapY ?? 50,
+      description: clampText(marker.description, 400),
+      rewardPoints: Math.max(0, marker.rewardPoints),
+      status: marker.status,
+      crossedOut: Boolean(marker.crossedOut),
+      crossedOutReason: clampText(marker.crossedOutReason, 160),
+      createdBy: marker.createdBy,
+      authorId: uid,
+      timestampLabel: clampText(marker.timestamp, 60, 'الآن'),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudUpdateMarker(
+  markerId: string,
+  patch: Partial<{
+    title: string;
+    category: LoreEventMarker['category'];
+    ownerId: string;
+    description: string;
+    rewardPoints: number;
+    lat: number;
+    lng: number;
+    mapX: number;
+    mapY: number;
+    status: 'active' | 'completed';
+    crossedOut: boolean;
+    crossedOutReason: string;
+  }>
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/markers/${markerId}`;
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.title !== undefined) payload.title = clampText(patch.title, 100);
+  if (patch.category !== undefined) payload.category = patch.category;
+  if (patch.ownerId !== undefined) payload.ownerId = clampText(patch.ownerId, 32);
+  if (patch.description !== undefined) payload.description = clampText(patch.description, 400);
+  if (patch.rewardPoints !== undefined) payload.rewardPoints = Math.max(0, patch.rewardPoints);
+  if (patch.lat !== undefined) payload.lat = patch.lat;
+  if (patch.lng !== undefined) payload.lng = patch.lng;
+  if (patch.mapX !== undefined) payload.mapX = patch.mapX;
+  if (patch.mapY !== undefined) payload.mapY = patch.mapY;
+  if (patch.status !== undefined) payload.status = patch.status;
+  if (patch.crossedOut !== undefined) payload.crossedOut = patch.crossedOut;
+  if (patch.crossedOutReason !== undefined) {
+    payload.crossedOutReason = clampText(patch.crossedOutReason, 160);
+  }
+
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'markers', markerId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudDeleteMarker(markerId: string): Promise<void> {
+  const path = `clubs/${CLUB_ID}/markers/${markerId}`;
+  try {
+    await deleteDoc(doc(db, 'clubs', CLUB_ID, 'markers', markerId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function cloudCreateAchievement(uid: string, item: Achievement): Promise<void> {
+  const path = `clubs/${CLUB_ID}/achievements/${item.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'achievements', item.id), {
+      clubId: CLUB_ID,
+      id: item.id,
+      title: clampText(item.title, 120),
+      description: clampText(item.description, 500),
+      authorSeatId: item.authorId,
+      authorId: uid,
+      category: item.category,
+      createdLabel: clampText(item.createdAt, 60, 'الآن'),
+      votes: item.votes,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudVoteAchievement(
+  achievementId: string,
+  votes: Partial<Record<MemberId, VoteValue>>
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/achievements/${achievementId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'achievements', achievementId), {
+      votes,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudCreateTransaction(uid: string, tx: WalletTransaction): Promise<void> {
+  const path = `clubs/${CLUB_ID}/transactions/${tx.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'transactions', tx.id), {
+      clubId: CLUB_ID,
+      id: tx.id,
+      memberId: tx.memberId,
+      walletType: tx.walletType,
+      direction: tx.direction,
+      amount: Math.max(0, tx.amount),
+      note: clampText(tx.note, 200),
+      createdLabel: clampText(tx.createdAt, 60, 'الآن'),
+      authorId: uid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudCreateTrade(uid: string, trade: TradeUpdate): Promise<void> {
+  const path = `clubs/${CLUB_ID}/trades/${trade.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'trades', trade.id), {
+      clubId: CLUB_ID,
+      id: trade.id,
+      authorSeatId: trade.authorId,
+      authorId: uid,
+      asset: clampText(trade.asset, 40),
+      side: trade.side,
+      pnlChange: trade.pnlChange,
+      summary: clampText(trade.summary, 300),
+      createdLabel: clampText(trade.createdAt, 60, 'الآن'),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudCreateGoal(uid: string, goal: ClubGoal): Promise<void> {
+  const path = `clubs/${CLUB_ID}/goals/${goal.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'goals', goal.id), {
+      clubId: CLUB_ID,
+      id: goal.id,
+      title: clampText(goal.title, 100),
+      description: clampText(goal.description, 300),
+      category: goal.category,
+      currentValue: Math.max(0, goal.currentValue),
+      targetValue: Math.max(1, goal.targetValue),
+      unit: clampText(goal.unit, 30),
+      authorId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudUpdateGoalValue(goalId: string, currentValue: number): Promise<void> {
+  const path = `clubs/${CLUB_ID}/goals/${goalId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'goals', goalId), {
+      currentValue: Math.max(0, currentValue),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudCreateWord(uid: string, word: LexiconWord): Promise<void> {
+  const path = `clubs/${CLUB_ID}/words/${word.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'words', word.id), {
+      clubId: CLUB_ID,
+      id: word.id,
+      term: clampText(word.term, 80),
+      meaning: clampText(word.meaning, 300),
+      example: clampText(word.example, 300),
+      loreContext: clampText(word.loreContext, 200),
+      authorSeatId: word.authorId,
+      authorId: uid,
+      monthKey: clampText(word.monthKey, 20),
+      createdLabel: clampText(word.createdAt, 60, 'الآن'),
+      ratings: word.ratings,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudRateWord(
+  wordId: string,
+  ratings: Partial<Record<MemberId, number>>
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/words/${wordId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'words', wordId), {
+      ratings,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudCreateResolution(uid: string, resItem: UnResolution): Promise<void> {
+  const path = `clubs/${CLUB_ID}/resolutions/${resItem.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'resolutions', resItem.id), {
+      clubId: CLUB_ID,
+      id: resItem.id,
+      title: clampText(resItem.title, 120),
+      description: clampText(resItem.description, 500),
+      authorSeatId: resItem.authorId,
+      authorId: uid,
+      monthKey: clampText(resItem.monthKey, 20),
+      createdLabel: clampText(resItem.createdAt, 60, 'الآن'),
+      votes: resItem.votes,
+      vetoedBy: '',
+      status: 'active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudVoteResolution(
+  resolutionId: string,
+  votes: Partial<Record<MemberId, UnVoteChoice>>
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/resolutions/${resolutionId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'resolutions', resolutionId), {
+      votes,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudVetoResolution(resolutionId: string, vetoedBy: MemberId): Promise<void> {
+  const path = `clubs/${CLUB_ID}/resolutions/${resolutionId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'resolutions', resolutionId), {
+      vetoedBy,
+      status: 'vetoed',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudCreateMessage(uid: string, msg: ChatMessage): Promise<void> {
+  const path = `clubs/${CLUB_ID}/messages/${msg.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'messages', msg.id), {
+      clubId: CLUB_ID,
+      id: msg.id,
+      senderId: msg.senderId,
+      authorId: uid,
+      text: clampText(msg.text, 1000),
+      createdLabel: clampText(msg.createdAt, 40),
+      encryptedTag: clampText(msg.encryptedTag, 60),
+      reactions: msg.reactions.slice(0, 3),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudUpdateMessageReactions(
+  messageId: string,
+  reactions: MemberId[]
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/messages/${messageId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'messages', messageId), {
+      reactions: reactions.slice(0, 3),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudCreateSnap(uid: string, snap: InstantSnap): Promise<void> {
+  const path = `clubs/${CLUB_ID}/snaps/${snap.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'snaps', snap.id), {
+      clubId: CLUB_ID,
+      id: snap.id,
+      senderId: snap.senderId,
+      authorId: uid,
+      caption: clampText(snap.caption, 200),
+      imageUrl: sanitizeImageUrl(snap.imageUrl, FALLBACK_SNAP),
+      districtName: clampText(snap.districtName, 80),
+      createdLabel: clampText(snap.createdAt, 40, 'الآن'),
+      reactions: snap.reactions.slice(0, 3),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudUpdateSnapReactions(
+  snapId: string,
+  reactions: MemberId[]
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/snaps/${snapId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'snaps', snapId), {
+      reactions: reactions.slice(0, 3),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudCreatePost(uid: string, post: PrivatePost): Promise<void> {
+  const path = `clubs/${CLUB_ID}/posts/${post.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'posts', post.id), {
+      clubId: CLUB_ID,
+      id: post.id,
+      authorSeatId: post.authorId,
+      authorId: uid,
+      title: clampText(post.title, 120),
+      body: clampText(post.body, 1500),
+      imageUrl: sanitizeImageUrl(post.imageUrl, ''),
+      createdLabel: clampText(post.createdAt, 40, 'الآن'),
+      acknowledgedBy: post.acknowledgedBy.slice(0, 3),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudUpdatePostAck(
+  postId: string,
+  acknowledgedBy: MemberId[]
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/posts/${postId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'posts', postId), {
+      acknowledgedBy: acknowledgedBy.slice(0, 3),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}

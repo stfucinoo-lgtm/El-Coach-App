@@ -1,0 +1,379 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator grant document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "ClubWorkspace": {
+      "title": "ClubWorkspace",
+      "description": "Root workspace for El Coach App holding global shared fund balance, fog mode, and invite status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tradingBalance": { "type": "number" },
+        "personalFogMode": { "type": "boolean" },
+        "inviteOpen": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "tradingBalance", "personalFogMode", "inviteOpen", "createdAt", "updatedAt"]
+    },
+    "ClubMembership": {
+      "title": "ClubMembership",
+      "description": "PII-isolated authentication membership linking a verified Google account UID to one of the 3 closed squad seats.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "memberSeatId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "role": { "type": "string", "enum": ["admin", "member"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "uid", "email", "memberSeatId", "role", "createdAt", "updatedAt"]
+    },
+    "SquadSeat": {
+      "title": "SquadSeat",
+      "description": "Non-PII member tactical profile, presence, Oran coordinates, and personal wallet balance.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "loreTitle": { "type": "string", "maxLength": 80 },
+        "deviceLabel": { "type": "string", "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 240 },
+        "avatarUrl": { "type": "string", "maxLength": 240000 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "presence": { "type": "string", "enum": ["available", "busy", "mission", "trading", "enroute"] },
+        "customStatus": { "type": "string", "maxLength": 160 },
+        "personalBalance": { "type": "number" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "mapX": { "type": "number" },
+        "mapY": { "type": "number" },
+        "districtId": { "type": "string", "maxLength": 128 },
+        "lorePlaceName": { "type": "string", "maxLength": 160 },
+        "locationSource": { "type": "string", "enum": ["manual", "gps"] },
+        "locationUpdatedAt": { "type": "string", "maxLength": 60 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clubId", "id", "name", "loreTitle", "deviceLabel", "avatarUrl", "accentColor",
+        "presence", "customStatus", "personalBalance", "lat", "lng", "mapX", "mapY",
+        "districtId", "lorePlaceName", "locationSource", "locationUpdatedAt",
+        "authorId", "updatedBy", "createdAt", "updatedAt"
+      ]
+    },
+    "LoreDistrictDoc": {
+      "title": "LoreDistrictDoc",
+      "description": "Custom Oran tactical polygon zone with fog reveal state.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "loreName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "realAreaRef": { "type": "string", "maxLength": 120 },
+        "threatLevel": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "riskSummary": { "type": "string", "maxLength": 300 },
+        "loreNotes": { "type": "string", "maxLength": 500 },
+        "sharedRevealed": { "type": "boolean" },
+        "revealedBy": { "type": "array" },
+        "crossedOut": { "type": "boolean" },
+        "crossedOutReason": { "type": "string", "maxLength": 160 },
+        "coordinates": { "type": "array" },
+        "centerLat": { "type": "number" },
+        "centerLng": { "type": "number" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clubId", "id", "loreName", "realAreaRef", "threatLevel", "riskSummary",
+        "loreNotes", "sharedRevealed", "revealedBy", "crossedOut", "crossedOutReason",
+        "coordinates", "centerLat", "centerLng", "authorId", "createdAt", "updatedAt"
+      ]
+    },
+    "LoreMarkerDoc": {
+      "title": "LoreMarkerDoc",
+      "description": "Oran tactical marker pin (stadium, cafe, restaurant, shop, gaming, chill, home, etc.).",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": {
+          "type": "string",
+          "enum": ["stadium", "restaurant", "cafe", "shop", "gaming", "chill", "home", "meetup", "mission", "drop", "trade_meet", "lore_signal"]
+        },
+        "ownerId": { "type": "string", "maxLength": 32 },
+        "districtId": { "type": "string", "maxLength": 128 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "mapX": { "type": "number" },
+        "mapY": { "type": "number" },
+        "description": { "type": "string", "maxLength": 400 },
+        "rewardPoints": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "crossedOut": { "type": "boolean" },
+        "crossedOutReason": { "type": "string", "maxLength": 160 },
+        "createdBy": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestampLabel": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clubId", "id", "title", "category", "ownerId", "districtId", "lat", "lng",
+        "mapX", "mapY", "description", "rewardPoints", "status", "crossedOut",
+        "crossedOutReason", "createdBy", "authorId", "timestampLabel", "createdAt", "updatedAt"
+      ]
+    },
+    "AchievementDoc": {
+      "title": "AchievementDoc",
+      "description": "League achievement submission with peer votes.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "authorSeatId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["lore", "field", "finance", "discipline"] },
+        "createdLabel": { "type": "string", "maxLength": 60 },
+        "votes": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "title", "description", "authorSeatId", "authorId", "category", "createdLabel", "votes", "createdAt", "updatedAt"]
+    },
+    "WalletTransactionDoc": {
+      "title": "WalletTransactionDoc",
+      "description": "Immutable financial transaction for shared fund or personal wallet.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "walletType": { "type": "string", "enum": ["personal", "shared"] },
+        "direction": { "type": "string", "enum": ["in", "out"] },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdLabel": { "type": "string", "maxLength": 60 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "memberId", "walletType", "direction", "amount", "note", "createdLabel", "authorId", "createdAt"]
+    },
+    "TradeUpdateDoc": {
+      "title": "TradeUpdateDoc",
+      "description": "Trading journal entry logged by a member.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorSeatId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "asset": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "side": { "type": "string", "enum": ["long", "short", "note"] },
+        "pnlChange": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 300 },
+        "createdLabel": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "authorSeatId", "authorId", "asset", "side", "pnlChange", "summary", "createdLabel", "createdAt"]
+    },
+    "ClubGoalDoc": {
+      "title": "ClubGoalDoc",
+      "description": "Shared club goal with progress value.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "enum": ["finance", "trading", "map", "league"] },
+        "currentValue": { "type": "number" },
+        "targetValue": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 30 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "title", "description", "category", "currentValue", "targetValue", "unit", "authorId", "createdAt", "updatedAt"]
+    },
+    "LexiconWordDoc": {
+      "title": "LexiconWordDoc",
+      "description": "Squad lexicon word entry with monthly peer ratings.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "term": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "meaning": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "example": { "type": "string", "maxLength": 300 },
+        "loreContext": { "type": "string", "maxLength": 200 },
+        "authorSeatId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 20 },
+        "createdLabel": { "type": "string", "maxLength": 60 },
+        "ratings": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "term", "meaning", "example", "loreContext", "authorSeatId", "authorId", "monthKey", "createdLabel", "ratings", "createdAt", "updatedAt"]
+    },
+    "UnResolutionDoc": {
+      "title": "UnResolutionDoc",
+      "description": "United Nations squad council proposal with yes/no voting and monthly veto lock.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "authorSeatId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 20 },
+        "createdLabel": { "type": "string", "maxLength": 60 },
+        "votes": { "type": "object" },
+        "vetoedBy": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["active", "vetoed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "title", "description", "authorSeatId", "authorId", "monthKey", "createdLabel", "votes", "vetoedBy", "status", "createdAt", "updatedAt"]
+    },
+    "ChatMessageDoc": {
+      "title": "ChatMessageDoc",
+      "description": "Private squad room chat message.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdLabel": { "type": "string", "maxLength": 40 },
+        "encryptedTag": { "type": "string", "maxLength": 60 },
+        "reactions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "senderId", "authorId", "text", "createdLabel", "encryptedTag", "reactions", "createdAt", "updatedAt"]
+    },
+    "InstantSnapDoc": {
+      "title": "InstantSnapDoc",
+      "description": "Squad instant photo snap using URL/preset or size-bounded compressed JPEG/PNG/WebP data URI.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "imageUrl": { "type": "string", "maxLength": 240000 },
+        "districtName": { "type": "string", "maxLength": 80 },
+        "createdLabel": { "type": "string", "maxLength": 40 },
+        "reactions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "senderId", "authorId", "caption", "imageUrl", "districtName", "createdLabel", "reactions", "createdAt", "updatedAt"]
+    },
+    "PrivatePostDoc": {
+      "title": "PrivatePostDoc",
+      "description": "Private squad notice board post.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorSeatId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "imageUrl": { "type": "string", "maxLength": 240000 },
+        "createdLabel": { "type": "string", "maxLength": 40 },
+        "acknowledgedBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "authorSeatId", "authorId", "title", "body", "imageUrl", "createdLabel", "acknowledgedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Administrator registry for explicit role lookups."
+    },
+    "/clubs/{clubId}": {
+      "schema": { "$ref": "#/entities/ClubWorkspace" },
+      "description": "Root club workspace holding shared fund balance, fog state, and invite flag."
+    },
+    "/clubs/{clubId}/memberships/{memberUid}": {
+      "schema": { "$ref": "#/entities/ClubMembership" },
+      "description": "PII-isolated Google Auth UID to squad seat binding."
+    },
+    "/clubs/{clubId}/squadSeats/{seatId}": {
+      "schema": { "$ref": "#/entities/SquadSeat" },
+      "description": "Public tactical state for Yassine, Yasser, and Seifo."
+    },
+    "/clubs/{clubId}/districts/{districtId}": {
+      "schema": { "$ref": "#/entities/LoreDistrictDoc" },
+      "description": "Oran tactical map zones."
+    },
+    "/clubs/{clubId}/markers/{markerId}": {
+      "schema": { "$ref": "#/entities/LoreMarkerDoc" },
+      "description": "Oran map place markers."
+    },
+    "/clubs/{clubId}/achievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/AchievementDoc" },
+      "description": "League achievements and member votes."
+    },
+    "/clubs/{clubId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransactionDoc" },
+      "description": "Immutable shared & personal wallet ledger."
+    },
+    "/clubs/{clubId}/trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/TradeUpdateDoc" },
+      "description": "Trading journal updates."
+    },
+    "/clubs/{clubId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/ClubGoalDoc" },
+      "description": "Club goals and progress."
+    },
+    "/clubs/{clubId}/words/{wordId}": {
+      "schema": { "$ref": "#/entities/LexiconWordDoc" },
+      "description": "Squad lexicon entries and monthly peer ratings."
+    },
+    "/clubs/{clubId}/resolutions/{resolutionId}": {
+      "schema": { "$ref": "#/entities/UnResolutionDoc" },
+      "description": "UN council proposals, yes/no votes, and veto locks."
+    },
+    "/clubs/{clubId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessageDoc" },
+      "description": "Squad room chat messages."
+    },
+    "/clubs/{clubId}/snaps/{snapId}": {
+      "schema": { "$ref": "#/entities/InstantSnapDoc" },
+      "description": "Squad instant photo snaps."
+    },
+    "/clubs/{clubId}/posts/{postId}": {
+      "schema": { "$ref": "#/entities/PrivatePostDoc" },
+      "description": "Squad private board posts."
+    }
+  }
+}

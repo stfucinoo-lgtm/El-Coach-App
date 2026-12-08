@@ -1,0 +1,1989 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import {
+  AlertTriangle,
+  Check,
+  Compass,
+  Edit3,
+  Eye,
+  EyeOff,
+  Layers,
+  LocateFixed,
+  MapPin,
+  Move,
+  PenTool,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  Trash2,
+  Type,
+  Undo2,
+  Users,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import {
+  MARKER_CATALOG,
+  resolveMarkerVisuals,
+  SELECTABLE_MARKER_CATEGORIES,
+} from '../../data/markerCatalog';
+import { PRESENCE_META, THREAT_META } from '../../data/seedData';
+import {
+  computePolygonCentroid,
+  computeZoomMarkerScale,
+  findNearestDistrictId,
+  transformOpenFreeMapToGtaStyle,
+} from '../../logic/tacticalRules';
+import { useClub } from '../../store/ClubContext';
+import type { MarkerCategory, MemberId, ThreatLevel } from '../../types/club';
+import { MarkerCategoryPicker, MarkerGlyph } from './MarkerCategoryPicker';
+
+const ORAN_CENTER_LNG_LAT: [number, number] = [-0.6355, 35.6915];
+const ORAN_MAX_BOUNDS: [[number, number], [number, number]] = [
+  [-1.25, 35.30],
+  [-0.05, 36.02],
+];
+
+const ORAN_QUICK_PRESETS: {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+  zoom: number;
+}[] = [
+  { id: 'all', label: 'كامل وهران', lat: 35.71, lng: -0.58, zoom: 11 },
+  { id: 'bouamama', label: 'حي بوعمامة', lat: 35.6725, lng: -0.6480, zoom: 15.5 },
+  { id: 'center', label: 'وسط وهران', lat: 35.6975, lng: -0.6335, zoom: 15.5 },
+  { id: 'biredjir', label: 'بئر الجير', lat: 35.7120, lng: -0.5780, zoom: 15.5 },
+  { id: 'belgaid', label: 'بلقايد', lat: 35.7365, lng: -0.5335, zoom: 15 },
+  { id: 'essenia', label: 'السانيا', lat: 35.6470, lng: -0.6240, zoom: 14.5 },
+  { id: 'ainturck', label: 'عين الترك', lat: 35.7410, lng: -0.7520, zoom: 14.5 },
+  { id: 'arzew', label: 'أرزيو', lat: 35.8500, lng: -0.3170, zoom: 13.5 },
+];
+
+const THREAT_OPTIONS: ThreatLevel[] = ['low', 'medium', 'high', 'critical'];
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+type InteractionMode =
+  | 'browse'
+  | 'pin_member'
+  | 'add_marker'
+  | 'draw_zone'
+  | 'move_marker';
+
+type InspectorTab = 'markers' | 'zones';
+
+const ZONES_SOURCE_ID = 'coach-zones-source';
+const DRAFT_ZONE_SOURCE_ID = 'coach-draft-zone-source';
+
+interface SimpleGeoJsonFeature {
+  type: 'Feature';
+  properties: Record<string, unknown>;
+  geometry:
+    | { type: 'Polygon'; coordinates: [number, number][][] }
+    | { type: 'LineString'; coordinates: [number, number][] };
+}
+
+interface SimpleGeoJsonCollection {
+  type: 'FeatureCollection';
+  features: SimpleGeoJsonFeature[];
+}
+
+function emptyFeatureCollection(): SimpleGeoJsonCollection {
+  return { type: 'FeatureCollection', features: [] };
+}
+
+export function LoreMapSection() {
+  const {
+    members,
+    activeMember,
+    districts,
+    markers,
+    personalFogMode,
+    setPersonalFogMode,
+    toggleDistrictReveal,
+    addDistrict,
+    updateDistrict,
+    deleteDistrict,
+    toggleDistrictCrossedOut,
+    toggleMarkerStatus,
+    updateEventMarker,
+    deleteEventMarker,
+    toggleMarkerCrossedOut,
+    addEventMarker,
+    updateMemberManualLocation,
+    updateMemberGpsLocation,
+  } = useClub();
+
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const mapLoadedRef = useRef<boolean>(false);
+
+  const customMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const memberMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const vertexMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const draftVertexMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const crossMarkersRef = useRef<maplibregl.Marker[]>([]);
+
+  const [currentZoom, setCurrentZoom] = useState<number>(13);
+  const [activePresetId, setActivePresetId] = useState<string>('center');
+  const [mapReady, setMapReady] = useState<boolean>(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('markers');
+  const [showDisplayOptions, setShowDisplayOptions] = useState<boolean>(false);
+  const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>(
+    districts[0]?.id ?? null
+  );
+  const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(
+    markers[0]?.id ?? null
+  );
+  const [interactionMode, setInteractionMode] = useState<InteractionMode>('browse');
+  const [showZonesOverlay, setShowZonesOverlay] = useState<boolean>(true);
+  const [showStreetNames, setShowStreetNames] = useState<boolean>(false);
+  const [editingZoneShape, setEditingZoneShape] = useState<boolean>(false);
+  const [editingDistrictInfo, setEditingDistrictInfo] = useState<boolean>(false);
+  const [editingMarkerInfo, setEditingMarkerInfo] = useState<boolean>(false);
+  const [mapFeedback, setMapFeedback] = useState<string | null>(null);
+
+  // Drawing new flexible zone state
+  const [draftZonePoints, setDraftZonePoints] = useState<[number, number][]>([]);
+  const [draftNewZoneName, setDraftNewZoneName] = useState<string>('');
+  const [draftNewZoneThreat, setDraftNewZoneThreat] = useState<ThreatLevel>('low');
+
+  // Floating Add Marker form directly inside the map viewport
+  const [pendingLatLng, setPendingLatLng] = useState<{ lat: number; lng: number } | null>(
+    null
+  );
+  const [newMarkerTitle, setNewMarkerTitle] = useState<string>('');
+  const [newMarkerCategory, setNewMarkerCategory] = useState<MarkerCategory>('cafe');
+  const [newMarkerOwnerId, setNewMarkerOwnerId] = useState<MemberId>(activeMember.id);
+  const [newMarkerDesc, setNewMarkerDesc] = useState<string>('');
+  const [markerFilter, setMarkerFilter] = useState<MarkerCategory | 'all'>('all');
+
+  const selectedDistrict = useMemo(
+    () => districts.find((d) => d.id === selectedDistrictId) ?? districts[0] ?? null,
+    [districts, selectedDistrictId]
+  );
+
+  const selectedMarker = useMemo(
+    () => markers.find((m) => m.id === selectedMarkerId) ?? null,
+    [markers, selectedMarkerId]
+  );
+
+  const filteredMarkers = useMemo(
+    () =>
+      markerFilter === 'all'
+        ? markers
+        : markers.filter((m) => m.category === markerFilter),
+    [markers, markerFilter]
+  );
+
+  const [draftDistrictName, setDraftDistrictName] = useState<string>(
+    selectedDistrict?.loreName ?? ''
+  );
+  const [draftDistrictArea, setDraftDistrictArea] = useState<string>(
+    selectedDistrict?.realAreaRef ?? ''
+  );
+  const [draftDistrictRisk, setDraftDistrictRisk] = useState<string>(
+    selectedDistrict?.riskSummary ?? ''
+  );
+
+  const [draftMarkerTitle, setDraftMarkerTitle] = useState<string>(
+    selectedMarker?.title ?? ''
+  );
+  const [draftMarkerCategory, setDraftMarkerCategory] = useState<MarkerCategory>(
+    selectedMarker?.category ?? 'cafe'
+  );
+  const [draftMarkerOwnerId, setDraftMarkerOwnerId] = useState<MemberId>(
+    selectedMarker?.ownerId ?? activeMember.id
+  );
+  const [draftMarkerDesc, setDraftMarkerDesc] = useState<string>(
+    selectedMarker?.description ?? ''
+  );
+
+  const zoomMetrics = useMemo(() => computeZoomMarkerScale(currentZoom), [currentZoom]);
+
+  const selectDistrict = useCallback(
+    (districtId: string) => {
+      setSelectedDistrictId(districtId);
+      setInspectorTab('zones');
+      setEditingDistrictInfo(false);
+      const found = districts.find((d) => d.id === districtId);
+      if (found) {
+        setDraftDistrictName(found.loreName);
+        setDraftDistrictArea(found.realAreaRef);
+        setDraftDistrictRisk(found.riskSummary);
+      }
+    },
+    [districts]
+  );
+
+  const selectMarker = useCallback(
+    (markerId: string) => {
+      setSelectedMarkerId(markerId);
+      setInspectorTab('markers');
+      setEditingMarkerInfo(false);
+      const found = markers.find((m) => m.id === markerId);
+      if (found) {
+        setDraftMarkerTitle(found.title);
+        setDraftMarkerCategory(found.category);
+        setDraftMarkerOwnerId(found.ownerId ?? activeMember.id);
+        setDraftMarkerDesc(found.description);
+      }
+    },
+    [markers, activeMember.id]
+  );
+
+  const isDistrictRevealed = useCallback(
+    (districtId: string) => {
+      const d = districts.find((item) => item.id === districtId);
+      if (!d) return false;
+      return personalFogMode ? d.revealedBy.includes(activeMember.id) : d.sharedRevealed;
+    },
+    [districts, personalFogMode, activeMember.id]
+  );
+
+  const mapClickHandlerRef = useRef<
+    (lat: number, lng: number, clickedDistrictId?: string) => void
+  >(() => {});
+
+  mapClickHandlerRef.current = (lat: number, lng: number, clickedDistrictId?: string) => {
+    if (interactionMode === 'browse') {
+      if (clickedDistrictId) {
+        selectDistrict(clickedDistrictId);
+      }
+      return;
+    }
+
+    if (interactionMode === 'pin_member') {
+      const nearestId = findNearestDistrictId(lat, lng, districts);
+      const nearest = districts.find((d) => d.id === nearestId);
+      updateMemberManualLocation(
+        activeMember.id,
+        lat,
+        lng,
+        nearestId,
+        nearest ? `${nearest.loreName} · نقطة يدوية` : 'وهران · موقع محدد'
+      );
+      setInteractionMode('browse');
+      setMapFeedback(`تم تثبيت موقع ${activeMember.name} على الخريطة.`);
+      return;
+    }
+
+    if (interactionMode === 'add_marker') {
+      setPendingLatLng({ lat, lng });
+      setInteractionMode('browse');
+      setMapFeedback(null);
+      return;
+    }
+
+    if (interactionMode === 'move_marker' && selectedMarker) {
+      updateEventMarker(selectedMarker.id, {
+        lat: Math.round(lat * 100000) / 100000,
+        lng: Math.round(lng * 100000) / 100000,
+      });
+      setInteractionMode('browse');
+      setMapFeedback(`تم نقل «${selectedMarker.title}» إلى الموقع الجديد.`);
+      return;
+    }
+
+    if (interactionMode === 'draw_zone') {
+      setDraftZonePoints((prev) => [
+        ...prev,
+        [Math.round(lat * 100000) / 100000, Math.round(lng * 100000) / 100000],
+      ]);
+    }
+  };
+
+  const ensureOverlayLayers = useCallback((map: maplibregl.Map) => {
+    if (!map.getSource(ZONES_SOURCE_ID)) {
+      map.addSource(ZONES_SOURCE_ID, {
+        type: 'geojson',
+        data: emptyFeatureCollection(),
+      });
+    }
+    if (!map.getLayer('coach-zones-fill')) {
+      map.addLayer({
+        id: 'coach-zones-fill',
+        type: 'fill',
+        source: ZONES_SOURCE_ID,
+        paint: {
+          'fill-color': ['get', 'fillColor'],
+          'fill-opacity': ['get', 'fillOpacity'],
+        },
+      });
+    }
+    if (!map.getLayer('coach-zones-line-solid')) {
+      map.addLayer({
+        id: 'coach-zones-line-solid',
+        type: 'line',
+        source: ZONES_SOURCE_ID,
+        filter: ['!=', ['get', 'isDashed'], true],
+        paint: {
+          'line-color': ['get', 'strokeColor'],
+          'line-width': ['get', 'strokeWidth'],
+        },
+      });
+    }
+    if (!map.getLayer('coach-zones-line-dashed')) {
+      map.addLayer({
+        id: 'coach-zones-line-dashed',
+        type: 'line',
+        source: ZONES_SOURCE_ID,
+        filter: ['==', ['get', 'isDashed'], true],
+        paint: {
+          'line-color': ['get', 'strokeColor'],
+          'line-width': ['get', 'strokeWidth'],
+          'line-dasharray': [3, 2],
+        },
+      });
+    }
+
+    if (!map.getSource(DRAFT_ZONE_SOURCE_ID)) {
+      map.addSource(DRAFT_ZONE_SOURCE_ID, {
+        type: 'geojson',
+        data: emptyFeatureCollection(),
+      });
+    }
+    if (!map.getLayer('coach-draft-zone-fill')) {
+      map.addLayer({
+        id: 'coach-draft-zone-fill',
+        type: 'fill',
+        source: DRAFT_ZONE_SOURCE_ID,
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: {
+          'fill-color': '#E5A93C',
+          'fill-opacity': 0.22,
+        },
+      });
+    }
+    if (!map.getLayer('coach-draft-zone-line')) {
+      map.addLayer({
+        id: 'coach-draft-zone-line',
+        type: 'line',
+        source: DRAFT_ZONE_SOURCE_ID,
+        paint: {
+          'line-color': '#E5A93C',
+          'line-width': 2.5,
+          'line-dasharray': [3, 2],
+        },
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!mapContainerRef.current || mapRef.current) return;
+
+    const initMap = async () => {
+      let styleObj: maplibregl.StyleSpecification | string;
+      try {
+        const res = await fetch('https://tiles.openfreemap.org/styles/dark');
+        if (!res.ok) throw new Error('Style fetch failed');
+        const rawStyle = (await res.json()) as Record<string, unknown>;
+        const transformed = transformOpenFreeMapToGtaStyle(rawStyle, {
+          showStreetNames: true,
+        }) as unknown as maplibregl.StyleSpecification;
+        transformed.layers = transformed.layers.map(
+          (layer: maplibregl.LayerSpecification) => {
+            if (
+              layer.id === 'highway_name_other' ||
+              layer.id === 'highway_name_motorway'
+            ) {
+              return {
+                ...layer,
+                layout: {
+                  ...(layer.layout ?? {}),
+                  visibility: 'none',
+                },
+              } as maplibregl.LayerSpecification;
+            }
+            return layer;
+          }
+        );
+        styleObj = transformed;
+      } catch {
+        styleObj = {
+          version: 8,
+          sources: {
+            esriDark: {
+              type: 'raster',
+              tiles: [
+                'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+              ],
+              tileSize: 256,
+              maxzoom: 16,
+              attribution: '&copy; Esri &copy; OpenStreetMap',
+            },
+          },
+          layers: [
+            {
+              id: 'esri-dark-base',
+              type: 'raster',
+              source: 'esriDark',
+            },
+          ],
+        };
+      }
+
+      if (cancelled || !mapContainerRef.current) return;
+
+      maplibregl.setWorkerUrl(maplibreWorkerUrl);
+
+      const map = new maplibregl.Map({
+        container: mapContainerRef.current,
+        style: styleObj,
+        center: ORAN_CENTER_LNG_LAT,
+        zoom: 13,
+        minZoom: 9.5,
+        maxZoom: 20,
+        maxBounds: ORAN_MAX_BOUNDS,
+        attributionControl: { compact: true },
+      });
+
+      mapRef.current = map;
+
+      map.on('load', () => {
+        if (cancelled) return;
+        ensureOverlayLayers(map);
+        mapLoadedRef.current = true;
+        setMapReady(true);
+      });
+
+      map.on('zoom', () => {
+        setCurrentZoom(Math.round(map.getZoom() * 10) / 10);
+      });
+
+      map.on('click', (ev: maplibregl.MapMouseEvent) => {
+        let clickedDistrictId: string | undefined;
+        if (map.getLayer('coach-zones-fill')) {
+          const hits = map.queryRenderedFeatures(ev.point, {
+            layers: ['coach-zones-fill'],
+          });
+          if (hits.length > 0) {
+            clickedDistrictId = hits[0].properties?.id as string | undefined;
+          }
+        }
+        mapClickHandlerRef.current(ev.lngLat.lat, ev.lngLat.lng, clickedDistrictId);
+      });
+    };
+
+    void initMap();
+
+    return () => {
+      cancelled = true;
+      mapLoadedRef.current = false;
+      customMarkersRef.current.forEach((m) => m.remove());
+      memberMarkersRef.current.forEach((m) => m.remove());
+      vertexMarkersRef.current.forEach((m) => m.remove());
+      draftVertexMarkersRef.current.forEach((m) => m.remove());
+      crossMarkersRef.current.forEach((m) => m.remove());
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
+    };
+  }, [ensureOverlayLayers]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    for (const layerId of ['highway_name_other', 'highway_name_motorway']) {
+      if (map.getLayer(layerId)) {
+        map.setLayoutProperty(
+          layerId,
+          'visibility',
+          showStreetNames ? 'visible' : 'none'
+        );
+      }
+    }
+  }, [showStreetNames, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.getCanvas().style.cursor = interactionMode === 'browse' ? 'grab' : 'crosshair';
+  }, [interactionMode, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    ensureOverlayLayers(map);
+
+    crossMarkersRef.current.forEach((m) => m.remove());
+    crossMarkersRef.current = [];
+
+    const source = map.getSource(ZONES_SOURCE_ID) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!source) return;
+
+    if (!showZonesOverlay) {
+      source.setData(emptyFeatureCollection());
+      return;
+    }
+
+    const features: SimpleGeoJsonFeature[] = [];
+
+    for (const district of districts) {
+      if (district.coordinates.length < 3) continue;
+      const revealed = isDistrictRevealed(district.id);
+      const threat = THREAT_META[district.threatLevel];
+      const isSelected = selectedDistrict?.id === district.id;
+
+      const ring: [number, number][] = district.coordinates.map(([lat, lng]) => [
+        lng,
+        lat,
+      ]);
+      ring.push(ring[0]);
+
+      features.push({
+        type: 'Feature',
+        properties: {
+          id: district.id,
+          fillColor: district.crossedOut
+            ? '#EF4444'
+            : revealed
+              ? threat.strokeColor
+              : '#0B0E14',
+          fillOpacity: district.crossedOut ? 0.18 : revealed ? 0.22 : 0.72,
+          strokeColor: district.crossedOut
+            ? '#EF4444'
+            : isSelected
+              ? '#FFFFFF'
+              : revealed
+                ? threat.strokeColor
+                : '#475569',
+          strokeWidth: isSelected ? 2.8 : 1.6,
+          isDashed: Boolean(district.crossedOut || !revealed),
+        },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [ring],
+        },
+      });
+
+      if (district.crossedOut) {
+        const centroid = computePolygonCentroid(district.coordinates);
+        const el = document.createElement('div');
+        el.style.pointerEvents = 'none';
+        el.innerHTML = `<div style="width:42px;height:42px;display:flex;align-items:center;justify-content:center;color:#EF4444;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.85));">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+            <line x1="5" y1="5" x2="19" y2="19"></line>
+            <line x1="19" y1="5" x2="5" y2="19"></line>
+          </svg>
+        </div>`;
+        const crossMarker = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([centroid.lng, centroid.lat])
+          .addTo(map);
+        crossMarkersRef.current.push(crossMarker);
+      }
+    }
+
+    source.setData({ type: 'FeatureCollection', features } as unknown as Parameters<
+      maplibregl.GeoJSONSource['setData']
+    >[0]);
+  }, [
+    mapReady,
+    districts,
+    showZonesOverlay,
+    selectedDistrict?.id,
+    isDistrictRevealed,
+    ensureOverlayLayers,
+  ]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    vertexMarkersRef.current.forEach((m) => m.remove());
+    vertexMarkersRef.current = [];
+
+    if (
+      !map ||
+      !mapLoadedRef.current ||
+      !editingZoneShape ||
+      !selectedDistrict ||
+      !showZonesOverlay
+    ) {
+      return;
+    }
+
+    const coords = selectedDistrict.coordinates;
+    coords.forEach(([lat, lng], idx) => {
+      const handleEl = document.createElement('div');
+      handleEl.title = 'اسحب لتغيير شكل المنطقة · انقر مرتين لحذف الزاوية';
+      handleEl.style.width = '16px';
+      handleEl.style.height = '16px';
+      handleEl.style.borderRadius = '9999px';
+      handleEl.style.background = '#E5A93C';
+      handleEl.style.border = '2px solid #0B0E14';
+      handleEl.style.boxShadow = '0 0 0 2px rgba(229,169,60,0.45)';
+      handleEl.style.cursor = 'move';
+
+      const vertexMarker = new maplibregl.Marker({
+        element: handleEl,
+        draggable: true,
+        anchor: 'center',
+      })
+        .setLngLat([lng, lat])
+        .addTo(map);
+
+      vertexMarker.on('dragend', () => {
+        const pos = vertexMarker.getLngLat();
+        const nextCoords = coords.map((pt, i): [number, number] =>
+          i === idx
+            ? [
+                Math.round(pos.lat * 100000) / 100000,
+                Math.round(pos.lng * 100000) / 100000,
+              ]
+            : pt
+        );
+        updateDistrict(selectedDistrict.id, { coordinates: nextCoords });
+      });
+
+      handleEl.addEventListener('dblclick', (ev) => {
+        ev.stopPropagation();
+        if (coords.length <= 3) {
+          setMapFeedback('يجب أن تحتوي المنطقة على 3 نقاط على الأقل.');
+          return;
+        }
+        const nextCoords = coords.filter((_, i) => i !== idx);
+        updateDistrict(selectedDistrict.id, { coordinates: nextCoords });
+      });
+
+      vertexMarkersRef.current.push(vertexMarker);
+
+      const next = coords[(idx + 1) % coords.length];
+      const midLat = (lat + next[0]) / 2;
+      const midLng = (lng + next[1]) / 2;
+      const midEl = document.createElement('button');
+      midEl.type = 'button';
+      midEl.title = 'إضافة زاوية جديدة';
+      midEl.textContent = '+';
+      midEl.style.width = '16px';
+      midEl.style.height = '16px';
+      midEl.style.borderRadius = '9999px';
+      midEl.style.background = '#1E293B';
+      midEl.style.border = '1.5px solid #38BDF8';
+      midEl.style.color = '#38BDF8';
+      midEl.style.fontSize = '11px';
+      midEl.style.lineHeight = '12px';
+      midEl.style.fontWeight = '700';
+      midEl.style.cursor = 'pointer';
+
+      midEl.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const nextCoords = [...coords];
+        nextCoords.splice(idx + 1, 0, [
+          Math.round(midLat * 100000) / 100000,
+          Math.round(midLng * 100000) / 100000,
+        ]);
+        updateDistrict(selectedDistrict.id, { coordinates: nextCoords });
+      });
+
+      const midMarker = new maplibregl.Marker({
+        element: midEl,
+        anchor: 'center',
+      })
+        .setLngLat([midLng, midLat])
+        .addTo(map);
+      vertexMarkersRef.current.push(midMarker);
+    });
+  }, [mapReady, editingZoneShape, selectedDistrict, showZonesOverlay, updateDistrict]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    draftVertexMarkersRef.current.forEach((m) => m.remove());
+    draftVertexMarkersRef.current = [];
+
+    if (!map || !mapLoadedRef.current) return;
+    const source = map.getSource(DRAFT_ZONE_SOURCE_ID) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!source) return;
+
+    if (interactionMode !== 'draw_zone' || draftZonePoints.length === 0) {
+      source.setData(emptyFeatureCollection());
+      return;
+    }
+
+    const features: SimpleGeoJsonFeature[] = [];
+    if (draftZonePoints.length >= 3) {
+      const ring: [number, number][] = draftZonePoints.map(([lat, lng]) => [lng, lat]);
+      ring.push(ring[0]);
+      features.push({
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'Polygon', coordinates: [ring] },
+      });
+    } else if (draftZonePoints.length >= 2) {
+      features.push({
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'LineString',
+          coordinates: draftZonePoints.map(([lat, lng]) => [lng, lat]),
+        },
+      });
+    }
+    source.setData({ type: 'FeatureCollection', features } as unknown as Parameters<
+      maplibregl.GeoJSONSource['setData']
+    >[0]);
+
+    draftZonePoints.forEach(([lat, lng], idx) => {
+      const el = document.createElement('div');
+      el.style.width = '20px';
+      el.style.height = '20px';
+      el.style.borderRadius = '9999px';
+      el.style.background = '#E5A93C';
+      el.style.color = '#0B0E14';
+      el.style.fontSize = '10px';
+      el.style.fontWeight = '800';
+      el.style.display = 'flex';
+      el.style.alignItems = 'center';
+      el.style.justifyContent = 'center';
+      el.style.border = '2px solid #0B0E14';
+      el.style.pointerEvents = 'none';
+      el.textContent = String(idx + 1);
+      const dm = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([lng, lat])
+        .addTo(map);
+      draftVertexMarkersRef.current.push(dm);
+    });
+  }, [mapReady, interactionMode, draftZonePoints]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    customMarkersRef.current.forEach((m) => m.remove());
+    customMarkersRef.current = [];
+
+    if (!map || !mapLoadedRef.current) return;
+
+    const { iconPx, showLabel } = zoomMetrics;
+
+    for (const marker of markers) {
+      if (markerFilter !== 'all' && marker.category !== markerFilter) continue;
+      const isSelected = marker.id === selectedMarkerId;
+      const crossed = Boolean(marker.crossedOut);
+      const completed = marker.status === 'completed';
+      const visuals = resolveMarkerVisuals(marker.category, marker.ownerId, members);
+      const accent = crossed ? '#EF4444' : completed ? '#22C55E' : visuals.color;
+      const bg = crossed ? '#2A1215' : completed ? '#13241B' : '#141923';
+      const svgInner = crossed
+        ? '<line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>'
+        : visuals.svgPath;
+
+      const svgSize = Math.max(13, Math.round(iconPx * 0.54));
+      const boxRadius = Math.max(6, Math.round(iconPx * 0.25));
+      const fontSize = Math.max(10, Math.min(13, Math.round(iconPx * 0.31)));
+      const showTitle = showLabel || isSelected;
+
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.setAttribute('aria-label', `مؤشر: ${marker.title}`);
+      el.style.display = 'flex';
+      el.style.flexDirection = 'column';
+      el.style.alignItems = 'center';
+      el.style.background = 'transparent';
+      el.style.border = 'none';
+      el.style.padding = '0';
+      el.style.cursor = 'pointer';
+      el.style.zIndex = isSelected ? '30' : '15';
+
+      el.innerHTML = `<div data-testid="marker-icon-box" style="width:${iconPx}px;height:${iconPx}px;border-radius:${boxRadius}px;background:${bg};border:2px solid ${
+        isSelected ? '#FFFFFF' : accent
+      };color:${accent};display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.7);${
+        isSelected ? 'outline:2px solid rgba(255,255,255,0.45);transform:scale(1.08);' : ''
+      }transition:all 150ms ease;">
+        <svg width="${svgSize}" height="${svgSize}" viewBox="0 0 24 24">${svgInner}</svg>
+      </div>
+      ${
+        showTitle
+          ? `<span style="margin-top:3px;padding:1px 6px;border-radius:4px;background:rgba(11,14,20,0.92);border:1px solid ${
+              isSelected ? accent : '#242D3F'
+            };color:${crossed ? '#FCA5A5' : '#EDF1F7'};font-size:${fontSize}px;font-weight:600;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;${
+              crossed ? 'text-decoration:line-through;' : ''
+            }">${escapeHtml(marker.title)}</span>`
+          : ''
+      }`;
+
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        selectMarker(marker.id);
+      });
+
+      const mm = new maplibregl.Marker({ element: el, anchor: 'top' })
+        .setLngLat([marker.lng, marker.lat])
+        .addTo(map);
+      customMarkersRef.current.push(mm);
+    }
+  }, [mapReady, markers, markerFilter, members, selectedMarkerId, zoomMetrics, selectMarker]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    memberMarkersRef.current.forEach((m) => m.remove());
+    memberMarkersRef.current = [];
+
+    if (!map || !mapLoadedRef.current) return;
+
+    const avatarPx = Math.max(24, Math.min(44, Math.round(zoomMetrics.iconPx * 0.96)));
+    const showName = currentZoom >= 12;
+
+    for (const member of members) {
+      const pMeta = PRESENCE_META[member.presence];
+      const safeName = escapeHtml(member.name.split(' ')[0]);
+      const safeStatus = escapeHtml(pMeta.label);
+
+      const el = document.createElement('div');
+      el.style.display = 'flex';
+      el.style.flexDirection = 'column';
+      el.style.alignItems = 'center';
+      el.style.pointerEvents = 'none';
+      el.innerHTML = `<div style="width:${avatarPx}px;height:${avatarPx}px;border-radius:9999px;overflow:hidden;border:2.5px solid ${pMeta.dotColor};background:#131822;box-shadow:0 3px 10px rgba(0,0,0,0.75);">
+        <img src="${escapeHtml(member.avatarUrl)}" alt="${safeName}" style="width:100%;height:100%;object-fit:cover;" />
+      </div>
+      ${
+        showName
+          ? `<span style="margin-top:2px;padding:1px 6px;border-radius:4px;background:rgba(11,14,20,0.92);border:1px solid #242D3F;color:#EDF1F7;font-size:10px;font-weight:600;white-space:nowrap;">${safeName} · ${safeStatus}</span>`
+          : ''
+      }`;
+
+      const mk = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([member.location.lng, member.location.lat])
+        .addTo(map);
+      memberMarkersRef.current.push(mk);
+    }
+  }, [mapReady, members, zoomMetrics.iconPx, currentZoom]);
+
+  const handleZoomIn = () => {
+    mapRef.current?.zoomIn({ duration: 250 });
+  };
+
+  const handleZoomOut = () => {
+    mapRef.current?.zoomOut({ duration: 250 });
+  };
+
+  const handleFlyTo = (lat: number, lng: number, zoom: number, presetId?: string) => {
+    mapRef.current?.jumpTo({ center: [lng, lat], zoom });
+    setCurrentZoom(Math.round(zoom * 10) / 10);
+    if (presetId) setActivePresetId(presetId);
+  };
+
+  const handlePlaceMarkerAtCenter = () => {
+    const center = mapRef.current?.getCenter();
+    const lat = center ? center.lat : 35.6915;
+    const lng = center ? center.lng : -0.6355;
+    setPendingLatLng({ lat, lng });
+    setInteractionMode('browse');
+    setMapFeedback(null);
+  };
+
+  const handleReadGps = () => {
+    if (!('geolocation' in navigator)) {
+      setMapFeedback('خدمة GPS غير متوفرة هنا — استخدم «تثبيت موقعي» وانقر على الخريطة.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        updateMemberGpsLocation(activeMember.id, pos.coords.latitude, pos.coords.longitude);
+        handleFlyTo(pos.coords.latitude, pos.coords.longitude, 16);
+        setMapFeedback(`تم تحديث موقع ${activeMember.name} عبر GPS بنجاح.`);
+      },
+      () => {
+        setMapFeedback('تعذر الوصول للـ GPS الآن. اضغط «تثبيت موقعي» ثم انقر على الخريطة.');
+      },
+      { enableHighAccuracy: false, timeout: 6000 }
+    );
+  };
+
+  const handleFinishDrawZone = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (draftZonePoints.length < 3) return;
+    const name = draftNewZoneName.trim() || `منطقة ${districts.length + 1}`;
+    const newId = addDistrict({
+      loreName: name,
+      threatLevel: draftNewZoneThreat,
+      coordinates: draftZonePoints,
+    });
+    setSelectedDistrictId(newId);
+    setInspectorTab('zones');
+    setDraftDistrictName(name);
+    setDraftDistrictArea('منطقة مخصصة في ولاية وهران');
+    setDraftDistrictRisk('منطقة مرسومة يدوياً وقابلة للتعديل.');
+    setDraftZonePoints([]);
+    setDraftNewZoneName('');
+    setInteractionMode('browse');
+    setEditingZoneShape(false);
+    setMapFeedback(`تم إنشاء المنطقة «${name}» بنجاح.`);
+  };
+
+  const handleAddMarkerSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingLatLng) return;
+    const visuals = resolveMarkerVisuals(newMarkerCategory, newMarkerOwnerId, members);
+    const resolvedTitle =
+      newMarkerTitle.trim() || (newMarkerCategory === 'home' ? visuals.label : '');
+    if (!resolvedTitle) return;
+
+    const desc =
+      newMarkerDesc.trim() || `${visuals.label} مضاف على خريطة ولاية وهران.`;
+    const nearestDistrictId = findNearestDistrictId(
+      pendingLatLng.lat,
+      pendingLatLng.lng,
+      districts
+    );
+    const createdId = addEventMarker({
+      title: resolvedTitle,
+      category: newMarkerCategory,
+      ownerId: newMarkerCategory === 'home' ? newMarkerOwnerId : undefined,
+      districtId: nearestDistrictId,
+      description: desc,
+      rewardPoints: 2,
+      lat: pendingLatLng.lat,
+      lng: pendingLatLng.lng,
+    });
+    mapRef.current?.easeTo({
+      center: [pendingLatLng.lng, pendingLatLng.lat],
+      duration: 250,
+    });
+    setSelectedMarkerId(createdId);
+    setInspectorTab('markers');
+    setMarkerFilter('all');
+    setDraftMarkerTitle(resolvedTitle);
+    setDraftMarkerCategory(newMarkerCategory);
+    setDraftMarkerOwnerId(newMarkerOwnerId);
+    setDraftMarkerDesc(desc);
+    setEditingMarkerInfo(false);
+    setNewMarkerTitle('');
+    setNewMarkerDesc('');
+    setPendingLatLng(null);
+    setMapFeedback(`تمت إضافة «${resolvedTitle}» على الخريطة.`);
+  };
+
+  const handleSaveDistrictEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedDistrict) return;
+    updateDistrict(selectedDistrict.id, {
+      loreName: draftDistrictName.trim() || selectedDistrict.loreName,
+      realAreaRef: draftDistrictArea.trim() || selectedDistrict.realAreaRef,
+      riskSummary: draftDistrictRisk.trim() || selectedDistrict.riskSummary,
+    });
+    setEditingDistrictInfo(false);
+    setMapFeedback('تم حفظ تعديلات المنطقة.');
+  };
+
+  const handleDeleteSelectedDistrict = () => {
+    if (!selectedDistrict) return;
+    const deletedName = selectedDistrict.loreName;
+    const remaining = districts.filter((d) => d.id !== selectedDistrict.id);
+    deleteDistrict(selectedDistrict.id);
+    setEditingZoneShape(false);
+    setEditingDistrictInfo(false);
+    setSelectedDistrictId(remaining[0]?.id ?? null);
+    setMapFeedback(`تم مسح المنطقة «${deletedName}».`);
+  };
+
+  const handleSaveMarkerEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedMarker) return;
+    updateEventMarker(selectedMarker.id, {
+      title: draftMarkerTitle.trim() || selectedMarker.title,
+      category: draftMarkerCategory,
+      ownerId: draftMarkerCategory === 'home' ? draftMarkerOwnerId : undefined,
+      description: draftMarkerDesc.trim() || selectedMarker.description,
+    });
+    setEditingMarkerInfo(false);
+    setMapFeedback('تم تحديث تفاصيل المكان.');
+  };
+
+  const handleDeleteSelectedMarker = () => {
+    if (!selectedMarker) return;
+    const deletedTitle = selectedMarker.title;
+    const remaining = markers.filter((m) => m.id !== selectedMarker.id);
+    deleteEventMarker(selectedMarker.id);
+    setEditingMarkerInfo(false);
+    setSelectedMarkerId(remaining[0]?.id ?? null);
+    setMapFeedback(`تم حذف «${deletedTitle}».`);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Sleek Focused Action Bar */}
+      <div className="bg-[#131822] border border-[#242D3F] rounded-2xl p-3 sm:px-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPendingLatLng(null);
+              const next = interactionMode === 'add_marker' ? 'browse' : 'add_marker';
+              setInteractionMode(next);
+              setInspectorTab('markers');
+            }}
+            className={`min-h-[40px] px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              interactionMode === 'add_marker'
+                ? 'bg-[#FFE09A] text-[#0B0E14]'
+                : 'bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14]'
+            }`}
+          >
+            <Plus className="w-4 h-4" />
+            <span>
+              {interactionMode === 'add_marker' ? 'انقر على الخريطة...' : 'إضافة مكان'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPendingLatLng(null);
+              if (interactionMode === 'draw_zone') {
+                setInteractionMode('browse');
+                setDraftZonePoints([]);
+              } else {
+                setShowZonesOverlay(true);
+                setEditingZoneShape(false);
+                setDraftZonePoints([]);
+                setInspectorTab('zones');
+                setInteractionMode('draw_zone');
+              }
+            }}
+            className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors whitespace-nowrap ${
+              interactionMode === 'draw_zone'
+                ? 'bg-emerald-500 text-[#0B0E14] border-emerald-400'
+                : 'bg-[#0B0E14] border-emerald-500/40 text-emerald-300 hover:bg-[#171E2B]'
+            }`}
+          >
+            <PenTool className="w-3.5 h-3.5" />
+            <span>{interactionMode === 'draw_zone' ? 'إلغاء الرسم' : 'رسم منطقة'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPendingLatLng(null);
+              const next = interactionMode === 'pin_member' ? 'browse' : 'pin_member';
+              setInteractionMode(next);
+            }}
+            className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition-colors whitespace-nowrap ${
+              interactionMode === 'pin_member'
+                ? 'bg-sky-500 text-[#0B0E14] border-sky-400 font-bold'
+                : 'bg-[#0B0E14] border-[#242D3F] text-[#CBD5E1] hover:border-[#E5A93C]/50'
+            }`}
+          >
+            <MapPin className="w-3.5 h-3.5 text-sky-400" />
+            <span>{interactionMode === 'pin_member' ? 'انقر لتثبيت موقعك' : 'موقعي يدوياً'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleReadGps}
+            className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0E14] border border-[#242D3F] hover:border-sky-400/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+          >
+            <LocateFixed className="w-3.5 h-3.5 text-sky-400" />
+            <span>GPS</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          aria-expanded={showDisplayOptions}
+          onClick={() => setShowDisplayOptions((v) => !v)}
+          className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            showDisplayOptions
+              ? 'bg-[#1A2130] border-[#E5A93C]/50 text-[#E5A93C]'
+              : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8] hover:text-[#EDF1F7]'
+          }`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span>خيارات العرض</span>
+        </button>
+      </div>
+
+      {/* Collapsible Display Options Drawer */}
+      {showDisplayOptions && (
+        <div className="bg-[#131822] border border-[#242D3F] rounded-xl px-4 py-3 flex flex-wrap items-center gap-3 text-xs">
+          <div className="inline-flex p-1 bg-[#0B0E14] border border-[#242D3F] rounded-lg">
+            <button
+              type="button"
+              onClick={() => setPersonalFogMode(false)}
+              className={`min-h-[34px] px-2.5 rounded-md font-medium flex items-center gap-1.5 transition-colors ${
+                !personalFogMode ? 'bg-[#1E2636] text-[#E5A93C]' : 'text-[#94A3B8]'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>ضباب مشترك</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPersonalFogMode(true)}
+              className={`min-h-[34px] px-2.5 rounded-md font-medium flex items-center gap-1.5 transition-colors ${
+                personalFogMode ? 'bg-[#1E2636] text-[#E5A93C]' : 'text-[#94A3B8]'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>كشفي الخاص</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowZonesOverlay((v) => !v)}
+            className={`min-h-[36px] px-3 rounded-lg border flex items-center gap-1.5 transition-colors ${
+              showZonesOverlay
+                ? 'bg-[#1A2130] border-[#E5A93C]/45 text-[#EDF1F7]'
+                : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 text-[#E5A93C]" />
+            <span>{showZonesOverlay ? 'إظهار المناطق: نعم' : 'خريطة صافية'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowStreetNames((v) => !v)}
+            className={`min-h-[36px] px-3 rounded-lg border flex items-center gap-1.5 transition-colors ${
+              showStreetNames
+                ? 'bg-[#1A2130] border-[#E5A93C]/45 text-[#E5A93C]'
+                : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+            }`}
+          >
+            <Type className="w-3.5 h-3.5" />
+            <span>{showStreetNames ? 'أسماء الشوارع: ظاهرة' : 'أسماء الشوارع: مخفية'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Live Draw Zone Controls Bar */}
+      {interactionMode === 'draw_zone' && (
+        <form
+          onSubmit={handleFinishDrawZone}
+          className="bg-[#131822] border border-emerald-500/45 rounded-xl p-3.5 flex flex-wrap items-center gap-2.5"
+        >
+          <span className="text-xs font-bold text-emerald-300 whitespace-nowrap font-mono-nums">
+            انقر على الخريطة (النقاط: {draftZonePoints.length})
+          </span>
+          <input
+            type="text"
+            aria-label="اسم المنطقة الجديدة"
+            value={draftNewZoneName}
+            onChange={(e) => setDraftNewZoneName(e.target.value)}
+            placeholder="اسم المنطقة (مثال: بلقايد)"
+            className="flex-1 min-w-[160px] min-h-[38px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-xs text-[#EDF1F7]"
+          />
+          <select
+            aria-label="خطورة المنطقة الجديدة"
+            value={draftNewZoneThreat}
+            onChange={(e) => setDraftNewZoneThreat(e.target.value as ThreatLevel)}
+            className="min-h-[38px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+          >
+            {THREAT_OPTIONS.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {THREAT_META[lvl].label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={draftZonePoints.length === 0}
+            onClick={() => setDraftZonePoints((prev) => prev.slice(0, -1))}
+            className="min-h-[38px] px-3 rounded-lg bg-[#0B0E14] border border-[#242D3F] text-xs text-[#CBD5E1] disabled:opacity-40 flex items-center gap-1"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>تراجع</span>
+          </button>
+          <button
+            type="submit"
+            disabled={draftZonePoints.length < 3}
+            className="min-h-[38px] px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#0B0E14] text-xs font-bold disabled:opacity-40 flex items-center gap-1"
+          >
+            <Check className="w-3.5 h-3.5" />
+            <span>حفظ المنطقة</span>
+          </button>
+        </form>
+      )}
+
+      {mapFeedback && (
+        <div className="bg-[#1A2130] border border-[#E5A93C]/35 rounded-xl px-4 py-2.5 text-xs text-[#FFE09A] flex items-center justify-between gap-3">
+          <span>{mapFeedback}</span>
+          <button
+            type="button"
+            onClick={() => setMapFeedback(null)}
+            className="text-[#94A3B8] hover:text-[#EDF1F7] px-2 py-0.5"
+          >
+            إغلاق
+          </button>
+        </div>
+      )}
+
+      {/* Main Clean Split Layout: Map Canvas (8 cols) + Tabbed Inspector (4 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        {/* Map Canvas Card */}
+        <div className="xl:col-span-8 bg-[#12161D] border border-[#242D3F] rounded-2xl overflow-hidden flex flex-col">
+          {/* Quick Wilaya Area Bar + Zoom */}
+          <div className="px-3.5 py-2.5 bg-[#131822] border-b border-[#242D3F] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {ORAN_QUICK_PRESETS.map((preset) => {
+                const isActive = activePresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      handleFlyTo(preset.lat, preset.lng, preset.zoom, preset.id)
+                    }
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      isActive
+                        ? 'bg-[#1E2636] text-[#E5A93C] border border-[#E5A93C]/45 font-semibold'
+                        : 'bg-[#0B0E14] text-[#94A3B8] hover:text-[#EDF1F7] border border-[#242D3F]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="hidden sm:inline text-[11px] text-[#64748B] font-mono-nums ml-1">
+                {currentZoom}x
+              </span>
+              <button
+                type="button"
+                aria-label="تكبير الخريطة"
+                onClick={handleZoomIn}
+                className="w-8 h-8 rounded-lg bg-[#0B0E14] border border-[#242D3F] flex items-center justify-center hover:text-[#E5A93C] transition-colors"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="تصغير الخريطة"
+                onClick={handleZoomOut}
+                className="w-8 h-8 rounded-lg bg-[#0B0E14] border border-[#242D3F] flex items-center justify-center hover:text-[#E5A93C] transition-colors"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive MapLibre Canvas */}
+          <div className="relative w-full h-[460px] sm:h-[580px]">
+            <div
+              ref={mapContainerRef}
+              data-testid="oran-maplibre-map"
+              className="gta-maplibre-container w-full h-full relative z-10"
+            />
+
+            {/* Floating Action Prompt inside Map */}
+            {interactionMode === 'add_marker' && !pendingLatLng && (
+              <div className="absolute top-3 inset-x-3 z-30 max-w-md mx-auto bg-[#0D1119]/95 backdrop-blur-md border border-[#E5A93C]/60 rounded-xl px-4 py-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#FFE09A]">
+                  انقر على الخريطة لاختيار موقع المكان
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handlePlaceMarkerAtCenter}
+                    className="min-h-[34px] px-3 rounded-lg bg-[#E5A93C] text-[#0B0E14] text-xs font-bold whitespace-nowrap"
+                  >
+                    في المنتصف
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInteractionMode('browse')}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-[#1A2130] text-xs text-[#94A3B8]"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(interactionMode === 'pin_member' || interactionMode === 'move_marker') && (
+              <div className="absolute top-3 inset-x-3 z-30 max-w-md mx-auto bg-[#0D1119]/95 backdrop-blur-md border border-sky-400/50 rounded-xl px-4 py-2.5 shadow-xl flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-sky-300">
+                  {interactionMode === 'pin_member'
+                    ? `انقر على الخريطة لتحديد موقع ${activeMember.name}`
+                    : 'انقر على الموقع الجديد لنقل المؤشر'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInteractionMode('browse')}
+                  className="min-h-[32px] px-2.5 rounded-lg bg-[#1A2130] text-xs text-[#94A3B8]"
+                >
+                  إلغاء
+                </button>
+              </div>
+            )}
+
+            {/* Floating Add Marker Form */}
+            {pendingLatLng && (
+              <form
+                onSubmit={handleAddMarkerSubmit}
+                data-testid="floating-add-marker-form"
+                className="absolute top-2.5 inset-x-2.5 z-30 max-w-lg mx-auto max-h-[92%] overflow-y-auto bg-[#0D1119]/95 backdrop-blur-md border border-[#E5A93C]/65 rounded-xl p-4 shadow-2xl space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-bold font-display text-[#E5A93C]">
+                    إضافة مكان أو فعالية جديدة
+                  </h4>
+                  <button
+                    type="button"
+                    aria-label="إغلاق نموذج المؤشر"
+                    onClick={() => setPendingLatLng(null)}
+                    className="text-[#94A3B8] hover:text-[#EDF1F7] p-1"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <MarkerCategoryPicker
+                  value={newMarkerCategory}
+                  onChange={(cat) => {
+                    setNewMarkerCategory(cat);
+                    if (cat === 'home' && !newMarkerTitle.trim()) {
+                      const owner = members.find((m) => m.id === newMarkerOwnerId);
+                      if (owner) {
+                        setNewMarkerTitle(`منزل ${owner.name.split(' ')[0]}`);
+                      }
+                    }
+                  }}
+                  ownerId={newMarkerOwnerId}
+                  onOwnerChange={(memberId) => {
+                    setNewMarkerOwnerId(memberId);
+                    const prevOwner = members.find((m) => m.id === newMarkerOwnerId);
+                    const nextOwner = members.find((m) => m.id === memberId);
+                    if (
+                      nextOwner &&
+                      (!newMarkerTitle.trim() ||
+                        (prevOwner &&
+                          newMarkerTitle.trim() ===
+                            `منزل ${prevOwner.name.split(' ')[0]}`))
+                    ) {
+                      setNewMarkerTitle(`منزل ${nextOwner.name.split(' ')[0]}`);
+                    }
+                  }}
+                  members={members}
+                  compact
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="marker-title"
+                      className="block text-[11px] text-[#CBD5E1] mb-1"
+                    >
+                      اسم المكان
+                    </label>
+                    <input
+                      id="marker-title"
+                      type="text"
+                      autoFocus
+                      required={newMarkerCategory !== 'home'}
+                      value={newMarkerTitle}
+                      onChange={(e) => setNewMarkerTitle(e.target.value)}
+                      placeholder={`مثال: ${MARKER_CATALOG[newMarkerCategory].label} مميز`}
+                      className="w-full min-h-[38px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="marker-desc"
+                      className="block text-[11px] text-[#CBD5E1] mb-1"
+                    >
+                      ملاحظة مختصرة
+                    </label>
+                    <input
+                      id="marker-desc"
+                      type="text"
+                      aria-label="ملاحظة المؤشر"
+                      value={newMarkerDesc}
+                      onChange={(e) => setNewMarkerDesc(e.target.value)}
+                      placeholder="وصف مختصر (اختياري)..."
+                      className="w-full min-h-[38px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="submit"
+                    className="flex-1 min-h-[38px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] font-bold text-xs"
+                  >
+                    حفظ وإضافة على الخريطة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingLatLng(null)}
+                    className="min-h-[38px] px-3 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Minimal Clean Legend */}
+          <div className="px-4 py-2 bg-[#131822] border-t border-[#242D3F] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-emerald-400">● آمن</span>
+              <span className="text-amber-400">● متوسط</span>
+              <span className="text-orange-400">● مرتفع</span>
+              <span className="text-rose-400">● خطير</span>
+              <span className="text-rose-300 font-semibold">✕ مشطوب</span>
+            </div>
+            <span className="text-[#64748B] font-mono-nums">
+              أعضاء ظاهرون: {members.length} · أماكن: {markers.length}
+            </span>
+          </div>
+        </div>
+
+        {/* Clean 2-Tab Side Inspector: Places vs Zones */}
+        <div className="xl:col-span-4 bg-[#131822] border border-[#242D3F] rounded-2xl overflow-hidden flex flex-col">
+          {/* Inspector Segmented Switcher */}
+          <div className="p-2 bg-[#0E131C] border-b border-[#242D3F] grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setInspectorTab('markers')}
+              className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                inspectorTab === 'markers'
+                  ? 'bg-[#1A2130] text-[#E5A93C] border border-[#E5A93C]/45'
+                  : 'text-[#94A3B8] hover:text-[#EDF1F7]'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>الأماكن ({markers.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInspectorTab('zones')}
+              className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                inspectorTab === 'zones'
+                  ? 'bg-[#1A2130] text-[#E5A93C] border border-[#E5A93C]/45'
+                  : 'text-[#94A3B8] hover:text-[#EDF1F7]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>المناطق ({districts.length})</span>
+            </button>
+          </div>
+
+          <div className="p-4 flex-1 flex flex-col space-y-4">
+            {inspectorTab === 'markers' ? (
+              markers.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-center bg-[#0B0E14] border border-dashed border-[#242D3F] rounded-xl p-6 space-y-3">
+                  <div className="w-11 h-11 rounded-2xl bg-[#131822] border border-[#242D3F] flex items-center justify-center text-[#E5A93C]">
+                    <MapPin className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-[#EDF1F7]">
+                      الخريطة جاهزة لأماكنكم
+                    </h3>
+                    <p className="text-xs text-[#94A3B8] leading-relaxed">
+                      أضف الملاعب، المطاعم، المقاهي، المحلات، مناطق الراحة أو منازلكم الخاصة.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setInteractionMode('add_marker')}
+                      className="min-h-[38px] px-4 rounded-xl bg-[#E5A93C] text-[#0B0E14] text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>تحديد على الخريطة</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePlaceMarkerAtCenter}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-[#1A2130] border border-[#2F3B52] text-[#EDF1F7] text-xs font-semibold"
+                    >
+                      إضافة في المنتصف
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {selectedMarker && (
+                    <div className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-3.5 space-y-3">
+                      {editingMarkerInfo ? (
+                        <form onSubmit={handleSaveMarkerEdit} className="space-y-2.5">
+                          <input
+                            type="text"
+                            required
+                            aria-label="عنوان المؤشر المعدل"
+                            value={draftMarkerTitle}
+                            onChange={(e) => setDraftMarkerTitle(e.target.value)}
+                            className="w-full min-h-[36px] bg-[#131822] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                          />
+                          <MarkerCategoryPicker
+                            value={draftMarkerCategory}
+                            onChange={setDraftMarkerCategory}
+                            ownerId={draftMarkerOwnerId}
+                            onOwnerChange={setDraftMarkerOwnerId}
+                            members={members}
+                          />
+                          <input
+                            type="text"
+                            aria-label="وصف المؤشر المعدل"
+                            value={draftMarkerDesc}
+                            onChange={(e) => setDraftMarkerDesc(e.target.value)}
+                            className="w-full min-h-[36px] bg-[#131822] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="submit"
+                              className="flex-1 min-h-[36px] rounded-lg bg-[#E5A93C] text-[#0B0E14] text-xs font-bold"
+                            >
+                              حفظ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingMarkerInfo(false)}
+                              className="min-h-[36px] px-3 rounded-lg bg-[#1A2130] text-xs text-[#94A3B8]"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        (() => {
+                          const selVisuals = resolveMarkerVisuals(
+                            selectedMarker.category,
+                            selectedMarker.ownerId,
+                            members
+                          );
+                          return (
+                            <>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <div
+                                    className="w-9 h-9 rounded-lg bg-[#131822] border flex items-center justify-center shrink-0"
+                                    style={{ borderColor: selVisuals.color }}
+                                  >
+                                    <MarkerGlyph
+                                      category={selectedMarker.category}
+                                      color={selVisuals.color}
+                                      className="w-4 h-4"
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <span
+                                      className="text-[11px] font-medium"
+                                      style={{ color: selVisuals.color }}
+                                    >
+                                      {selVisuals.label} · {selectedMarker.timestamp}
+                                    </span>
+                                    <h4
+                                      className={`text-sm font-bold mt-0.5 truncate ${
+                                        selectedMarker.crossedOut
+                                          ? 'line-through text-rose-300'
+                                          : 'text-[#EDF1F7]'
+                                      }`}
+                                    >
+                                      {selectedMarker.title}
+                                    </h4>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    aria-label="تحريك المؤشر"
+                                    onClick={() => {
+                                      setPendingLatLng(null);
+                                      setInteractionMode('move_marker');
+                                    }}
+                                    className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-sky-400 text-sky-400 flex items-center justify-center"
+                                  >
+                                    <Move className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label="تعديل المؤشر"
+                                    onClick={() => {
+                                      setDraftMarkerTitle(selectedMarker.title);
+                                      setDraftMarkerCategory(selectedMarker.category);
+                                      setDraftMarkerOwnerId(
+                                        selectedMarker.ownerId ?? activeMember.id
+                                      );
+                                      setDraftMarkerDesc(selectedMarker.description);
+                                      setEditingMarkerInfo(true);
+                                    }}
+                                    className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-[#E5A93C] text-[#CBD5E1] flex items-center justify-center"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label="حذف المؤشر"
+                                    onClick={handleDeleteSelectedMarker}
+                                    className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-rose-500 text-rose-400 flex items-center justify-center"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                                {selectedMarker.description}
+                              </p>
+
+                              <div className="grid grid-cols-2 gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleMarkerStatus(selectedMarker.id)}
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-[#131822] hover:bg-[#1A2130] border border-[#242D3F] text-[11px] font-medium text-[#EDF1F7]"
+                                >
+                                  {selectedMarker.status === 'completed'
+                                    ? 'إعادة فتح'
+                                    : 'تمت الزيارة'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleMarkerCrossedOut(selectedMarker.id)}
+                                  className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center justify-center gap-1 ${
+                                    selectedMarker.crossedOut
+                                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                      : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                                  }`}
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>
+                                    {selectedMarker.crossedOut ? 'إلغاء الشطب' : 'شطب X'}
+                                  </span>
+                                </button>
+                              </div>
+                            </>
+                          );
+                        })()
+                      )}
+                    </div>
+                  )}
+
+                  {markers.length > 1 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                      <button
+                        type="button"
+                        onClick={() => setMarkerFilter('all')}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap ${
+                          markerFilter === 'all'
+                            ? 'bg-[#E5A93C] text-[#0B0E14] border-[#E5A93C] font-bold'
+                            : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                        }`}
+                      >
+                        الكل ({markers.length})
+                      </button>
+                      {SELECTABLE_MARKER_CATEGORIES.filter((cat) =>
+                        markers.some((m) => m.category === cat.id)
+                      ).map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setMarkerFilter(cat.id)}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap flex items-center gap-1 ${
+                            markerFilter === cat.id
+                              ? 'bg-[#1E2636] text-[#EDF1F7]'
+                              : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                          }`}
+                          style={
+                            markerFilter === cat.id ? { borderColor: cat.color } : undefined
+                          }
+                        >
+                          <MarkerGlyph
+                            category={cat.id}
+                            color={cat.color}
+                            className="w-3 h-3"
+                          />
+                          <span>{cat.pluralLabel}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                    {filteredMarkers.map((mk) => {
+                      const mkVisuals = resolveMarkerVisuals(
+                        mk.category,
+                        mk.ownerId,
+                        members
+                      );
+                      return (
+                        <button
+                          key={mk.id}
+                          type="button"
+                          onClick={() => {
+                            selectMarker(mk.id);
+                            handleFlyTo(mk.lat, mk.lng, Math.max(15.5, currentZoom));
+                          }}
+                          className={`w-full text-right px-3 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors ${
+                            mk.id === selectedMarkerId
+                              ? 'bg-[#1A2130] border-[#E5A93C]/50 text-[#EDF1F7]'
+                              : 'bg-[#0B0E14] border-[#1E2636] text-[#94A3B8] hover:text-[#EDF1F7]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <MarkerGlyph
+                              category={mk.category}
+                              color={mk.crossedOut ? '#EF4444' : mkVisuals.color}
+                              className="w-3.5 h-3.5 shrink-0"
+                            />
+                            <span
+                              className={`truncate ${
+                                mk.crossedOut ? 'line-through text-rose-300' : ''
+                              }`}
+                            >
+                              {mk.title}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-[11px] flex items-center gap-1">
+                            {mk.crossedOut ? (
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                            ) : (
+                              mkVisuals.label
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )
+            ) : !selectedDistrict ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center bg-[#0B0E14] border border-dashed border-[#242D3F] rounded-xl p-6 space-y-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#131822] border border-[#242D3F] flex items-center justify-center text-emerald-400">
+                  <PenTool className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-[#EDF1F7]">
+                    لا توجد مناطق مرسومة بعد
+                  </h3>
+                  <p className="text-xs text-[#94A3B8] leading-relaxed">
+                    ارسم مناطق مخصصة على خريطة وهران وحدد مستواها أو عدّل زواياها بسهولة.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowZonesOverlay(true);
+                    setDraftZonePoints([]);
+                    setInteractionMode('draw_zone');
+                  }}
+                  className="min-h-[38px] px-4 rounded-xl bg-emerald-500 text-[#0B0E14] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <PenTool className="w-3.5 h-3.5" />
+                  <span>رسم منطقة جديدة</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-3.5 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3
+                        className={`text-sm font-bold font-display ${
+                          selectedDistrict.crossedOut
+                            ? 'line-through text-rose-300'
+                            : 'text-[#EDF1F7]'
+                        }`}
+                      >
+                        {selectedDistrict.loreName}
+                      </h3>
+                      <p className="text-[11px] text-[#94A3B8] mt-0.5">
+                        {selectedDistrict.realAreaRef}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        aria-label="تعديل بيانات المنطقة"
+                        onClick={() => {
+                          setDraftDistrictName(selectedDistrict.loreName);
+                          setDraftDistrictArea(selectedDistrict.realAreaRef);
+                          setDraftDistrictRisk(selectedDistrict.riskSummary);
+                          setEditingDistrictInfo((v) => !v);
+                        }}
+                        className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-[#E5A93C] text-[#CBD5E1] flex items-center justify-center"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="مسح المنطقة"
+                        onClick={handleDeleteSelectedDistrict}
+                        className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-rose-500 text-rose-400 flex items-center justify-center"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {THREAT_OPTIONS.map((lvl) => {
+                      const meta = THREAT_META[lvl];
+                      const active = selectedDistrict.threatLevel === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() =>
+                            updateDistrict(selectedDistrict.id, { threatLevel: lvl })
+                          }
+                          className={`min-h-[32px] px-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            active
+                              ? meta.badgeClass
+                              : 'bg-[#131822] border-[#242D3F] text-[#94A3B8]'
+                          }`}
+                        >
+                          {meta.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {editingDistrictInfo ? (
+                    <form onSubmit={handleSaveDistrictEdit} className="space-y-2">
+                      <input
+                        type="text"
+                        required
+                        aria-label="اسم المنطقة"
+                        value={draftDistrictName}
+                        onChange={(e) => setDraftDistrictName(e.target.value)}
+                        className="w-full min-h-[36px] bg-[#131822] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                      />
+                      <input
+                        type="text"
+                        aria-label="وصف الموقع"
+                        value={draftDistrictArea}
+                        onChange={(e) => setDraftDistrictArea(e.target.value)}
+                        className="w-full min-h-[36px] bg-[#131822] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                      />
+                      <textarea
+                        rows={2}
+                        aria-label="ملاحظات المنطقة"
+                        value={draftDistrictRisk}
+                        onChange={(e) => setDraftDistrictRisk(e.target.value)}
+                        className="w-full bg-[#131822] border border-[#242D3F] rounded-lg p-2 text-xs text-[#EDF1F7]"
+                      />
+                      <button
+                        type="submit"
+                        className="w-full min-h-[36px] rounded-lg bg-[#E5A93C] text-[#0B0E14] text-xs font-bold"
+                      >
+                        حفظ التعديلات
+                      </button>
+                    </form>
+                  ) : (
+                    <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                      {selectedDistrict.riskSummary}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#1E2636]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowZonesOverlay(true);
+                        setEditingZoneShape((v) => !v);
+                      }}
+                      className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                        editingZoneShape
+                          ? 'bg-[#E5A93C] text-[#0B0E14] border-[#E5A93C]'
+                          : 'bg-[#131822] border-[#242D3F] text-[#EDF1F7]'
+                      }`}
+                    >
+                      <Move className="w-3.5 h-3.5" />
+                      <span>{editingZoneShape ? 'إنهاء' : 'تعديل'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleDistrictReveal(selectedDistrict.id)}
+                      className="min-h-[34px] px-2 rounded-lg bg-[#131822] border border-[#242D3F] text-[11px] font-semibold text-[#EDF1F7] flex items-center justify-center gap-1"
+                    >
+                      {isDistrictRevealed(selectedDistrict.id) ? (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>ضباب</span>
+                        </>
+                      ) : (
+                        <>
+                          <Compass className="w-3.5 h-3.5 text-[#E5A93C]" />
+                          <span>كشف</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleDistrictCrossedOut(selectedDistrict.id)}
+                      className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 ${
+                        selectedDistrict.crossedOut
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                      }`}
+                    >
+                      {selectedDistrict.crossedOut ? (
+                        <>
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>إلغاء X</span>
+                        </>
+                      ) : (
+                        <>
+                          <X className="w-3.5 h-3.5" />
+                          <span>شطب X</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {editingZoneShape && (
+                    <p className="text-[11px] text-[#FFE09A] bg-[#131822] rounded-lg px-2.5 py-1.5">
+                      اسحب الدوائر الصفراء لتغيير الشكل، (+) لإضافة زاوية، أو انقر مرتين لحذفها.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {districts.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => {
+                        selectDistrict(d.id);
+                        handleFlyTo(d.centerLatLng.lat, d.centerLatLng.lng, 14.5);
+                      }}
+                      className={`w-full text-right px-3 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors ${
+                        d.id === selectedDistrict.id
+                          ? 'bg-[#1A2130] border-[#E5A93C]/50 text-[#EDF1F7]'
+                          : 'bg-[#0B0E14] border-[#1E2636] text-[#94A3B8] hover:text-[#EDF1F7]'
+                      }`}
+                    >
+                      <span
+                        className={`truncate font-medium ${
+                          d.crossedOut ? 'line-through text-rose-300' : ''
+                        }`}
+                      >
+                        {d.loreName}
+                      </span>
+                      <span className={`text-[11px] ${THREAT_META[d.threatLevel].textClass}`}>
+                        {THREAT_META[d.threatLevel].label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

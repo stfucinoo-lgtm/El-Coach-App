@@ -1,0 +1,784 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'stfucinoo@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidSeatId(seatId) {
+      return seatId in ['rashid', 'sultan', 'fahad'];
+    }
+
+    function isClubMember(clubId) {
+      return isVerified() && exists(/databases/$(database)/documents/clubs/$(clubId)/memberships/$(request.auth.uid));
+    }
+
+    function isValidImageRef(url) {
+      return url is string && (
+        (url.size() <= 1024 && !url.matches('^data:.*')) ||
+        (
+          url.size() <= 240000 &&
+          url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        )
+      );
+    }
+
+    function isValidSmallStringList(arr, maxItems, maxItemLen) {
+      return arr is list && arr.size() <= maxItems && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'grantedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidClubWorkspace(data, clubId) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'tradingBalance', 'personalFogMode', 'inviteOpen', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'ownerId', 'tradingBalance', 'personalFogMode', 'inviteOpen', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.id == clubId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidId(data.ownerId) &&
+        data.tradingBalance is number && data.tradingBalance >= 0 && data.tradingBalance <= 1000000000 &&
+        data.personalFogMode is bool &&
+        data.inviteOpen is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClubMembership(data, clubId, memberUid) {
+      return data.keys().hasAll(['clubId', 'uid', 'email', 'memberSeatId', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clubId', 'uid', 'email', 'memberSeatId', 'role', 'createdAt', 'updatedAt']) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.uid) &&
+        data.uid == memberUid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        isValidSeatId(data.memberSeatId) &&
+        data.role in ['admin', 'member'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSquadSeat(data, clubId, seatId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'name', 'loreTitle', 'deviceLabel', 'avatarUrl', 'accentColor',
+          'presence', 'customStatus', 'personalBalance', 'lat', 'lng', 'mapX', 'mapY',
+          'districtId', 'lorePlaceName', 'locationSource', 'locationUpdatedAt',
+          'authorId', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'accentColor',
+          'presence', 'customStatus', 'personalBalance', 'lat', 'lng', 'mapX', 'mapY',
+          'districtId', 'lorePlaceName', 'locationSource', 'locationUpdatedAt',
+          'authorId', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidSeatId(data.id) &&
+        data.id == seatId &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.loreTitle is string && data.loreTitle.size() <= 80 &&
+        data.deviceLabel is string && data.deviceLabel.size() <= 80 &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
+        isValidImageRef(data.avatarUrl) &&
+        data.accentColor is string && data.accentColor.size() <= 20 &&
+        data.presence in ['available', 'busy', 'mission', 'trading', 'enroute'] &&
+        data.customStatus is string && data.customStatus.size() <= 160 &&
+        data.personalBalance is number && data.personalBalance >= 0 && data.personalBalance <= 1000000000 &&
+        data.lat is number && data.lat >= -90 && data.lat <= 90 &&
+        data.lng is number && data.lng >= -180 && data.lng <= 180 &&
+        data.mapX is number && data.mapX >= 0 && data.mapX <= 100 &&
+        data.mapY is number && data.mapY >= 0 && data.mapY <= 100 &&
+        data.districtId is string && data.districtId.size() <= 128 &&
+        data.lorePlaceName is string && data.lorePlaceName.size() <= 160 &&
+        data.locationSource in ['manual', 'gps'] &&
+        data.locationUpdatedAt is string && data.locationUpdatedAt.size() <= 60 &&
+        isValidId(data.authorId) &&
+        isValidId(data.updatedBy) &&
+        data.updatedBy == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDistrict(data, clubId, districtId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'loreName', 'realAreaRef', 'threatLevel', 'riskSummary',
+          'loreNotes', 'sharedRevealed', 'revealedBy', 'crossedOut', 'crossedOutReason',
+          'coordinates', 'centerLat', 'centerLng', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'loreName', 'realAreaRef', 'threatLevel', 'riskSummary',
+          'loreNotes', 'sharedRevealed', 'revealedBy', 'crossedOut', 'crossedOutReason',
+          'coordinates', 'centerLat', 'centerLng', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == districtId &&
+        data.loreName is string && data.loreName.size() >= 1 && data.loreName.size() <= 80 &&
+        data.realAreaRef is string && data.realAreaRef.size() <= 120 &&
+        data.threatLevel in ['low', 'medium', 'high', 'critical'] &&
+        data.riskSummary is string && data.riskSummary.size() <= 300 &&
+        data.loreNotes is string && data.loreNotes.size() <= 500 &&
+        data.sharedRevealed is bool &&
+        isValidSmallStringList(data.revealedBy, 3, 16) &&
+        data.crossedOut is bool &&
+        data.crossedOutReason is string && data.crossedOutReason.size() <= 160 &&
+        data.coordinates is list && data.coordinates.size() >= 3 && data.coordinates.size() <= 40 &&
+        data.coordinates[0] is map && data.coordinates[0].lat is number && data.coordinates[0].lng is number &&
+        data.centerLat is number && data.centerLng is number &&
+        isValidId(data.authorId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMarker(data, clubId, markerId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'title', 'category', 'ownerId', 'districtId', 'lat', 'lng',
+          'mapX', 'mapY', 'description', 'rewardPoints', 'status', 'crossedOut',
+          'crossedOutReason', 'createdBy', 'authorId', 'timestampLabel', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'title', 'category', 'ownerId', 'districtId', 'lat', 'lng',
+          'mapX', 'mapY', 'description', 'rewardPoints', 'status', 'crossedOut',
+          'crossedOutReason', 'createdBy', 'authorId', 'timestampLabel', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == markerId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.category in ['stadium', 'restaurant', 'cafe', 'shop', 'gaming', 'chill', 'home', 'meetup', 'mission', 'drop', 'trade_meet', 'lore_signal'] &&
+        data.ownerId is string && data.ownerId.size() <= 32 &&
+        data.districtId is string && data.districtId.size() <= 128 &&
+        data.lat is number && data.lng is number && data.mapX is number && data.mapY is number &&
+        data.description is string && data.description.size() <= 400 &&
+        data.rewardPoints is number && data.rewardPoints >= 0 && data.rewardPoints <= 100000 &&
+        data.status in ['active', 'completed'] &&
+        data.crossedOut is bool &&
+        data.crossedOutReason is string && data.crossedOutReason.size() <= 160 &&
+        isValidSeatId(data.createdBy) &&
+        isValidId(data.authorId) &&
+        data.timestampLabel is string && data.timestampLabel.size() <= 60 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAchievement(data, clubId, achievementId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'title', 'description', 'authorSeatId', 'authorId',
+          'category', 'createdLabel', 'votes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'title', 'description', 'authorSeatId', 'authorId',
+          'category', 'createdLabel', 'votes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == achievementId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 500 &&
+        isValidSeatId(data.authorSeatId) &&
+        isValidId(data.authorId) &&
+        data.category in ['lore', 'field', 'finance', 'discipline'] &&
+        data.createdLabel is string && data.createdLabel.size() <= 60 &&
+        data.votes is map && data.votes.size() <= 3 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, clubId, txId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'memberId', 'walletType', 'direction', 'amount',
+          'note', 'createdLabel', 'authorId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'memberId', 'walletType', 'direction', 'amount',
+          'note', 'createdLabel', 'authorId', 'createdAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == txId &&
+        isValidSeatId(data.memberId) &&
+        data.walletType in ['personal', 'shared'] &&
+        data.direction in ['in', 'out'] &&
+        data.amount is number && data.amount >= 0 && data.amount <= 1000000000 &&
+        data.note is string && data.note.size() <= 200 &&
+        data.createdLabel is string && data.createdLabel.size() <= 60 &&
+        isValidId(data.authorId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTrade(data, clubId, tradeId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'authorSeatId', 'authorId', 'asset', 'side',
+          'pnlChange', 'summary', 'createdLabel', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'authorSeatId', 'authorId', 'asset', 'side',
+          'pnlChange', 'summary', 'createdLabel', 'createdAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == tradeId &&
+        isValidSeatId(data.authorSeatId) &&
+        isValidId(data.authorId) &&
+        data.asset is string && data.asset.size() >= 1 && data.asset.size() <= 40 &&
+        data.side in ['long', 'short', 'note'] &&
+        data.pnlChange is number && data.pnlChange >= -100000000 && data.pnlChange <= 100000000 &&
+        data.summary is string && data.summary.size() <= 300 &&
+        data.createdLabel is string && data.createdLabel.size() <= 60 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGoal(data, clubId, goalId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'title', 'description', 'category', 'currentValue',
+          'targetValue', 'unit', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'title', 'description', 'category', 'currentValue',
+          'targetValue', 'unit', 'authorId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == goalId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.description is string && data.description.size() <= 300 &&
+        data.category in ['finance', 'trading', 'map', 'league'] &&
+        data.currentValue is number && data.currentValue >= 0 &&
+        data.targetValue is number && data.targetValue >= 1 &&
+        data.unit is string && data.unit.size() <= 30 &&
+        isValidId(data.authorId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWord(data, clubId, wordId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'term', 'meaning', 'example', 'loreContext',
+          'authorSeatId', 'authorId', 'monthKey', 'createdLabel', 'ratings', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'term', 'meaning', 'example', 'loreContext',
+          'authorSeatId', 'authorId', 'monthKey', 'createdLabel', 'ratings', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == wordId &&
+        data.term is string && data.term.size() >= 1 && data.term.size() <= 80 &&
+        data.meaning is string && data.meaning.size() >= 1 && data.meaning.size() <= 300 &&
+        data.example is string && data.example.size() <= 300 &&
+        data.loreContext is string && data.loreContext.size() <= 200 &&
+        isValidSeatId(data.authorSeatId) &&
+        isValidId(data.authorId) &&
+        data.monthKey is string && data.monthKey.size() <= 20 &&
+        data.createdLabel is string && data.createdLabel.size() <= 60 &&
+        data.ratings is map && data.ratings.size() <= 3 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidResolution(data, clubId, resId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'title', 'description', 'authorSeatId', 'authorId',
+          'monthKey', 'createdLabel', 'votes', 'vetoedBy', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'title', 'description', 'authorSeatId', 'authorId',
+          'monthKey', 'createdLabel', 'votes', 'vetoedBy', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == resId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 500 &&
+        isValidSeatId(data.authorSeatId) &&
+        isValidId(data.authorId) &&
+        data.monthKey is string && data.monthKey.size() <= 20 &&
+        data.createdLabel is string && data.createdLabel.size() <= 60 &&
+        data.votes is map && data.votes.size() <= 3 &&
+        data.vetoedBy is string && data.vetoedBy.size() <= 16 &&
+        data.status in ['active', 'vetoed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, clubId, msgId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'senderId', 'authorId', 'text', 'createdLabel',
+          'encryptedTag', 'reactions', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'senderId', 'authorId', 'text', 'createdLabel',
+          'encryptedTag', 'reactions', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == msgId &&
+        isValidSeatId(data.senderId) &&
+        isValidId(data.authorId) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.createdLabel is string && data.createdLabel.size() <= 40 &&
+        data.encryptedTag is string && data.encryptedTag.size() <= 60 &&
+        isValidSmallStringList(data.reactions, 3, 16) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSnap(data, clubId, snapId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'senderId', 'authorId', 'caption', 'imageUrl',
+          'districtName', 'createdLabel', 'reactions', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'senderId', 'authorId', 'caption', 'imageUrl',
+          'districtName', 'createdLabel', 'reactions', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == snapId &&
+        isValidSeatId(data.senderId) &&
+        isValidId(data.authorId) &&
+        data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 200 &&
+        isValidImageRef(data.imageUrl) &&
+        data.districtName is string && data.districtName.size() <= 80 &&
+        data.createdLabel is string && data.createdLabel.size() <= 40 &&
+        isValidSmallStringList(data.reactions, 3, 16) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPost(data, clubId, postId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'authorSeatId', 'authorId', 'title', 'body',
+          'imageUrl', 'createdLabel', 'acknowledgedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'authorSeatId', 'authorId', 'title', 'body',
+          'imageUrl', 'createdLabel', 'acknowledgedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == postId &&
+        isValidSeatId(data.authorSeatId) &&
+        isValidId(data.authorId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1500 &&
+        isValidImageRef(data.imageUrl) &&
+        data.createdLabel is string && data.createdLabel.size() <= 40 &&
+        isValidSmallStringList(data.acknowledgedBy, 3, 16) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && resource.data.uid is string;
+      allow create, update: if isAdmin() && isValidId(userId) && isValidAdminRecord(incoming(), userId);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /clubs/{clubId} {
+      allow get: if isVerified() && isValidId(clubId) && (isClubMember(clubId) || isAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerified() && (isAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerified() && isValidId(clubId) && isValidClubWorkspace(incoming(), clubId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(clubId) && isValidClubWorkspace(incoming(), clubId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isClubMember(clubId) &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['tradingBalance', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['personalFogMode', 'updatedAt']) ||
+              (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['inviteOpen', 'name', 'updatedAt']))
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(clubId);
+
+      // PII-Isolated Membership Documents (Master Gate Source of Truth)
+      match /memberships/{memberUid} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(memberUid) && (request.auth.uid == memberUid || isAdmin());
+        allow list: if isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(memberUid) &&
+          isValidClubMembership(incoming(), clubId, memberUid) &&
+          memberUid == request.auth.uid &&
+          incoming().uid == request.auth.uid &&
+          incoming().email == request.auth.token.email &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/clubs/$(clubId)) &&
+          (
+            (isAdmin() && incoming().role in ['admin', 'member']) ||
+            (
+              incoming().role == 'member' &&
+              get(/databases/$(database)/documents/clubs/$(clubId)).data.inviteOpen == true
+            )
+          );
+        allow update: if isVerified() && isValidId(clubId) && isValidId(memberUid) &&
+          isValidClubMembership(incoming(), clubId, memberUid) &&
+          incoming().clubId == existing().clubId &&
+          incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              request.auth.uid == memberUid &&
+              incoming().role == existing().role &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberSeatId', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerified() && isValidId(clubId) && isValidId(memberUid) && (request.auth.uid == memberUid || isAdmin());
+      }
+
+      // Non-PII Squad Seats (3 Members)
+      match /squadSeats/{seatId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidSeatId(seatId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidSeatId(seatId) &&
+          isValidSquadSeat(incoming(), clubId, seatId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isClubMember(clubId) || isAdmin());
+        allow update: if isVerified() && isValidId(clubId) && isValidSeatId(seatId) &&
+          isValidSquadSeat(incoming(), clubId, seatId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isClubMember(clubId) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'updatedBy', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['presence', 'customStatus', 'updatedBy', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['personalBalance', 'updatedBy', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['lat', 'lng', 'mapX', 'mapY', 'districtId', 'lorePlaceName', 'locationSource', 'locationUpdatedAt', 'updatedBy', 'updatedAt'])
+              )
+            )
+          );
+        allow delete: if isAdmin() && isValidId(clubId) && isValidSeatId(seatId);
+      }
+
+      match /districts/{districtId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(districtId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(districtId) &&
+          isValidDistrict(incoming(), clubId, districtId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(districtId) &&
+          isValidDistrict(incoming(), clubId, districtId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isClubMember(clubId) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['loreName', 'realAreaRef', 'threatLevel', 'riskSummary', 'loreNotes', 'coordinates', 'centerLat', 'centerLng', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['sharedRevealed', 'revealedBy', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['crossedOut', 'crossedOutReason', 'updatedAt'])
+              )
+            )
+          );
+        allow delete: if isVerified() && isValidId(clubId) && isValidId(districtId) && (isAdmin() || (isClubMember(clubId) && existing().authorId == request.auth.uid));
+      }
+
+      match /markers/{markerId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(markerId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(markerId) &&
+          isValidMarker(incoming(), clubId, markerId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(markerId) &&
+          isValidMarker(incoming(), clubId, markerId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isClubMember(clubId) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'ownerId', 'description', 'rewardPoints', 'lat', 'lng', 'mapX', 'mapY', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['crossedOut', 'crossedOutReason', 'updatedAt'])
+              )
+            )
+          );
+        allow delete: if isVerified() && isValidId(clubId) && isValidId(markerId) && (isAdmin() || isClubMember(clubId));
+      }
+
+      match /achievements/{achievementId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(achievementId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(achievementId) &&
+          isValidAchievement(incoming(), clubId, achievementId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(achievementId) &&
+          isValidAchievement(incoming(), clubId, achievementId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().authorSeatId == existing().authorSeatId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isClubMember(clubId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt'])
+            )
+          );
+        allow delete: if isAdmin() && isValidId(clubId) && isValidId(achievementId);
+      }
+
+      match /transactions/{txId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(txId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(txId) &&
+          isValidTransaction(incoming(), clubId, txId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isClubMember(clubId);
+        allow update, delete: if isAdmin() && isValidId(clubId) && isValidId(txId);
+      }
+
+      match /trades/{tradeId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(tradeId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(tradeId) &&
+          isValidTrade(incoming(), clubId, tradeId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isClubMember(clubId);
+        allow update, delete: if isAdmin() && isValidId(clubId) && isValidId(tradeId);
+      }
+
+      match /goals/{goalId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(goalId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(goalId) &&
+          isValidGoal(incoming(), clubId, goalId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(goalId) &&
+          isValidGoal(incoming(), clubId, goalId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['currentValue', 'updatedAt']))
+          );
+        allow delete: if isAdmin() && isValidId(clubId) && isValidId(goalId);
+      }
+
+      match /words/{wordId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(wordId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(wordId) &&
+          isValidWord(incoming(), clubId, wordId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(wordId) &&
+          isValidWord(incoming(), clubId, wordId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().authorSeatId == existing().authorSeatId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['ratings', 'updatedAt']))
+          );
+        allow delete: if isAdmin() && isValidId(clubId) && isValidId(wordId);
+      }
+
+      match /resolutions/{resolutionId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(resolutionId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(resolutionId) &&
+          isValidResolution(incoming(), clubId, resolutionId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().status == 'active' &&
+          incoming().vetoedBy == '' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(resolutionId) &&
+          isValidResolution(incoming(), clubId, resolutionId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().authorSeatId == existing().authorSeatId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isClubMember(clubId) &&
+              existing().status == 'active' &&
+              (
+                // Action: Vote Yes/No
+                (incoming().status == 'active' && incoming().vetoedBy == '' && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt'])) ||
+                // Action: Monthly Veto (Terminal Lock)
+                (incoming().status == 'vetoed' && isValidSeatId(incoming().vetoedBy) && incoming().diff(existing()).affectedKeys().hasOnly(['vetoedBy', 'status', 'updatedAt']))
+              )
+            )
+          );
+        allow delete: if isAdmin() && isValidId(clubId) && isValidId(resolutionId);
+      }
+
+      match /messages/{messageId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(messageId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(messageId) &&
+          isValidMessage(incoming(), clubId, messageId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(messageId) &&
+          isValidMessage(incoming(), clubId, messageId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().senderId == existing().senderId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']))
+          );
+        allow delete: if isAdmin() && isValidId(clubId) && isValidId(messageId);
+      }
+
+      match /snaps/{snapId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(snapId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(snapId) &&
+          isValidSnap(incoming(), clubId, snapId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(snapId) &&
+          isValidSnap(incoming(), clubId, snapId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().senderId == existing().senderId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']))
+          );
+        allow delete: if isAdmin() && isValidId(clubId) && isValidId(snapId);
+      }
+
+      match /posts/{postId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(postId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(postId) &&
+          isValidPost(incoming(), clubId, postId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(postId) &&
+          isValidPost(incoming(), clubId, postId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().authorSeatId == existing().authorSeatId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['acknowledgedBy', 'updatedAt']))
+          );
+        allow delete: if isAdmin() && isValidId(clubId) && isValidId(postId);
+      }
+    }
+  }
+}

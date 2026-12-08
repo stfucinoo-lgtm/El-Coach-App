@@ -1,0 +1,6 @@
+{
+  "name": "الميثاق الثلاثي | قطاع الثلاثة",
+  "description": "مساحة تكتيكية مغلقة لثلاثة أعضاء فقط: خريطة Lore بضباب استكشاف، دوري تصويت الثلاثة، محافظ وتداول، معجم القلم الذهبي، وتواصل مشفر.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

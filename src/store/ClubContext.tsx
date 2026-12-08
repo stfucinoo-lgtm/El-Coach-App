@@ -1,0 +1,1908 @@
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ACTIVE_MONTH_KEY,
+  INITIAL_ACHIEVEMENTS,
+  INITIAL_DISTRICTS,
+  INITIAL_GOALS,
+  INITIAL_MARKERS,
+  INITIAL_MEMBERS,
+  INITIAL_MESSAGES,
+  INITIAL_POSTS,
+  INITIAL_SNAPS,
+  INITIAL_TRADES,
+  INITIAL_TRANSACTIONS,
+  INITIAL_UN_RESOLUTIONS,
+  INITIAL_WORDS,
+} from '../data/seedData';
+import {
+  auth,
+  getRedirectResult,
+  googleProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from '../firebase';
+import {
+  computeLeaderboard,
+  computePolygonCentroid,
+  DEFAULT_SCORING_RULES,
+  determineGoldenPenWinner,
+  getMemberMonthlyVetoUsage,
+  latLngToMapPercent,
+  type MemberLeagueStanding,
+} from '../logic/tacticalRules';
+import {
+  cloudCreateAchievement,
+  cloudCreateDistrict,
+  cloudCreateGoal,
+  cloudCreateMarker,
+  cloudCreateMessage,
+  cloudCreatePost,
+  cloudCreateResolution,
+  cloudCreateSnap,
+  cloudCreateTrade,
+  cloudCreateTransaction,
+  cloudCreateWord,
+  cloudDeleteDistrict,
+  cloudDeleteMarker,
+  cloudRateWord,
+  cloudSetInviteOpen,
+  cloudSetWorkspaceFog,
+  cloudSetWorkspaceTradingBalance,
+  cloudSwitchMemberSeat,
+  cloudUpdateDistrict,
+  cloudUpdateGoalValue,
+  cloudUpdateMarker,
+  cloudUpdateMessageReactions,
+  cloudUpdatePostAck,
+  cloudUpdateSeatBalance,
+  cloudUpdateSeatLocation,
+  cloudUpdateSeatPresence,
+  cloudUpdateSeatProfile,
+  cloudUpdateSnapReactions,
+  cloudVetoResolution,
+  cloudVoteAchievement,
+  cloudVoteResolution,
+  ensureClubMembershipAndSeats,
+  subscribeToClubWorkspace,
+} from '../services/firestoreSync';
+import type {
+  Achievement,
+  ChatMessage,
+  ClubGoal,
+  InstantSnap,
+  LexiconWord,
+  LoreDistrict,
+  LoreEventMarker,
+  Member,
+  MemberId,
+  NavSection,
+  PresenceCode,
+  PrivatePost,
+  ScoringRulesConfig,
+  TradeUpdate,
+  UnResolution,
+  UnVoteChoice,
+  VoteValue,
+  WalletTransaction,
+} from '../types/club';
+
+const STORAGE_KEY = 'el_coach_app_clean_v7';
+
+interface PersistedState {
+  activeMemberId: MemberId;
+  members: Member[];
+  districts: LoreDistrict[];
+  personalFogMode: boolean;
+  markers: LoreEventMarker[];
+  achievements: Achievement[];
+  transactions: WalletTransaction[];
+  tradingBalance: number;
+  trades: TradeUpdate[];
+  goals: ClubGoal[];
+  words: LexiconWord[];
+  resolutions: UnResolution[];
+  messages: ChatMessage[];
+  snaps: InstantSnap[];
+  posts: PrivatePost[];
+  scoringRules: ScoringRulesConfig;
+}
+
+const DEFAULT_STATE: PersistedState = {
+  activeMemberId: 'rashid',
+  members: INITIAL_MEMBERS,
+  districts: INITIAL_DISTRICTS,
+  personalFogMode: false,
+  markers: INITIAL_MARKERS,
+  achievements: INITIAL_ACHIEVEMENTS,
+  transactions: INITIAL_TRANSACTIONS,
+  tradingBalance: 0,
+  trades: INITIAL_TRADES,
+  goals: INITIAL_GOALS,
+  words: INITIAL_WORDS,
+  resolutions: INITIAL_UN_RESOLUTIONS,
+  messages: INITIAL_MESSAGES,
+  snaps: INITIAL_SNAPS,
+  posts: INITIAL_POSTS,
+  scoringRules: DEFAULT_SCORING_RULES,
+};
+
+function loadInitialState(): PersistedState {
+  if (typeof window === 'undefined') return DEFAULT_STATE;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_STATE;
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    return {
+      ...DEFAULT_STATE,
+      ...parsed,
+    };
+  } catch {
+    return DEFAULT_STATE;
+  }
+}
+
+interface ServerProfilePatch {
+  name: string;
+  avatarUrl: string;
+  loreTitle?: string;
+  deviceLabel?: string;
+  bio?: string;
+}
+
+interface ServerProfileMap {
+  rashid: ServerProfilePatch;
+  sultan: ServerProfilePatch;
+  fahad: ServerProfilePatch;
+}
+
+interface SessionApiResponse {
+  hasPasscodeByMember?: Record<MemberId, boolean>;
+  authenticated?: boolean;
+  memberId?: MemberId | null;
+  profiles?: ServerProfileMap;
+  ok?: boolean;
+  error?: string;
+}
+
+const DEFAULT_HAS_PASSCODE: Record<MemberId, boolean> = {
+  rashid: false,
+  sultan: false,
+  fahad: false,
+};
+
+const LOCAL_AUTH_STORAGE_KEY = 'el_coach_static_auth_v1';
+
+interface StaticAuthStore {
+  hashes: Partial<Record<MemberId, string>>;
+  activeMemberId: MemberId | null;
+}
+
+function loadStaticAuthStore(): StaticAuthStore {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_AUTH_STORAGE_KEY);
+    if (!raw) return { hashes: {}, activeMemberId: null };
+    const parsed = JSON.parse(raw) as Partial<StaticAuthStore>;
+    return {
+      hashes: parsed.hashes ?? {},
+      activeMemberId: parsed.activeMemberId ?? null,
+    };
+  } catch {
+    return { hashes: {}, activeMemberId: null };
+  }
+}
+
+function saveStaticAuthStore(store: StaticAuthStore): void {
+  try {
+    window.localStorage.setItem(LOCAL_AUTH_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+async function hashLocalPasscode(memberId: MemberId, passcode: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`el_coach:${memberId}:${passcode}`);
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return btoa(String.fromCharCode(...bytes));
+}
+
+function staticHasPasscodeMap(store: StaticAuthStore): Record<MemberId, boolean> {
+  return {
+    rashid: Boolean(store.hashes.rashid),
+    sultan: Boolean(store.hashes.sultan),
+    fahad: Boolean(store.hashes.fahad),
+  };
+}
+
+function isJsonApiResponse(res: Response): boolean {
+  const ct = res.headers.get('content-type') || '';
+  return ct.includes('application/json');
+}
+
+function mergeServerProfiles(members: Member[], profiles?: ServerProfileMap): Member[] {
+  if (!profiles) return members;
+  return members.map((m) => {
+    const patch = profiles[m.id];
+    if (!patch) return m;
+    return {
+      ...m,
+      name: patch.name || m.name,
+      avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : m.avatarUrl,
+      loreTitle: patch.loreTitle !== undefined ? patch.loreTitle : m.loreTitle,
+      deviceLabel: patch.deviceLabel !== undefined ? patch.deviceLabel : m.deviceLabel,
+      bio: patch.bio !== undefined ? patch.bio : m.bio,
+    };
+  });
+}
+
+interface ClubContextValue extends PersistedState {
+  authLoading: boolean;
+  authenticated: boolean;
+  cloudConnected: boolean;
+  cloudEmail: string | null;
+  cloudInviteOpen: boolean;
+  isCloudOwnerOrAdmin: boolean;
+  cloudAuthError: string | null;
+  clearCloudAuthError: () => void;
+  hasPasscodeByMember: Record<MemberId, boolean>;
+  loginWithGoogle: (preferredSeatId?: MemberId) => Promise<{ ok: boolean; error?: string }>;
+  toggleCloudInviteOpen: (open: boolean) => Promise<void>;
+  setupPasscodeAndLogin: (memberId: MemberId, passcode: string) => Promise<{ ok: boolean; error?: string }>;
+  loginWithPasscode: (memberId: MemberId, passcode: string) => Promise<{ ok: boolean; error?: string }>;
+  changeMemberPassword: (currentPasscode: string, newPasscode: string) => Promise<{ ok: boolean; error?: string }>;
+  logoutSession: () => Promise<void>;
+  updateMemberProfile: (
+    name: string,
+    avatarUrl: string,
+    details?: {
+      targetMemberId?: MemberId;
+      loreTitle?: string;
+      deviceLabel?: string;
+      bio?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  activeSection: NavSection;
+  setActiveSection: (section: NavSection) => void;
+  activeMember: Member;
+  leaderboard: MemberLeagueStanding[];
+  sharedWalletBalance: number;
+  goldenPenInfo: ReturnType<typeof determineGoldenPenWinner>;
+  setActiveMemberId: (id: MemberId) => void;
+  updateMemberPresence: (memberId: MemberId, presence: PresenceCode, customStatus?: string) => void;
+  updateMemberManualLocation: (memberId: MemberId, lat: number, lng: number, districtId: string | undefined, lorePlaceName: string) => void;
+  updateMemberGpsLocation: (memberId: MemberId, lat: number, lng: number) => void;
+  setPersonalFogMode: (personal: boolean) => void;
+  toggleDistrictReveal: (districtId: string) => void;
+  addDistrict: (input: {
+    loreName: string;
+    realAreaRef?: string;
+    threatLevel: LoreDistrict['threatLevel'];
+    riskSummary?: string;
+    coordinates: [number, number][];
+  }) => string;
+  updateDistrict: (
+    districtId: string,
+    patch: Partial<Pick<LoreDistrict, 'loreName' | 'realAreaRef' | 'threatLevel' | 'riskSummary' | 'loreNotes' | 'coordinates' | 'centerLatLng'>>
+  ) => void;
+  deleteDistrict: (districtId: string) => void;
+  toggleDistrictCrossedOut: (districtId: string, reason?: string) => void;
+  toggleMarkerStatus: (markerId: string) => void;
+  updateEventMarker: (
+    markerId: string,
+    patch: Partial<Pick<LoreEventMarker, 'title' | 'category' | 'ownerId' | 'description' | 'rewardPoints' | 'lat' | 'lng'>>
+  ) => void;
+  deleteEventMarker: (markerId: string) => void;
+  toggleMarkerCrossedOut: (markerId: string, reason?: string) => void;
+  addEventMarker: (input: { title: string; category: LoreEventMarker['category']; ownerId?: MemberId; districtId?: string; description: string; rewardPoints: number; lat: number; lng: number }) => string;
+  addAchievement: (input: { title: string; description: string; category: Achievement['category']; selfVote: VoteValue }) => void;
+  castVote: (achievementId: string, memberId: MemberId, vote: VoteValue) => void;
+  depositToSharedWallet: (memberId: MemberId, amount: number, note: string) => void;
+  setSharedWalletBalance: (newBalance: number, note?: string) => void;
+  setPersonalWalletBalance: (memberId: MemberId, newBalance: number, note?: string) => void;
+  addPersonalTransaction: (memberId: MemberId, direction: 'in' | 'out', amount: number, note: string) => void;
+  addTradeUpdate: (input: { asset: string; side: TradeUpdate['side']; pnlChange: number; summary: string }) => void;
+  updateGoalProgress: (goalId: string, delta: number) => void;
+  addGoal: (input: { title: string; description: string; category: ClubGoal['category']; targetValue: number; unit: string }) => void;
+  proposeResolution: (input: { title: string; description: string }) => void;
+  voteResolution: (resolutionId: string, choice: UnVoteChoice) => void;
+  vetoResolution: (resolutionId: string) => void;
+  publishWord: (input: { term: string; meaning: string; example: string; loreContext: string }) => void;
+  rateWord: (wordId: string, memberId: MemberId, score: number) => void;
+  sendMessage: (text: string) => void;
+  toggleMessageReaction: (messageId: string) => void;
+  sendInstantSnap: (input: { caption: string; imageUrl: string; districtName: string }) => void;
+  toggleSnapReaction: (snapId: string) => void;
+  addPrivatePost: (input: { title: string; body: string; imageUrl?: string }) => void;
+  togglePostAcknowledge: (postId: string) => void;
+  resetDemoData: () => void;
+}
+
+const ClubContext = createContext<ClubContextValue | null>(null);
+
+export function ClubProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<PersistedState>(loadInitialState);
+  const stateRef = useRef<PersistedState>(state);
+  stateRef.current = state;
+
+  const [activeSection, setActiveSection] = useState<NavSection>('overview');
+  const [serverSessionReady, setServerSessionReady] = useState<boolean>(false);
+  const [firebaseAuthReady, setFirebaseAuthReady] = useState<boolean>(false);
+  const [localAuthenticated, setLocalAuthenticated] = useState<boolean>(false);
+  const [hasPasscodeByMember, setHasPasscodeByMember] =
+    useState<Record<MemberId, boolean>>(DEFAULT_HAS_PASSCODE);
+
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [cloudMembershipReady, setCloudMembershipReady] = useState<boolean>(false);
+  const [cloudInviteOpen, setCloudInviteOpen] = useState<boolean>(true);
+  const [isCloudOwnerOrAdmin, setIsCloudOwnerOrAdmin] = useState<boolean>(false);
+  const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
+  const [cloudAsyncError, setCloudAsyncError] = useState<Error | null>(null);
+  const preferredSeatRef = useRef<MemberId>(state.activeMemberId);
+
+  const clearCloudAuthError = () => setCloudAuthError(null);
+
+  if (cloudAsyncError) {
+    throw cloudAsyncError;
+  }
+
+  const runCloud = (task: Promise<unknown>) => {
+    void task.catch((err) => {
+      setCloudAsyncError(err instanceof Error ? err : new Error(String(err)));
+    });
+  };
+
+  // 1. Hydrate local Express passcode session (with static-host fallback)
+  useEffect(() => {
+    let cancelled = false;
+    async function hydrateSession() {
+      try {
+        const res = await fetch('/api/auth/session', {
+          credentials: 'same-origin',
+        });
+        if (!res.ok || !isJsonApiResponse(res)) {
+          throw new Error('NO_BACKEND');
+        }
+        const data = (await res.json()) as SessionApiResponse;
+        if (cancelled) return;
+        if (data.hasPasscodeByMember) {
+          setHasPasscodeByMember(data.hasPasscodeByMember);
+        }
+        setLocalAuthenticated(Boolean(data.authenticated));
+        setState((prev) => ({
+          ...prev,
+          activeMemberId: data.memberId ?? prev.activeMemberId,
+          members: mergeServerProfiles(prev.members, data.profiles),
+        }));
+      } catch {
+        if (cancelled) return;
+        const staticStore = loadStaticAuthStore();
+        setHasPasscodeByMember(staticHasPasscodeMap(staticStore));
+        if (staticStore.activeMemberId) {
+          setLocalAuthenticated(true);
+          setState((prev) => ({
+            ...prev,
+            activeMemberId: staticStore.activeMemberId ?? prev.activeMemberId,
+          }));
+        }
+      } finally {
+        if (!cancelled) setServerSessionReady(true);
+      }
+    }
+    void hydrateSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 2. Handle mobile redirect result + listen to Firebase Google Authentication state
+  useEffect(() => {
+    const PENDING_SEAT_KEY = 'el_coach_pending_google_seat';
+    const savedSeat = (() => {
+      try {
+        const val = window.localStorage.getItem(PENDING_SEAT_KEY);
+        return val === 'rashid' || val === 'sultan' || val === 'fahad' ? val : null;
+      } catch {
+        return null;
+      }
+    })();
+    if (savedSeat) {
+      preferredSeatRef.current = savedSeat;
+    }
+
+    void getRedirectResult(auth)
+      .then(async (res) => {
+        if (res?.user && savedSeat) {
+          await ensureClubMembershipAndSeats(
+            res.user.uid,
+            res.user.email ?? '',
+            savedSeat,
+            stateRef.current.members,
+            stateRef.current
+          );
+          await cloudSwitchMemberSeat(res.user.uid, savedSeat);
+          setState((prev) => ({ ...prev, activeMemberId: savedSeat }));
+        }
+        try {
+          window.localStorage.removeItem(PENDING_SEAT_KEY);
+        } catch {
+          // ignore
+        }
+      })
+      .catch((err) => {
+        setCloudAuthError(formatGoogleAuthError(err));
+      });
+
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        setCloudMembershipReady(false);
+        setIsCloudOwnerOrAdmin(false);
+        setFirebaseAuthReady(true);
+        return;
+      }
+
+      try {
+        const info = await ensureClubMembershipAndSeats(
+          user.uid,
+          user.email ?? '',
+          preferredSeatRef.current,
+          stateRef.current.members,
+          stateRef.current
+        );
+        setCloudInviteOpen(info.inviteOpen);
+        setIsCloudOwnerOrAdmin(info.isOwnerOrAdmin);
+        setCloudAuthError(null);
+        setState((prev) => ({
+          ...prev,
+          activeMemberId: info.seatId,
+        }));
+        setCloudMembershipReady(true);
+      } catch (err) {
+        console.error('Firebase club membership init error:', err);
+        setCloudAuthError(formatGoogleAuthError(err));
+        setCloudMembershipReady(false);
+      } finally {
+        setFirebaseAuthReady(true);
+      }
+    });
+    return unsub;
+  }, []);
+
+  // 3. Subscribe to live Cloud Firestore collections ONLY when authenticated + membership ready
+  const cloudUid = firebaseUser?.uid ?? null;
+  const cloudVerified = Boolean(firebaseUser?.emailVerified);
+  useEffect(() => {
+    if (!firebaseAuthReady || !cloudUid || !cloudVerified || !cloudMembershipReady) {
+      return;
+    }
+
+    const unsubscribe = subscribeToClubWorkspace(INITIAL_MEMBERS, {
+      onWorkspace: (patch) => {
+        setCloudInviteOpen(patch.inviteOpen);
+        setState((prev) => ({
+          ...prev,
+          tradingBalance: patch.tradingBalance,
+          personalFogMode: patch.personalFogMode,
+        }));
+      },
+      onSeats: (members) => {
+        setState((prev) => ({ ...prev, members }));
+      },
+      onDistricts: (districts) => {
+        setState((prev) => ({ ...prev, districts }));
+      },
+      onMarkers: (markers) => {
+        setState((prev) => ({ ...prev, markers }));
+      },
+      onAchievements: (achievements) => {
+        setState((prev) => ({ ...prev, achievements }));
+      },
+      onTransactions: (transactions) => {
+        setState((prev) => ({ ...prev, transactions }));
+      },
+      onTrades: (trades) => {
+        setState((prev) => ({ ...prev, trades }));
+      },
+      onGoals: (goals) => {
+        setState((prev) => ({ ...prev, goals }));
+      },
+      onWords: (words) => {
+        setState((prev) => ({ ...prev, words }));
+      },
+      onResolutions: (resolutions) => {
+        setState((prev) => ({ ...prev, resolutions }));
+      },
+      onMessages: (messages) => {
+        setState((prev) => ({ ...prev, messages }));
+      },
+      onSnaps: (snaps) => {
+        setState((prev) => ({ ...prev, snaps }));
+      },
+      onPosts: (posts) => {
+        setState((prev) => ({ ...prev, posts }));
+      },
+    });
+
+    return unsubscribe;
+  }, [firebaseAuthReady, cloudUid, cloudVerified, cloudMembershipReady]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors in private mode
+    }
+  }, [state]);
+
+  const cloudConnected = Boolean(firebaseUser && cloudVerified && cloudMembershipReady);
+  const authLoading = !serverSessionReady || !firebaseAuthReady;
+  const authenticated = localAuthenticated || cloudConnected;
+
+  const activeMember = useMemo(
+    () => state.members.find((m) => m.id === state.activeMemberId) ?? state.members[0],
+    [state.members, state.activeMemberId]
+  );
+
+  const sharedWalletBalance = useMemo(() => {
+    return state.transactions
+      .filter((t) => t.walletType === 'shared')
+      .reduce((sum, t) => (t.direction === 'in' ? sum + t.amount : sum - t.amount), 0);
+  }, [state.transactions]);
+
+  const goldenPenInfo = useMemo(
+    () =>
+      determineGoldenPenWinner(
+        state.words,
+        ACTIVE_MONTH_KEY,
+        state.members.map((m) => m.id)
+      ),
+    [state.words, state.members]
+  );
+
+  const leaderboard = useMemo(
+    () =>
+      computeLeaderboard({
+        members: state.members,
+        achievements: state.achievements,
+        transactions: state.transactions,
+        words: state.words,
+        activeMonthKey: ACTIVE_MONTH_KEY,
+        config: state.scoringRules,
+      }),
+    [state.members, state.achievements, state.transactions, state.words, state.scoringRules]
+  );
+
+  function formatGoogleAuthError(err: unknown): string {
+    const code = (err as { code?: string } | null)?.code ?? '';
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+    if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+      return `نطاق الموقع (${host}) غير مضاف في Firebase Authorized Domains. افتح Firebase Console ← Authentication ← Settings ← Authorized domains وأضفه.`;
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      return 'تم إغلاق نافذة تسجيل الدخول بحساب Google قبل إتمام العملية.';
+    }
+    if (code === 'auth/cancelled-popup-request') {
+      return 'تم إلغاء الطلب السابق، أعد الضغط للمتابعة.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'تعذر الاتصال بخوادم Google، تحقق من اتصال الإنترنت أو مانع النوافذ المنبثقة.';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return 'تسجيل الدخول بحساب Google غير مفعّل في Firebase Authentication.';
+    }
+    if (msg.includes('PERMISSION_DENIED') || msg.includes('Missing or insufficient permissions')) {
+      return 'الدعوات مغلقة حالياً من طرف مشرف النادي أو الحساب غير مصرح له.';
+    }
+    return `تعذر تسجيل الدخول عبر Google (${code || 'error'})، تأكد من إضافة النطاق (${host}) في Firebase أو حاول مجدداً.`;
+  }
+
+  const loginWithGoogle = async (
+    preferredSeatId?: MemberId
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const seatToUse = preferredSeatId ?? preferredSeatRef.current;
+    preferredSeatRef.current = seatToUse;
+    setCloudAuthError(null);
+    try {
+      window.localStorage.setItem('el_coach_pending_google_seat', seatToUse);
+    } catch {
+      // ignore storage failure
+    }
+
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred.user) {
+        const info = await ensureClubMembershipAndSeats(
+          cred.user.uid,
+          cred.user.email ?? '',
+          seatToUse,
+          stateRef.current.members,
+          stateRef.current
+        );
+        if (preferredSeatId && info.seatId !== preferredSeatId) {
+          await cloudSwitchMemberSeat(cred.user.uid, preferredSeatId);
+        }
+        setCloudInviteOpen(info.inviteOpen);
+        setIsCloudOwnerOrAdmin(info.isOwnerOrAdmin);
+        setCloudMembershipReady(true);
+        setState((prev) => ({ ...prev, activeMemberId: preferredSeatId ?? info.seatId }));
+      }
+      return { ok: true };
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code ?? '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return { ok: true };
+        } catch (redirectErr) {
+          const formatted = formatGoogleAuthError(redirectErr);
+          setCloudAuthError(formatted);
+          return { ok: false, error: formatted };
+        }
+      }
+      const formatted = formatGoogleAuthError(err);
+      setCloudAuthError(formatted);
+      return { ok: false, error: formatted };
+    }
+  };
+
+  const toggleCloudInviteOpen = async (open: boolean): Promise<void> => {
+    setCloudInviteOpen(open);
+    if (cloudConnected) {
+      runCloud(cloudSetInviteOpen(open));
+    }
+  };
+
+  const setActiveMemberId = (id: MemberId) => {
+    preferredSeatRef.current = id;
+    setState((prev) => ({ ...prev, activeMemberId: id }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudSwitchMemberSeat(cloudUid, id));
+    }
+  };
+
+  const updateMemberPresence = (
+    memberId: MemberId,
+    presence: PresenceCode,
+    customStatus?: string
+  ) => {
+    const prevMember = stateRef.current.members.find((m) => m.id === memberId);
+    const nextCustomStatus =
+      customStatus !== undefined ? customStatus : prevMember?.customStatus ?? '';
+
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === memberId ? { ...m, presence, customStatus: nextCustomStatus } : m
+      ),
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudUpdateSeatPresence(cloudUid, memberId, presence, nextCustomStatus));
+    }
+  };
+
+  const updateMemberManualLocation = (
+    memberId: MemberId,
+    lat: number,
+    lng: number,
+    districtId: string | undefined,
+    lorePlaceName: string
+  ) => {
+    const cleanLat = Math.round(lat * 100000) / 100000;
+    const cleanLng = Math.round(lng * 100000) / 100000;
+    const { mapX, mapY } = latLngToMapPercent(cleanLat, cleanLng);
+    const cleanDistrictId = districtId ?? '';
+    const updatedAtLabel = 'الآن (يدوي)';
+
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === memberId
+          ? {
+              ...m,
+              location: {
+                lat: cleanLat,
+                lng: cleanLng,
+                mapX,
+                mapY,
+                districtId: cleanDistrictId,
+                lorePlaceName,
+                source: 'manual',
+                updatedAt: updatedAtLabel,
+              },
+            }
+          : m
+      ),
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(
+        cloudUpdateSeatLocation(cloudUid, memberId, {
+          lat: cleanLat,
+          lng: cleanLng,
+          mapX,
+          mapY,
+          districtId: cleanDistrictId,
+          lorePlaceName,
+          source: 'manual',
+          updatedAtLabel,
+        })
+      );
+    }
+  };
+
+  const updateMemberGpsLocation = (memberId: MemberId, lat: number, lng: number) => {
+    const cleanLat = Math.round(lat * 10000) / 10000;
+    const cleanLng = Math.round(lng * 10000) / 10000;
+    const { mapX, mapY } = latLngToMapPercent(cleanLat, cleanLng);
+    const curDistricts = stateRef.current.districts;
+    const fallbackDistrict = curDistricts[0]?.id ?? '';
+    const matchingDistrict =
+      curDistricts.find(
+        (d) =>
+          Math.abs(d.centerLatLng.lat - lat) < 0.025 &&
+          Math.abs(d.centerLatLng.lng - lng) < 0.03
+      ) ?? curDistricts.find((d) => d.id === fallbackDistrict);
+
+    const districtId = matchingDistrict?.id ?? fallbackDistrict;
+    const lorePlaceName = `${matchingDistrict?.loreName ?? 'القطاع'} · GPS مباشر`;
+    const updatedAtLabel = 'الآن (GPS)';
+
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === memberId
+          ? {
+              ...m,
+              location: {
+                lat: cleanLat,
+                lng: cleanLng,
+                mapX,
+                mapY,
+                districtId,
+                lorePlaceName,
+                source: 'gps',
+                updatedAt: updatedAtLabel,
+              },
+            }
+          : m
+      ),
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(
+        cloudUpdateSeatLocation(cloudUid, memberId, {
+          lat: cleanLat,
+          lng: cleanLng,
+          mapX,
+          mapY,
+          districtId,
+          lorePlaceName,
+          source: 'gps',
+          updatedAtLabel,
+        })
+      );
+    }
+  };
+
+  const setPersonalFogMode = (personal: boolean) => {
+    setState((prev) => ({ ...prev, personalFogMode: personal }));
+    if (cloudConnected) {
+      runCloud(cloudSetWorkspaceFog(personal));
+    }
+  };
+
+  const toggleDistrictReveal = (districtId: string) => {
+    const cur = stateRef.current;
+    const target = cur.districts.find((d) => d.id === districtId);
+    if (!target) return;
+
+    let nextShared = target.sharedRevealed;
+    let nextRevealedBy = target.revealedBy;
+
+    if (cur.personalFogMode) {
+      const already = target.revealedBy.includes(cur.activeMemberId);
+      nextRevealedBy = already
+        ? target.revealedBy.filter((id) => id !== cur.activeMemberId)
+        : [...target.revealedBy, cur.activeMemberId];
+    } else {
+      nextShared = !target.sharedRevealed;
+      nextRevealedBy = nextShared
+        ? Array.from(new Set([...target.revealedBy, cur.activeMemberId]))
+        : target.revealedBy;
+    }
+
+    setState((prev) => {
+      const updatedDistricts = prev.districts.map((d) =>
+        d.id === districtId ? { ...d, sharedRevealed: nextShared, revealedBy: nextRevealedBy } : d
+      );
+      const revealedCount = updatedDistricts.filter((d) => d.sharedRevealed).length;
+      const updatedGoals = prev.goals.map((g) =>
+        g.id === 'g_3' ? { ...g, currentValue: revealedCount } : g
+      );
+      return { ...prev, districts: updatedDistricts, goals: updatedGoals };
+    });
+
+    if (cloudConnected) {
+      runCloud(
+        cloudUpdateDistrict(districtId, {
+          sharedRevealed: nextShared,
+          revealedBy: nextRevealedBy,
+        })
+      );
+    }
+  };
+
+  const addDistrict = (input: {
+    loreName: string;
+    realAreaRef?: string;
+    threatLevel: LoreDistrict['threatLevel'];
+    riskSummary?: string;
+    coordinates: [number, number][];
+  }): string => {
+    const newId = `zone_${Date.now()}`;
+    const centerLatLng = computePolygonCentroid(input.coordinates);
+    const nextDistrict: LoreDistrict = {
+      id: newId,
+      loreName: input.loreName,
+      realAreaRef: input.realAreaRef || 'منطقة مخصصة في ولاية وهران',
+      threatLevel: input.threatLevel,
+      riskSummary: input.riskSummary || 'منطقة مرسومة يدوياً وقابلة للتعديل.',
+      loreNotes: '',
+      sharedRevealed: true,
+      revealedBy: [stateRef.current.activeMemberId],
+      crossedOut: false,
+      coordinates: input.coordinates,
+      centerLatLng,
+    };
+
+    setState((prev) => {
+      const updatedDistricts = [...prev.districts, nextDistrict];
+      const revealedCount = updatedDistricts.filter((d) => d.sharedRevealed).length;
+      const updatedGoals = prev.goals.map((g) =>
+        g.id === 'g_3'
+          ? { ...g, currentValue: revealedCount, targetValue: Math.max(1, updatedDistricts.length) }
+          : g
+      );
+      return { ...prev, districts: updatedDistricts, goals: updatedGoals };
+    });
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateDistrict(cloudUid, nextDistrict));
+    }
+    return newId;
+  };
+
+  const updateDistrict = (
+    districtId: string,
+    patch: Partial<
+      Pick<
+        LoreDistrict,
+        'loreName' | 'realAreaRef' | 'threatLevel' | 'riskSummary' | 'loreNotes' | 'coordinates' | 'centerLatLng'
+      >
+    >
+  ) => {
+    const existing = stateRef.current.districts.find((d) => d.id === districtId);
+    const nextCoords = patch.coordinates ?? existing?.coordinates;
+    const nextCenter =
+      patch.centerLatLng ??
+      (patch.coordinates && nextCoords ? computePolygonCentroid(nextCoords) : existing?.centerLatLng);
+
+    setState((prev) => ({
+      ...prev,
+      districts: prev.districts.map((d) => {
+        if (d.id !== districtId) return d;
+        return {
+          ...d,
+          ...patch,
+          coordinates: nextCoords ?? d.coordinates,
+          centerLatLng: nextCenter ?? d.centerLatLng,
+        };
+      }),
+    }));
+
+    if (cloudConnected) {
+      runCloud(
+        cloudUpdateDistrict(districtId, {
+          ...patch,
+          coordinates: nextCoords,
+          centerLatLng: nextCenter,
+        })
+      );
+    }
+  };
+
+  const deleteDistrict = (districtId: string) => {
+    setState((prev) => {
+      const updatedDistricts = prev.districts.filter((d) => d.id !== districtId);
+      const revealedCount = updatedDistricts.filter((d) => d.sharedRevealed).length;
+      const updatedGoals = prev.goals.map((g) =>
+        g.id === 'g_3'
+          ? { ...g, currentValue: revealedCount, targetValue: Math.max(1, updatedDistricts.length) }
+          : g
+      );
+      return { ...prev, districts: updatedDistricts, goals: updatedGoals };
+    });
+    if (cloudConnected) {
+      runCloud(cloudDeleteDistrict(districtId));
+    }
+  };
+
+  const toggleDistrictCrossedOut = (districtId: string, reason?: string) => {
+    const target = stateRef.current.districts.find((d) => d.id === districtId);
+    if (!target) return;
+    const nextCrossed = !target.crossedOut;
+    const nextReason = nextCrossed ? reason || 'مكان مشطوب / مغلق' : '';
+
+    setState((prev) => ({
+      ...prev,
+      districts: prev.districts.map((d) =>
+        d.id === districtId
+          ? { ...d, crossedOut: nextCrossed, crossedOutReason: nextReason || undefined }
+          : d
+      ),
+    }));
+
+    if (cloudConnected) {
+      runCloud(
+        cloudUpdateDistrict(districtId, {
+          crossedOut: nextCrossed,
+          crossedOutReason: nextReason,
+        })
+      );
+    }
+  };
+
+  const toggleMarkerStatus = (markerId: string) => {
+    const target = stateRef.current.markers.find((m) => m.id === markerId);
+    if (!target) return;
+    const nextStatus = target.status === 'active' ? 'completed' : 'active';
+
+    setState((prev) => ({
+      ...prev,
+      markers: prev.markers.map((mk) =>
+        mk.id === markerId ? { ...mk, status: nextStatus } : mk
+      ),
+    }));
+
+    if (cloudConnected) {
+      runCloud(cloudUpdateMarker(markerId, { status: nextStatus }));
+    }
+  };
+
+  const updateEventMarker = (
+    markerId: string,
+    patch: Partial<
+      Pick<LoreEventMarker, 'title' | 'category' | 'ownerId' | 'description' | 'rewardPoints' | 'lat' | 'lng'>
+    >
+  ) => {
+    const coordsPatch =
+      patch.lat !== undefined && patch.lng !== undefined
+        ? latLngToMapPercent(patch.lat, patch.lng)
+        : undefined;
+
+    setState((prev) => ({
+      ...prev,
+      markers: prev.markers.map((mk) =>
+        mk.id === markerId ? { ...mk, ...patch, ...(coordsPatch ?? {}) } : mk
+      ),
+    }));
+
+    if (cloudConnected) {
+      runCloud(
+        cloudUpdateMarker(markerId, {
+          ...patch,
+          ownerId: patch.ownerId ?? undefined,
+          ...(coordsPatch ?? {}),
+        })
+      );
+    }
+  };
+
+  const deleteEventMarker = (markerId: string) => {
+    setState((prev) => ({
+      ...prev,
+      markers: prev.markers.filter((mk) => mk.id !== markerId),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudDeleteMarker(markerId));
+    }
+  };
+
+  const toggleMarkerCrossedOut = (markerId: string, reason?: string) => {
+    const target = stateRef.current.markers.find((m) => m.id === markerId);
+    if (!target) return;
+    const nextCrossed = !target.crossedOut;
+    const nextReason = nextCrossed ? reason || 'فعالية ملغاة' : '';
+
+    setState((prev) => ({
+      ...prev,
+      markers: prev.markers.map((mk) =>
+        mk.id === markerId
+          ? { ...mk, crossedOut: nextCrossed, crossedOutReason: nextReason || undefined }
+          : mk
+      ),
+    }));
+
+    if (cloudConnected) {
+      runCloud(
+        cloudUpdateMarker(markerId, {
+          crossedOut: nextCrossed,
+          crossedOutReason: nextReason,
+        })
+      );
+    }
+  };
+
+  const addEventMarker = (input: {
+    title: string;
+    category: LoreEventMarker['category'];
+    ownerId?: MemberId;
+    districtId?: string;
+    description: string;
+    rewardPoints: number;
+    lat: number;
+    lng: number;
+  }): string => {
+    const newId = `ev_${Date.now()}`;
+    const { mapX, mapY } = latLngToMapPercent(input.lat, input.lng);
+    const activeId = stateRef.current.activeMemberId;
+    const newMarker: LoreEventMarker = {
+      id: newId,
+      title: input.title,
+      category: input.category,
+      ownerId: input.category === 'home' ? input.ownerId ?? activeId : undefined,
+      districtId: input.districtId,
+      mapX,
+      mapY,
+      lat: Math.round(input.lat * 100000) / 100000,
+      lng: Math.round(input.lng * 100000) / 100000,
+      description: input.description,
+      rewardPoints: input.rewardPoints,
+      status: 'active',
+      createdBy: activeId,
+      timestamp: 'الآن',
+    };
+
+    setState((prev) => ({ ...prev, markers: [newMarker, ...prev.markers] }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateMarker(cloudUid, newMarker));
+    }
+    return newId;
+  };
+
+  const addAchievement = (input: {
+    title: string;
+    description: string;
+    category: Achievement['category'];
+    selfVote: VoteValue;
+  }) => {
+    const activeId = stateRef.current.activeMemberId;
+    const next: Achievement = {
+      id: `ach_${Date.now()}`,
+      title: input.title,
+      description: input.description,
+      authorId: activeId,
+      category: input.category,
+      createdAt: 'الآن',
+      votes: { [activeId]: input.selfVote },
+    };
+    setState((prev) => ({ ...prev, achievements: [next, ...prev.achievements] }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateAchievement(cloudUid, next));
+    }
+  };
+
+  const castVote = (achievementId: string, memberId: MemberId, vote: VoteValue) => {
+    const target = stateRef.current.achievements.find((a) => a.id === achievementId);
+    if (!target) return;
+    const nextVotes = { ...target.votes, [memberId]: vote };
+
+    setState((prev) => ({
+      ...prev,
+      achievements: prev.achievements.map((a) =>
+        a.id === achievementId ? { ...a, votes: nextVotes } : a
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudVoteAchievement(achievementId, nextVotes));
+    }
+  };
+
+  const depositToSharedWallet = (memberId: MemberId, amount: number, note: string) => {
+    if (amount <= 0) return;
+    const cur = stateRef.current;
+    const tx: WalletTransaction = {
+      id: `tx_${Date.now()}`,
+      memberId,
+      walletType: 'shared',
+      direction: 'in',
+      amount,
+      note: note || 'إيداع في صندوق النقد الدولي',
+      createdAt: 'الآن',
+    };
+    const member = cur.members.find((m) => m.id === memberId);
+    const nextBalance = Math.max(0, (member?.personalBalance ?? 0) - amount);
+
+    setState((prev) => {
+      const updatedMembers = prev.members.map((m) =>
+        m.id === memberId ? { ...m, personalBalance: nextBalance } : m
+      );
+      const nextSharedTotal =
+        prev.transactions
+          .filter((t) => t.walletType === 'shared')
+          .reduce((s, t) => (t.direction === 'in' ? s + t.amount : s - t.amount), 0) + amount;
+      const updatedGoals = prev.goals.map((g) =>
+        g.id === 'g_1' ? { ...g, currentValue: nextSharedTotal } : g
+      );
+      return {
+        ...prev,
+        members: updatedMembers,
+        transactions: [tx, ...prev.transactions],
+        goals: updatedGoals,
+      };
+    });
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateTransaction(cloudUid, tx));
+      runCloud(cloudUpdateSeatBalance(cloudUid, memberId, nextBalance));
+    }
+  };
+
+  const setSharedWalletBalance = (newBalance: number, note?: string) => {
+    const target = Math.max(0, Math.round(newBalance));
+    const cur = stateRef.current;
+    const currentShared = cur.transactions
+      .filter((t) => t.walletType === 'shared')
+      .reduce((s, t) => (t.direction === 'in' ? s + t.amount : s - t.amount), 0);
+    const delta = target - currentShared;
+    if (delta === 0) return;
+
+    const tx: WalletTransaction = {
+      id: `tx_${Date.now()}`,
+      memberId: cur.activeMemberId,
+      walletType: 'shared',
+      direction: delta > 0 ? 'in' : 'out',
+      amount: Math.abs(delta),
+      note: note?.trim() || 'تعديل رصيد صندوق النقد الدولي',
+      createdAt: 'الآن',
+    };
+
+    setState((prev) => ({
+      ...prev,
+      transactions: [tx, ...prev.transactions],
+      goals: prev.goals.map((g) => (g.id === 'g_1' ? { ...g, currentValue: target } : g)),
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateTransaction(cloudUid, tx));
+    }
+  };
+
+  const setPersonalWalletBalance = (
+    memberId: MemberId,
+    newBalance: number,
+    note?: string
+  ) => {
+    const target = Math.max(0, Math.round(newBalance));
+    const cur = stateRef.current;
+    if (memberId !== cur.activeMemberId) return;
+    const currentMember = cur.members.find((m) => m.id === memberId);
+    if (!currentMember) return;
+    const delta = target - currentMember.personalBalance;
+    if (delta === 0) return;
+
+    const tx: WalletTransaction = {
+      id: `tx_${Date.now()}`,
+      memberId,
+      walletType: 'personal',
+      direction: delta > 0 ? 'in' : 'out',
+      amount: Math.abs(delta),
+      note: note?.trim() || 'تعديل الرصيد الشخصي',
+      createdAt: 'الآن',
+    };
+
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === memberId ? { ...m, personalBalance: target } : m
+      ),
+      transactions: [tx, ...prev.transactions],
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudUpdateSeatBalance(cloudUid, memberId, target));
+      runCloud(cloudCreateTransaction(cloudUid, tx));
+    }
+  };
+
+  const addPersonalTransaction = (
+    memberId: MemberId,
+    direction: 'in' | 'out',
+    amount: number,
+    note: string
+  ) => {
+    if (amount <= 0) return;
+    const cur = stateRef.current;
+    if (memberId !== cur.activeMemberId) return;
+    const currentMember = cur.members.find((m) => m.id === memberId);
+    const nextBalance =
+      direction === 'in'
+        ? (currentMember?.personalBalance ?? 0) + amount
+        : Math.max(0, (currentMember?.personalBalance ?? 0) - amount);
+
+    const tx: WalletTransaction = {
+      id: `tx_${Date.now()}`,
+      memberId,
+      walletType: 'personal',
+      direction,
+      amount,
+      note: note || (direction === 'in' ? 'إيداع شخصي' : 'مصروف شخصي'),
+      createdAt: 'الآن',
+    };
+
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === memberId ? { ...m, personalBalance: nextBalance } : m
+      ),
+      transactions: [tx, ...prev.transactions],
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudUpdateSeatBalance(cloudUid, memberId, nextBalance));
+      runCloud(cloudCreateTransaction(cloudUid, tx));
+    }
+  };
+
+  const proposeResolution = (input: { title: string; description: string }) => {
+    const cleanTitle = input.title.trim();
+    if (!cleanTitle) return;
+    const activeId = stateRef.current.activeMemberId;
+    const next: UnResolution = {
+      id: `un_${Date.now()}`,
+      title: cleanTitle,
+      description: input.description.trim() || 'قرار مطروح للتصويت في مجلس الأمم المتحدة.',
+      authorId: activeId,
+      monthKey: ACTIVE_MONTH_KEY,
+      createdAt: 'الآن',
+      votes: { [activeId]: 'yes' },
+    };
+
+    setState((prev) => ({ ...prev, resolutions: [next, ...prev.resolutions] }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateResolution(cloudUid, next));
+    }
+  };
+
+  const voteResolution = (resolutionId: string, choice: UnVoteChoice) => {
+    const cur = stateRef.current;
+    const target = cur.resolutions.find((r) => r.id === resolutionId);
+    if (!target || target.vetoedBy) return;
+    const nextVotes = { ...target.votes, [cur.activeMemberId]: choice };
+
+    setState((prev) => ({
+      ...prev,
+      resolutions: prev.resolutions.map((r) =>
+        r.id === resolutionId ? { ...r, votes: nextVotes } : r
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudVoteResolution(resolutionId, nextVotes));
+    }
+  };
+
+  const vetoResolution = (resolutionId: string) => {
+    const cur = stateRef.current;
+    const target = cur.resolutions.find((r) => r.id === resolutionId);
+    if (!target || target.vetoedBy) return;
+    const vetoUsage = getMemberMonthlyVetoUsage(
+      cur.resolutions,
+      cur.activeMemberId,
+      target.monthKey
+    );
+    if (vetoUsage.used) return;
+
+    const vetoMemberId = cur.activeMemberId;
+    setState((prev) => ({
+      ...prev,
+      resolutions: prev.resolutions.map((r) =>
+        r.id === resolutionId ? { ...r, vetoedBy: vetoMemberId } : r
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudVetoResolution(resolutionId, vetoMemberId));
+    }
+  };
+
+  const addTradeUpdate = (input: {
+    asset: string;
+    side: TradeUpdate['side'];
+    pnlChange: number;
+    summary: string;
+  }) => {
+    const cur = stateRef.current;
+    const trade: TradeUpdate = {
+      id: `tr_${Date.now()}`,
+      authorId: cur.activeMemberId,
+      asset: input.asset,
+      side: input.side,
+      pnlChange: input.pnlChange,
+      summary: input.summary,
+      createdAt: 'الآن',
+    };
+    const nextBalance = Math.max(0, cur.tradingBalance + input.pnlChange);
+
+    setState((prev) => ({
+      ...prev,
+      tradingBalance: nextBalance,
+      trades: [trade, ...prev.trades],
+      goals: prev.goals.map((g) => (g.id === 'g_2' ? { ...g, currentValue: nextBalance } : g)),
+    }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateTrade(cloudUid, trade));
+      runCloud(cloudSetWorkspaceTradingBalance(nextBalance));
+    }
+  };
+
+  const updateGoalProgress = (goalId: string, delta: number) => {
+    const target = stateRef.current.goals.find((g) => g.id === goalId);
+    if (!target) return;
+    const nextVal = Math.max(0, Math.min(target.targetValue, target.currentValue + delta));
+
+    setState((prev) => ({
+      ...prev,
+      goals: prev.goals.map((g) => (g.id === goalId ? { ...g, currentValue: nextVal } : g)),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdateGoalValue(goalId, nextVal));
+    }
+  };
+
+  const addGoal = (input: {
+    title: string;
+    description: string;
+    category: ClubGoal['category'];
+    targetValue: number;
+    unit: string;
+  }) => {
+    const goal: ClubGoal = {
+      id: `g_${Date.now()}`,
+      title: input.title,
+      description: input.description,
+      category: input.category,
+      currentValue: 0,
+      targetValue: Math.max(1, input.targetValue),
+      unit: input.unit,
+    };
+    setState((prev) => ({ ...prev, goals: [goal, ...prev.goals] }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateGoal(cloudUid, goal));
+    }
+  };
+
+  const publishWord = (input: {
+    term: string;
+    meaning: string;
+    example: string;
+    loreContext: string;
+  }) => {
+    const word: LexiconWord = {
+      id: `w_${Date.now()}`,
+      term: input.term,
+      meaning: input.meaning,
+      example: input.example,
+      loreContext: input.loreContext,
+      authorId: stateRef.current.activeMemberId,
+      monthKey: ACTIVE_MONTH_KEY,
+      createdAt: 'الآن',
+      ratings: {},
+    };
+    setState((prev) => {
+      const nextWords = [word, ...prev.words];
+      const monthCount = nextWords.filter((w) => w.monthKey === ACTIVE_MONTH_KEY).length;
+      return {
+        ...prev,
+        words: nextWords,
+        goals: prev.goals.map((g) => (g.id === 'g_4' ? { ...g, currentValue: monthCount } : g)),
+      };
+    });
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateWord(cloudUid, word));
+    }
+  };
+
+  const rateWord = (wordId: string, memberId: MemberId, score: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(score)));
+    const target = stateRef.current.words.find((w) => w.id === wordId);
+    if (!target) return;
+    const nextRatings = { ...target.ratings, [memberId]: clamped };
+
+    setState((prev) => ({
+      ...prev,
+      words: prev.words.map((w) => (w.id === wordId ? { ...w, ratings: nextRatings } : w)),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudRateWord(wordId, nextRatings));
+    }
+  };
+
+  const sendMessage = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const msg: ChatMessage = {
+      id: `m_${Date.now()}`,
+      senderId: stateRef.current.activeMemberId,
+      text: clean,
+      createdAt: `${hh}:${mm}`,
+      encryptedTag: 'E2EE · جلسة موثقة',
+      reactions: [],
+    };
+    setState((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateMessage(cloudUid, msg));
+    }
+  };
+
+  const toggleMessageReaction = (messageId: string) => {
+    const cur = stateRef.current;
+    const target = cur.messages.find((m) => m.id === messageId);
+    if (!target) return;
+    const exists = target.reactions.includes(cur.activeMemberId);
+    const nextReactions = exists
+      ? target.reactions.filter((id) => id !== cur.activeMemberId)
+      : [...target.reactions, cur.activeMemberId];
+
+    setState((prev) => ({
+      ...prev,
+      messages: prev.messages.map((m) =>
+        m.id === messageId ? { ...m, reactions: nextReactions } : m
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdateMessageReactions(messageId, nextReactions));
+    }
+  };
+
+  const sendInstantSnap = (input: {
+    caption: string;
+    imageUrl: string;
+    districtName: string;
+  }) => {
+    const snap: InstantSnap = {
+      id: `sn_${Date.now()}`,
+      senderId: stateRef.current.activeMemberId,
+      caption: input.caption,
+      imageUrl: input.imageUrl,
+      districtName: input.districtName,
+      createdAt: 'الآن',
+      reactions: [],
+    };
+    setState((prev) => ({ ...prev, snaps: [snap, ...prev.snaps] }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateSnap(cloudUid, snap));
+    }
+  };
+
+  const toggleSnapReaction = (snapId: string) => {
+    const cur = stateRef.current;
+    const target = cur.snaps.find((s) => s.id === snapId);
+    if (!target) return;
+    const exists = target.reactions.includes(cur.activeMemberId);
+    const nextReactions = exists
+      ? target.reactions.filter((id) => id !== cur.activeMemberId)
+      : [...target.reactions, cur.activeMemberId];
+
+    setState((prev) => ({
+      ...prev,
+      snaps: prev.snaps.map((s) => (s.id === snapId ? { ...s, reactions: nextReactions } : s)),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdateSnapReactions(snapId, nextReactions));
+    }
+  };
+
+  const addPrivatePost = (input: { title: string; body: string; imageUrl?: string }) => {
+    const activeId = stateRef.current.activeMemberId;
+    const post: PrivatePost = {
+      id: `p_${Date.now()}`,
+      authorId: activeId,
+      title: input.title,
+      body: input.body,
+      imageUrl: input.imageUrl,
+      createdAt: 'الآن',
+      acknowledgedBy: [activeId],
+    };
+    setState((prev) => ({ ...prev, posts: [post, ...prev.posts] }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreatePost(cloudUid, post));
+    }
+  };
+
+  const togglePostAcknowledge = (postId: string) => {
+    const cur = stateRef.current;
+    const target = cur.posts.find((p) => p.id === postId);
+    if (!target) return;
+    const exists = target.acknowledgedBy.includes(cur.activeMemberId);
+    const nextAck = exists
+      ? target.acknowledgedBy.filter((id) => id !== cur.activeMemberId)
+      : [...target.acknowledgedBy, cur.activeMemberId];
+
+    setState((prev) => ({
+      ...prev,
+      posts: prev.posts.map((p) =>
+        p.id === postId ? { ...p, acknowledgedBy: nextAck } : p
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdatePostAck(postId, nextAck));
+    }
+  };
+
+  const setupPasscodeAndLogin = async (
+    memberId: MemberId,
+    passcode: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/auth/setup', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TheCoachApp',
+        },
+        body: JSON.stringify({ memberId, passcode }),
+      });
+      if (!isJsonApiResponse(res)) {
+        throw new Error('NO_BACKEND');
+      }
+      const data = (await res.json()) as SessionApiResponse;
+      if (!res.ok || !data.authenticated) {
+        return { ok: false, error: data.error ?? 'تعذر تفعيل كلمة السر.' };
+      }
+      if (data.hasPasscodeByMember) {
+        setHasPasscodeByMember(data.hasPasscodeByMember);
+      }
+      setLocalAuthenticated(true);
+      setState((prev) => ({
+        ...prev,
+        activeMemberId: data.memberId ?? memberId,
+        members: mergeServerProfiles(prev.members, data.profiles),
+      }));
+      return { ok: true };
+    } catch {
+      const staticStore = loadStaticAuthStore();
+      if (staticStore.hashes[memberId]) {
+        return { ok: false, error: 'تم تعيين كلمة السر لهذا الحساب مسبقاً.' };
+      }
+      staticStore.hashes[memberId] = await hashLocalPasscode(memberId, passcode.trim());
+      staticStore.activeMemberId = memberId;
+      saveStaticAuthStore(staticStore);
+      setHasPasscodeByMember(staticHasPasscodeMap(staticStore));
+      setLocalAuthenticated(true);
+      setState((prev) => ({ ...prev, activeMemberId: memberId }));
+      return { ok: true };
+    }
+  };
+
+  const loginWithPasscode = async (
+    memberId: MemberId,
+    passcode: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TheCoachApp',
+        },
+        body: JSON.stringify({ memberId, passcode }),
+      });
+      if (!isJsonApiResponse(res)) {
+        throw new Error('NO_BACKEND');
+      }
+      const data = (await res.json()) as SessionApiResponse;
+      if (!res.ok || !data.authenticated) {
+        return { ok: false, error: data.error ?? 'كلمة السر غير صحيحة.' };
+      }
+      if (data.hasPasscodeByMember) {
+        setHasPasscodeByMember(data.hasPasscodeByMember);
+      }
+      setLocalAuthenticated(true);
+      setState((prev) => ({
+        ...prev,
+        activeMemberId: data.memberId ?? memberId,
+        members: mergeServerProfiles(prev.members, data.profiles),
+      }));
+      return { ok: true };
+    } catch {
+      const staticStore = loadStaticAuthStore();
+      const storedHash = staticStore.hashes[memberId];
+      if (!storedHash) {
+        return { ok: false, error: 'يرجى إنشاء كلمة سر لحسابك عند الدخول الأول.' };
+      }
+      const candidateHash = await hashLocalPasscode(memberId, passcode.trim());
+      if (candidateHash !== storedHash) {
+        return { ok: false, error: 'كلمة السر غير صحيحة.' };
+      }
+      staticStore.activeMemberId = memberId;
+      saveStaticAuthStore(staticStore);
+      setLocalAuthenticated(true);
+      setState((prev) => ({ ...prev, activeMemberId: memberId }));
+      return { ok: true };
+    }
+  };
+
+  const changeMemberPassword = async (
+    currentPasscode: string,
+    newPasscode: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/auth/password', {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'TheCoachApp',
+        },
+        body: JSON.stringify({ currentPasscode, newPasscode }),
+      });
+      if (!isJsonApiResponse(res)) {
+        throw new Error('NO_BACKEND');
+      }
+      const data = (await res.json()) as SessionApiResponse;
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error ?? 'تعذر تحديث كلمة السر.' };
+      }
+      if (data.hasPasscodeByMember) {
+        setHasPasscodeByMember(data.hasPasscodeByMember);
+      }
+      return { ok: true };
+    } catch {
+      const staticStore = loadStaticAuthStore();
+      const memberId = stateRef.current.activeMemberId;
+      const storedHash = staticStore.hashes[memberId];
+      if (storedHash) {
+        const currentHash = await hashLocalPasscode(memberId, currentPasscode.trim());
+        if (currentHash !== storedHash) {
+          return { ok: false, error: 'كلمة السر الحالية غير صحيحة.' };
+        }
+      }
+      staticStore.hashes[memberId] = await hashLocalPasscode(memberId, newPasscode.trim());
+      saveStaticAuthStore(staticStore);
+      setHasPasscodeByMember(staticHasPasscodeMap(staticStore));
+      return { ok: true };
+    }
+  };
+
+  const logoutSession = async (): Promise<void> => {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'TheCoachApp',
+        },
+      });
+    } catch {
+      // Ignore network errors
+    }
+    const staticStore = loadStaticAuthStore();
+    staticStore.activeMemberId = null;
+    saveStaticAuthStore(staticStore);
+
+    if (auth.currentUser) {
+      try {
+        await signOut(auth);
+      } catch {
+        // Ignore signout error
+      }
+    }
+    setLocalAuthenticated(false);
+    setCloudMembershipReady(false);
+  };
+
+  const updateMemberProfile = async (
+    name: string,
+    avatarUrl: string,
+    details?: {
+      targetMemberId?: MemberId;
+      loreTitle?: string;
+      deviceLabel?: string;
+      bio?: string;
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const cleanName = name.trim();
+    if (cleanName.length < 2) {
+      return { ok: false, error: 'يجب أن يتكون الاسم من حرفين على الأقل.' };
+    }
+    const targetSeatId = details?.targetMemberId ?? stateRef.current.activeMemberId;
+    const prevSeat = stateRef.current.members.find((m) => m.id === targetSeatId);
+    const nextLoreTitle =
+      details?.loreTitle !== undefined ? details.loreTitle.trim().slice(0, 60) : prevSeat?.loreTitle ?? '';
+    const nextDeviceLabel =
+      details?.deviceLabel !== undefined ? details.deviceLabel.trim().slice(0, 60) : prevSeat?.deviceLabel ?? '';
+    const nextBio =
+      details?.bio !== undefined ? details.bio.trim().slice(0, 240) : prevSeat?.bio ?? '';
+
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === targetSeatId
+          ? {
+              ...m,
+              name: cleanName,
+              avatarUrl,
+              loreTitle: nextLoreTitle,
+              deviceLabel: nextDeviceLabel,
+              bio: nextBio,
+            }
+          : m
+      ),
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(
+        cloudUpdateSeatProfile(cloudUid, targetSeatId, {
+          name: cleanName,
+          avatarUrl,
+          loreTitle: nextLoreTitle,
+          deviceLabel: nextDeviceLabel,
+          bio: nextBio,
+        })
+      );
+    }
+
+    if (localAuthenticated) {
+      try {
+        const res = await fetch('/api/profile', {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'TheCoachApp',
+          },
+          body: JSON.stringify({
+            targetMemberId: targetSeatId,
+            name: cleanName,
+            avatarUrl,
+            loreTitle: nextLoreTitle,
+            deviceLabel: nextDeviceLabel,
+            bio: nextBio,
+          }),
+        });
+        if (isJsonApiResponse(res)) {
+          const data = (await res.json()) as SessionApiResponse;
+          if (!res.ok) {
+            return { ok: false, error: data.error ?? 'تعذر حفظ الملف الشخصي.' };
+          }
+          if (data.profiles) {
+            setState((prev) => ({
+              ...prev,
+              members: mergeServerProfiles(prev.members, data.profiles),
+            }));
+          }
+        }
+      } catch {
+        // Safe when running cloud-only without local server session
+      }
+    }
+
+    return { ok: true };
+  };
+
+  const resetDemoData = () => {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setState((prev) => ({
+      ...DEFAULT_STATE,
+      activeMemberId: prev.activeMemberId,
+      members: DEFAULT_STATE.members.map((dm) => {
+        const current = prev.members.find((cm) => cm.id === dm.id);
+        return current
+          ? {
+              ...dm,
+              name: current.name,
+              avatarUrl: current.avatarUrl,
+              loreTitle: current.loreTitle,
+              deviceLabel: current.deviceLabel,
+              bio: current.bio,
+            }
+          : dm;
+      }),
+    }));
+  };
+
+  return (
+    <ClubContext.Provider
+      value={{
+        ...state,
+        authLoading,
+        authenticated,
+        cloudConnected,
+        cloudEmail: firebaseUser?.email ?? null,
+        cloudInviteOpen,
+        isCloudOwnerOrAdmin,
+        cloudAuthError,
+        clearCloudAuthError,
+        hasPasscodeByMember,
+        loginWithGoogle,
+        toggleCloudInviteOpen,
+        setupPasscodeAndLogin,
+        loginWithPasscode,
+        changeMemberPassword,
+        logoutSession,
+        updateMemberProfile,
+        activeSection,
+        setActiveSection,
+        activeMember,
+        leaderboard,
+        sharedWalletBalance,
+        goldenPenInfo,
+        setActiveMemberId,
+        updateMemberPresence,
+        updateMemberManualLocation,
+        updateMemberGpsLocation,
+        setPersonalFogMode,
+        toggleDistrictReveal,
+        addDistrict,
+        updateDistrict,
+        deleteDistrict,
+        toggleDistrictCrossedOut,
+        toggleMarkerStatus,
+        updateEventMarker,
+        deleteEventMarker,
+        toggleMarkerCrossedOut,
+        addEventMarker,
+        addAchievement,
+        castVote,
+        depositToSharedWallet,
+        setSharedWalletBalance,
+        setPersonalWalletBalance,
+        addPersonalTransaction,
+        addTradeUpdate,
+        updateGoalProgress,
+        addGoal,
+        proposeResolution,
+        voteResolution,
+        vetoResolution,
+        publishWord,
+        rateWord,
+        sendMessage,
+        toggleMessageReaction,
+        sendInstantSnap,
+        toggleSnapReaction,
+        addPrivatePost,
+        togglePostAcknowledge,
+        resetDemoData,
+      }}
+    >
+      {children}
+    </ClubContext.Provider>
+  );
+}
+
+export function useClub() {
+  const ctx = useContext(ClubContext);
+  if (!ctx) throw new Error('useClub must be used inside ClubProvider');
+  return ctx;
+}
