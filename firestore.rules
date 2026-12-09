@@ -56,6 +56,37 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxItems && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
     }
 
+    function isValidAudioRef(url) {
+      return url is string && (
+        url == '' ||
+        (
+          url.size() <= 240000 &&
+          url.matches('^data:audio/(webm|ogg|mp4|mpeg|wav|aac)(;codecs=[a-zA-Z0-9_.-]+)?;base64,[A-Za-z0-9+/=]+$')
+        )
+      );
+    }
+
+    function isValidPollMap(poll) {
+      return poll is map &&
+        poll.keys().hasAll(['question', 'options']) &&
+        poll.keys().hasOnly(['question', 'options']) &&
+        poll.question is string &&
+        poll.question.size() >= 1 &&
+        poll.question.size() <= 200 &&
+        poll.options is list &&
+        poll.options.size() >= 2 &&
+        poll.options.size() <= 4 &&
+        poll.options[0] is map &&
+        poll.options[0].keys().hasAll(['id', 'text', 'votes']) &&
+        poll.options[0].keys().hasOnly(['id', 'text', 'votes']) &&
+        poll.options[0].id is string &&
+        poll.options[0].id.size() <= 32 &&
+        poll.options[0].text is string &&
+        poll.options[0].text.size() >= 1 &&
+        poll.options[0].text.size() <= 80 &&
+        isValidSmallStringList(poll.options[0].votes, 3, 16);
+    }
+
     // --- Validation Blueprints ---
     function isValidAdminRecord(data, userId) {
       return data.keys().hasAll(['uid', 'grantedAt']) &&
@@ -275,7 +306,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'clubId', 'id', 'title', 'description', 'category', 'currentValue',
-          'targetValue', 'unit', 'authorId', 'createdAt', 'updatedAt'
+          'targetValue', 'unit', 'contributions', 'authorId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
         data.clubId == clubId &&
@@ -287,6 +318,7 @@ service cloud.firestore {
         data.currentValue is number && data.currentValue >= 0 &&
         data.targetValue is number && data.targetValue >= 1 &&
         data.unit is string && data.unit.size() <= 30 &&
+        (!('contributions' in data) || (data.contributions is map && data.contributions.size() <= 3)) &&
         isValidId(data.authorId) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -350,8 +382,9 @@ service cloud.firestore {
           'encryptedTag', 'reactions', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'clubId', 'id', 'senderId', 'authorId', 'text', 'createdLabel',
-          'encryptedTag', 'reactions', 'createdAt', 'updatedAt'
+          'clubId', 'id', 'senderId', 'authorId', 'text', 'kind', 'audioUrl',
+          'audioDurationSec', 'poll', 'createdLabel', 'encryptedTag', 'reactions',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
         data.clubId == clubId &&
@@ -360,11 +393,56 @@ service cloud.firestore {
         isValidSeatId(data.senderId) &&
         isValidId(data.authorId) &&
         data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        (!('kind' in data) || data.kind in ['text', 'voice', 'poll']) &&
+        (!('audioUrl' in data) || isValidAudioRef(data.audioUrl)) &&
+        (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 180)) &&
+        (!('poll' in data) || isValidPollMap(data.poll)) &&
         data.createdLabel is string && data.createdLabel.size() <= 40 &&
         data.encryptedTag is string && data.encryptedTag.size() <= 60 &&
         isValidSmallStringList(data.reactions, 3, 16) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidCallPeer(data, clubId, seatId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'authorId', 'sessionId', 'mode', 'micMuted', 'camOn', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'authorId', 'sessionId', 'mode', 'micMuted', 'camOn', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidSeatId(data.id) &&
+        data.id == seatId &&
+        isValidId(data.authorId) &&
+        isValidId(data.sessionId) &&
+        data.mode in ['audio', 'video'] &&
+        data.micMuted is bool &&
+        data.camOn is bool &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCallSignal(data, clubId, signalId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'fromSeat', 'toSeat', 'callSessionId', 'kind', 'payload', 'authorId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'fromSeat', 'toSeat', 'callSessionId', 'kind', 'payload', 'authorId', 'createdAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == signalId &&
+        isValidSeatId(data.fromSeat) &&
+        isValidSeatId(data.toSeat) &&
+        isValidId(data.callSessionId) &&
+        data.kind in ['offer', 'answer', 'ice', 'bye'] &&
+        data.payload is string && data.payload.size() <= 16000 &&
+        isValidId(data.authorId) &&
+        data.createdAt is timestamp;
     }
 
     function isValidSnap(data, clubId, snapId) {
@@ -644,7 +722,13 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           (
             isAdmin() ||
-            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['currentValue', 'updatedAt']))
+            (
+              isClubMember(clubId) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['currentValue', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['currentValue', 'contributions', 'updatedAt'])
+              )
+            )
           );
         allow delete: if isAdmin() && isValidId(clubId) && isValidId(goalId);
       }
@@ -727,9 +811,54 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           (
             isAdmin() ||
-            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']))
+            (
+              isClubMember(clubId) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']) ||
+                ('poll' in existing() && incoming().diff(existing()).affectedKeys().hasOnly(['poll', 'updatedAt']))
+              )
+            )
           );
         allow delete: if isAdmin() && isValidId(clubId) && isValidId(messageId);
+      }
+
+      match /callPeers/{seatId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidSeatId(seatId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidSeatId(seatId) &&
+          isValidCallPeer(incoming(), clubId, seatId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidSeatId(seatId) &&
+          isValidCallPeer(incoming(), clubId, seatId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isClubMember(clubId) &&
+              incoming().authorId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['sessionId', 'mode', 'micMuted', 'camOn', 'active', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerified() && isValidId(clubId) && isValidSeatId(seatId) && (isAdmin() || isClubMember(clubId));
+      }
+
+      match /callSignals/{signalId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(signalId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(signalId) &&
+          isValidCallSignal(incoming(), clubId, signalId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isClubMember(clubId);
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(clubId) && isValidId(signalId) && (isAdmin() || isClubMember(clubId));
       }
 
       match /snaps/{snapId} {

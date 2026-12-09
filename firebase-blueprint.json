@@ -209,6 +209,7 @@
         "currentValue": { "type": "number" },
         "targetValue": { "type": "number" },
         "unit": { "type": "string", "maxLength": 30 },
+        "contributions": { "type": "object" },
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -259,7 +260,7 @@
     },
     "ChatMessageDoc": {
       "title": "ChatMessageDoc",
-      "description": "Private squad room chat message.",
+      "description": "Private squad room chat message, voice note, or quick poll.",
       "type": "object",
       "properties": {
         "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -267,6 +268,10 @@
         "senderId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "kind": { "type": "string", "enum": ["text", "voice", "poll"] },
+        "audioUrl": { "type": "string", "maxLength": 240000 },
+        "audioDurationSec": { "type": "number" },
+        "poll": { "type": "object" },
         "createdLabel": { "type": "string", "maxLength": 40 },
         "encryptedTag": { "type": "string", "maxLength": 60 },
         "reactions": { "type": "array" },
@@ -274,6 +279,41 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["clubId", "id", "senderId", "authorId", "text", "createdLabel", "encryptedTag", "reactions", "createdAt", "updatedAt"]
+    },
+    "CallPeerDoc": {
+      "title": "CallPeerDoc",
+      "description": "Active WebRTC audio/video call room participant keyed by squad seat.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": { "type": "string", "enum": ["audio", "video"] },
+        "micMuted": { "type": "boolean" },
+        "camOn": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "authorId", "sessionId", "mode", "micMuted", "camOn", "active", "createdAt", "updatedAt"]
+    },
+    "CallSignalDoc": {
+      "title": "CallSignalDoc",
+      "description": "Peer-to-peer WebRTC SDP offer/answer and ICE signaling envelope.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromSeat": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "toSeat": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "callSessionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["offer", "answer", "ice", "bye"] },
+        "payload": { "type": "string", "maxLength": 16000 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "fromSeat", "toSeat", "callSessionId", "kind", "payload", "authorId", "createdAt"]
     },
     "InstantSnapDoc": {
       "title": "InstantSnapDoc",
@@ -353,7 +393,7 @@
     },
     "/clubs/{clubId}/goals/{goalId}": {
       "schema": { "$ref": "#/entities/ClubGoalDoc" },
-      "description": "Club goals and progress."
+      "description": "Club goals, financial fund targets, and per-member contributions."
     },
     "/clubs/{clubId}/words/{wordId}": {
       "schema": { "$ref": "#/entities/LexiconWordDoc" },
@@ -365,7 +405,15 @@
     },
     "/clubs/{clubId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessageDoc" },
-      "description": "Squad room chat messages."
+      "description": "Squad room chat messages, voice notes, and quick polls."
+    },
+    "/clubs/{clubId}/callPeers/{seatId}": {
+      "schema": { "$ref": "#/entities/CallPeerDoc" },
+      "description": "Active WebRTC audio/video room participant states."
+    },
+    "/clubs/{clubId}/callSignals/{signalId}": {
+      "schema": { "$ref": "#/entities/CallSignalDoc" },
+      "description": "WebRTC SDP/ICE signaling envelopes."
     },
     "/clubs/{clubId}/snaps/{snapId}": {
       "schema": { "$ref": "#/entities/InstantSnapDoc" },

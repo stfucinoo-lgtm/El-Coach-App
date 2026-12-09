@@ -26,6 +26,8 @@ import {
 } from '../firebase';
 import {
   computeLeaderboard,
+  computeMemberBadges,
+  computeMonthlyWrapped,
   computePolygonCentroid,
   DEFAULT_SCORING_RULES,
   determineGoldenPenWinner,
@@ -34,6 +36,7 @@ import {
   type MemberLeagueStanding,
 } from '../logic/tacticalRules';
 import {
+  cloudContributeToGoal,
   cloudCreateAchievement,
   cloudCreateDistrict,
   cloudCreateGoal,
@@ -45,9 +48,12 @@ import {
   cloudCreateTrade,
   cloudCreateTransaction,
   cloudCreateWord,
+  cloudDeleteCallSignal,
   cloudDeleteDistrict,
   cloudDeleteMarker,
   cloudRateWord,
+  cloudRemoveCallPeer,
+  cloudSendCallSignal,
   cloudSetInviteOpen,
   cloudSetWorkspaceFog,
   cloudSetWorkspaceTradingBalance,
@@ -62,14 +68,29 @@ import {
   cloudUpdateSeatPresence,
   cloudUpdateSeatProfile,
   cloudUpdateSnapReactions,
+  cloudUpsertCallPeer,
   cloudVetoResolution,
   cloudVoteAchievement,
+  cloudVoteMessagePoll,
   cloudVoteResolution,
   ensureClubMembershipAndSeats,
+  sanitizeAudioDataUrl,
+  subscribeToCallRoom,
   subscribeToClubWorkspace,
 } from '../services/firestoreSync';
+import {
+  getNotificationPermissionState,
+  loadNotificationPrefs,
+  requestBrowserNotificationPermission,
+  saveNotificationPrefs,
+  triggerSystemNotification,
+  type BrowserPermissionState,
+  type ClubToastNotification,
+} from '../services/notifications';
 import type {
   Achievement,
+  CallPeer,
+  CallSignal,
   ChatMessage,
   ClubGoal,
   InstantSnap,
@@ -77,8 +98,11 @@ import type {
   LoreDistrict,
   LoreEventMarker,
   Member,
+  MemberBadge,
   MemberId,
+  MonthlyWrappedSummary,
   NavSection,
+  NotificationPrefs,
   PresenceCode,
   PrivatePost,
   ScoringRulesConfig,
@@ -272,6 +296,8 @@ interface ClubContextValue extends PersistedState {
   setActiveSection: (section: NavSection) => void;
   activeMember: Member;
   leaderboard: MemberLeagueStanding[];
+  badgesByMember: Record<MemberId, MemberBadge[]>;
+  monthlyWrapped: MonthlyWrappedSummary;
   sharedWalletBalance: number;
   goldenPenInfo: ReturnType<typeof determineGoldenPenWinner>;
   setActiveMemberId: (id: MemberId) => void;
@@ -309,6 +335,7 @@ interface ClubContextValue extends PersistedState {
   addPersonalTransaction: (memberId: MemberId, direction: 'in' | 'out', amount: number, note: string) => void;
   addTradeUpdate: (input: { asset: string; side: TradeUpdate['side']; pnlChange: number; summary: string }) => void;
   updateGoalProgress: (goalId: string, delta: number) => void;
+  contributeToGoal: (goalId: string, amount: number, deductFromPersonal?: boolean) => void;
   addGoal: (input: { title: string; description: string; category: ClubGoal['category']; targetValue: number; unit: string }) => void;
   proposeResolution: (input: { title: string; description: string }) => void;
   voteResolution: (resolutionId: string, choice: UnVoteChoice) => void;
@@ -316,11 +343,28 @@ interface ClubContextValue extends PersistedState {
   publishWord: (input: { term: string; meaning: string; example: string; loreContext: string }) => void;
   rateWord: (wordId: string, memberId: MemberId, score: number) => void;
   sendMessage: (text: string) => void;
+  sendVoiceMessage: (audioUrl: string, durationSec: number) => void;
+  sendPollMessage: (question: string, options: string[]) => void;
+  voteChatPoll: (messageId: string, optionId: string) => void;
   toggleMessageReaction: (messageId: string) => void;
   sendInstantSnap: (input: { caption: string; imageUrl: string; districtName: string }) => void;
   toggleSnapReaction: (snapId: string) => void;
   addPrivatePost: (input: { title: string; body: string; imageUrl?: string }) => void;
   togglePostAcknowledge: (postId: string) => void;
+  callPeers: CallPeer[];
+  callSignals: CallSignal[];
+  joinCloudCall: (mode: 'audio' | 'video', micMuted: boolean, camOn: boolean, sessionId: string) => Promise<void>;
+  updateCloudCallState: (patch: { mode: 'audio' | 'video'; micMuted: boolean; camOn: boolean; sessionId: string }) => void;
+  leaveCloudCall: () => Promise<void>;
+  sendWebRtcSignal: (toSeat: MemberId, callSessionId: string, kind: CallSignal['kind'], payload: string) => void;
+  consumeWebRtcSignal: (signalId: string) => void;
+  notificationPrefs: NotificationPrefs;
+  notificationPermission: BrowserPermissionState;
+  activeToasts: ClubToastNotification[];
+  dismissToast: (id: string) => void;
+  enableBrowserNotifications: () => Promise<BrowserPermissionState>;
+  updateNotificationPrefs: (patch: Partial<NotificationPrefs>) => void;
+  sendTestNotification: () => Promise<void>;
   resetDemoData: () => void;
 }
 
@@ -345,6 +389,48 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
   const [cloudAsyncError, setCloudAsyncError] = useState<Error | null>(null);
   const preferredSeatRef = useRef<MemberId>(state.activeMemberId);
+
+  // Live Call Room & Notification state
+  const [callPeers, setCallPeers] = useState<CallPeer[]>([]);
+  const [callSignals, setCallSignals] = useState<CallSignal[]>([]);
+  const [notificationPrefs, setNotificationPrefs] = useState<NotificationPrefs>(loadNotificationPrefs);
+  const notificationPrefsRef = useRef<NotificationPrefs>(notificationPrefs);
+  notificationPrefsRef.current = notificationPrefs;
+  const [notificationPermission, setNotificationPermission] = useState<BrowserPermissionState>(
+    getNotificationPermissionState
+  );
+  const [activeToasts, setActiveToasts] = useState<ClubToastNotification[]>([]);
+
+  const seenMessageIdsRef = useRef<Set<string> | null>(null);
+  const seenResolutionIdsRef = useRef<Set<string> | null>(null);
+  const seenSnapIdsRef = useRef<Set<string> | null>(null);
+  const seenCallSeatsRef = useRef<Set<MemberId> | null>(null);
+
+  const pushClubNotification = (params: {
+    title: string;
+    body: string;
+    tag: string;
+    section: NavSection;
+  }) => {
+    const toast: ClubToastNotification = {
+      id: `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: params.title,
+      body: params.body,
+      section: params.section,
+      createdAtMs: Date.now(),
+    };
+    setActiveToasts((prev) => [toast, ...prev].slice(0, 3));
+    window.setTimeout(() => {
+      setActiveToasts((prev) => prev.filter((t) => t.id !== toast.id));
+    }, 6500);
+    if (notificationPrefsRef.current.enabled) {
+      void triggerSystemNotification(params);
+    }
+  };
+
+  const dismissToast = (id: string) => {
+    setActiveToasts((prev) => prev.filter((t) => t.id !== id));
+  };
 
   const clearCloudAuthError = () => setCloudAuthError(null);
 
@@ -517,12 +603,81 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({ ...prev, words }));
       },
       onResolutions: (resolutions) => {
+        if (seenResolutionIdsRef.current === null) {
+          seenResolutionIdsRef.current = new Set(resolutions.map((r) => r.id));
+        } else {
+          const prefs = notificationPrefsRef.current;
+          const activeId = stateRef.current.activeMemberId;
+          for (const r of resolutions) {
+            if (!seenResolutionIdsRef.current.has(r.id)) {
+              seenResolutionIdsRef.current.add(r.id);
+              if (r.authorId !== activeId && (prefs.enabled ? prefs.notifyUn : true)) {
+                const authorName =
+                  stateRef.current.members.find((m) => m.id === r.authorId)?.name ?? 'عضو';
+                pushClubNotification({
+                  title: 'قرار أمم متحدة جديد',
+                  body: `${authorName} طرح: ${r.title}`,
+                  tag: `un_${r.id}`,
+                  section: 'un',
+                });
+              }
+            }
+          }
+        }
         setState((prev) => ({ ...prev, resolutions }));
       },
       onMessages: (messages) => {
+        if (seenMessageIdsRef.current === null) {
+          seenMessageIdsRef.current = new Set(messages.map((m) => m.id));
+        } else {
+          const prefs = notificationPrefsRef.current;
+          const activeId = stateRef.current.activeMemberId;
+          for (const msg of messages) {
+            if (!seenMessageIdsRef.current.has(msg.id)) {
+              seenMessageIdsRef.current.add(msg.id);
+              if (msg.senderId !== activeId && (prefs.enabled ? prefs.notifyChat : true)) {
+                const senderName =
+                  stateRef.current.members.find((m) => m.id === msg.senderId)?.name ?? 'عضو';
+                const preview =
+                  msg.kind === 'voice'
+                    ? 'أرسل رسالة صوتية جديدة'
+                    : msg.kind === 'poll'
+                      ? `أطلق استطلاعاً: ${msg.poll?.question ?? msg.text}`
+                      : msg.text;
+                pushClubNotification({
+                  title: `رسالة جديدة من ${senderName}`,
+                  body: preview,
+                  tag: `msg_${msg.id}`,
+                  section: 'comms',
+                });
+              }
+            }
+          }
+        }
         setState((prev) => ({ ...prev, messages }));
       },
       onSnaps: (snaps) => {
+        if (seenSnapIdsRef.current === null) {
+          seenSnapIdsRef.current = new Set(snaps.map((s) => s.id));
+        } else {
+          const prefs = notificationPrefsRef.current;
+          const activeId = stateRef.current.activeMemberId;
+          for (const sn of snaps) {
+            if (!seenSnapIdsRef.current.has(sn.id)) {
+              seenSnapIdsRef.current.add(sn.id);
+              if (sn.senderId !== activeId && (prefs.enabled ? prefs.notifySnaps : true)) {
+                const senderName =
+                  stateRef.current.members.find((m) => m.id === sn.senderId)?.name ?? 'عضو';
+                pushClubNotification({
+                  title: 'صورة فورية جديدة (Instant)',
+                  body: `${senderName}: ${sn.caption}`,
+                  tag: `snap_${sn.id}`,
+                  section: 'comms',
+                });
+              }
+            }
+          }
+        }
         setState((prev) => ({ ...prev, snaps }));
       },
       onPosts: (posts) => {
@@ -530,8 +685,63 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       },
     });
 
-    return unsubscribe;
+    const unsubscribeCallRoom = subscribeToCallRoom({
+      onPeers: (peers) => {
+        setCallPeers(peers);
+        const activeRemoteSeats = peers
+          .filter((p) => p.active && p.id !== stateRef.current.activeMemberId)
+          .map((p) => p.id);
+        if (seenCallSeatsRef.current === null) {
+          seenCallSeatsRef.current = new Set(activeRemoteSeats);
+        } else {
+          const prefs = notificationPrefsRef.current;
+          for (const seat of activeRemoteSeats) {
+            if (!seenCallSeatsRef.current.has(seat)) {
+              seenCallSeatsRef.current.add(seat);
+              if (prefs.enabled ? prefs.notifyCalls : true) {
+                const callerName =
+                  stateRef.current.members.find((m) => m.id === seat)?.name ?? 'عضو';
+                pushClubNotification({
+                  title: 'مكالمة نشطة للثلاثي',
+                  body: `${callerName} انضم إلى غرفة الاتصال الصوتي/المرئي الآن`,
+                  tag: `call_${seat}`,
+                  section: 'comms',
+                });
+              }
+            }
+          }
+          for (const prevSeat of Array.from(seenCallSeatsRef.current)) {
+            if (!activeRemoteSeats.includes(prevSeat)) {
+              seenCallSeatsRef.current.delete(prevSeat);
+            }
+          }
+        }
+      },
+      onSignals: (signals) => setCallSignals(signals),
+    });
+
+    return () => {
+      unsubscribe();
+      unsubscribeCallRoom();
+      seenMessageIdsRef.current = null;
+      seenResolutionIdsRef.current = null;
+      seenSnapIdsRef.current = null;
+      seenCallSeatsRef.current = null;
+    };
   }, [firebaseAuthReady, cloudUid, cloudVerified, cloudMembershipReady]);
+
+  // Handle Service Worker notification click message -> navigate directly to section
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handler = (event: MessageEvent) => {
+      const data = event.data as { type?: string; data?: { section?: NavSection } } | null;
+      if (data?.type === 'EL_COACH_NOTIFY_CLICK' && data.data?.section) {
+        setActiveSection(data.data.section);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handler);
+    return () => navigator.serviceWorker.removeEventListener('message', handler);
+  }, []);
 
   useEffect(() => {
     try {
@@ -577,6 +787,73 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         config: state.scoringRules,
       }),
     [state.members, state.achievements, state.transactions, state.words, state.scoringRules]
+  );
+
+  const badgesByMember = useMemo<Record<MemberId, MemberBadge[]>>(() => {
+    const computeFor = (memberId: MemberId) =>
+      computeMemberBadges({
+        memberId,
+        members: state.members,
+        leaderboard,
+        achievements: state.achievements,
+        transactions: state.transactions,
+        words: state.words,
+        resolutions: state.resolutions,
+        districts: state.districts,
+        markers: state.markers,
+        goals: state.goals,
+        messages: state.messages,
+        snaps: state.snaps,
+        posts: state.posts,
+        activeMonthKey: ACTIVE_MONTH_KEY,
+      });
+    return {
+      rashid: computeFor('rashid'),
+      sultan: computeFor('sultan'),
+      fahad: computeFor('fahad'),
+    };
+  }, [
+    state.members,
+    leaderboard,
+    state.achievements,
+    state.transactions,
+    state.words,
+    state.resolutions,
+    state.districts,
+    state.markers,
+    state.goals,
+    state.messages,
+    state.snaps,
+    state.posts,
+  ]);
+
+  const monthlyWrapped = useMemo<MonthlyWrappedSummary>(
+    () =>
+      computeMonthlyWrapped({
+        members: state.members,
+        leaderboard,
+        words: state.words,
+        transactions: state.transactions,
+        tradingBalance: state.tradingBalance,
+        districts: state.districts,
+        markers: state.markers,
+        snaps: state.snaps,
+        messages: state.messages,
+        resolutions: state.resolutions,
+        activeMonthKey: ACTIVE_MONTH_KEY,
+      }),
+    [
+      state.members,
+      leaderboard,
+      state.words,
+      state.transactions,
+      state.tradingBalance,
+      state.districts,
+      state.markers,
+      state.snaps,
+      state.messages,
+      state.resolutions,
+    ]
   );
 
   function formatGoogleAuthError(err: unknown): string {
@@ -1371,6 +1648,65 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const contributeToGoal = (
+    goalId: string,
+    amount: number,
+    deductFromPersonal = false
+  ) => {
+    const cleanAmt = Math.round(amount);
+    if (!cleanAmt || cleanAmt <= 0) return;
+    const cur = stateRef.current;
+    const target = cur.goals.find((g) => g.id === goalId);
+    if (!target) return;
+
+    const contributorId = cur.activeMemberId;
+    const prevContribs = target.contributions ?? {};
+    const nextContribs: Partial<Record<MemberId, number>> = {
+      ...prevContribs,
+      [contributorId]: (prevContribs[contributorId] ?? 0) + cleanAmt,
+    };
+    const nextValue = Math.max(0, target.currentValue + cleanAmt);
+    const activeMemberObj = cur.members.find((m) => m.id === contributorId);
+    const nextPersonalBalance = deductFromPersonal
+      ? Math.max(0, (activeMemberObj?.personalBalance ?? 0) - cleanAmt)
+      : activeMemberObj?.personalBalance ?? 0;
+
+    const personalTx: WalletTransaction | null = deductFromPersonal
+      ? {
+          id: `tx_goal_${Date.now()}`,
+          memberId: contributorId,
+          walletType: 'personal',
+          direction: 'out',
+          amount: cleanAmt,
+          note: `مساهمة في هدف: ${target.title}`,
+          createdAt: 'الآن',
+        }
+      : null;
+
+    setState((prev) => ({
+      ...prev,
+      members: deductFromPersonal
+        ? prev.members.map((m) =>
+            m.id === contributorId ? { ...m, personalBalance: nextPersonalBalance } : m
+          )
+        : prev.members,
+      transactions: personalTx ? [personalTx, ...prev.transactions] : prev.transactions,
+      goals: prev.goals.map((g) =>
+        g.id === goalId
+          ? { ...g, currentValue: nextValue, contributions: nextContribs }
+          : g
+      ),
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudContributeToGoal(goalId, nextValue, nextContribs));
+      if (deductFromPersonal && personalTx) {
+        runCloud(cloudUpdateSeatBalance(cloudUid, contributorId, nextPersonalBalance));
+        runCloud(cloudCreateTransaction(cloudUid, personalTx));
+      }
+    }
+  };
+
   const addGoal = (input: {
     title: string;
     description: string;
@@ -1386,6 +1722,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       currentValue: 0,
       targetValue: Math.max(1, input.targetValue),
       unit: input.unit,
+      contributions: {},
     };
     setState((prev) => ({ ...prev, goals: [goal, ...prev.goals] }));
     if (cloudConnected && cloudUid) {
@@ -1449,6 +1786,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       id: `m_${Date.now()}`,
       senderId: stateRef.current.activeMemberId,
       text: clean,
+      kind: 'text',
       createdAt: `${hh}:${mm}`,
       encryptedTag: 'E2EE · جلسة موثقة',
       reactions: [],
@@ -1456,6 +1794,96 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateMessage(cloudUid, msg));
+    }
+  };
+
+  const sendVoiceMessage = (audioUrl: string, durationSec: number) => {
+    const cleanAudio = sanitizeAudioDataUrl(audioUrl);
+    if (!cleanAudio) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const cleanDuration = Math.max(1, Math.min(180, Math.round(durationSec)));
+    const msg: ChatMessage = {
+      id: `mv_${Date.now()}`,
+      senderId: stateRef.current.activeMemberId,
+      text: `رسالة صوتية (${cleanDuration} ث)`,
+      kind: 'voice',
+      audioUrl: cleanAudio,
+      audioDurationSec: cleanDuration,
+      createdAt: `${hh}:${mm}`,
+      encryptedTag: 'E2EE · مقطع صوتي',
+      reactions: [],
+    };
+    setState((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateMessage(cloudUid, msg));
+    }
+  };
+
+  const sendPollMessage = (question: string, options: string[]) => {
+    const cleanQuestion = question.trim().slice(0, 180);
+    const cleanOptions = options
+      .map((o) => o.trim().slice(0, 75))
+      .filter((o) => o.length > 0)
+      .slice(0, 4);
+    if (!cleanQuestion || cleanOptions.length < 2) return;
+
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const msg: ChatMessage = {
+      id: `mp_${Date.now()}`,
+      senderId: stateRef.current.activeMemberId,
+      text: cleanQuestion,
+      kind: 'poll',
+      poll: {
+        question: cleanQuestion,
+        options: cleanOptions.map((optText, idx) => ({
+          id: `opt_${idx + 1}`,
+          text: optText,
+          votes: [],
+        })),
+      },
+      createdAt: `${hh}:${mm}`,
+      encryptedTag: 'E2EE · استطلاع سريع',
+      reactions: [],
+    };
+    setState((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateMessage(cloudUid, msg));
+    }
+  };
+
+  const voteChatPoll = (messageId: string, optionId: string) => {
+    const cur = stateRef.current;
+    const target = cur.messages.find((m) => m.id === messageId);
+    if (!target || !target.poll) return;
+    const voterId = cur.activeMemberId;
+
+    const nextPoll = {
+      question: target.poll.question,
+      options: target.poll.options.map((opt) => {
+        const filtered = opt.votes.filter((v) => v !== voterId);
+        if (opt.id === optionId) {
+          const alreadySelected = opt.votes.includes(voterId);
+          return {
+            ...opt,
+            votes: alreadySelected ? filtered : [...filtered, voterId],
+          };
+        }
+        return { ...opt, votes: filtered };
+      }),
+    };
+
+    setState((prev) => ({
+      ...prev,
+      messages: prev.messages.map((m) =>
+        m.id === messageId ? { ...m, poll: nextPoll } : m
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudVoteMessagePoll(messageId, nextPoll));
     }
   };
 
@@ -1832,6 +2260,114 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  const joinCloudCall = async (
+    mode: 'audio' | 'video',
+    micMuted: boolean,
+    camOn: boolean,
+    sessionId: string
+  ): Promise<void> => {
+    if (!cloudConnected || !cloudUid) return;
+    await cloudUpsertCallPeer(cloudUid, stateRef.current.activeMemberId, {
+      sessionId,
+      mode,
+      micMuted,
+      camOn,
+      active: true,
+    });
+  };
+
+  const updateCloudCallState = (patch: {
+    mode: 'audio' | 'video';
+    micMuted: boolean;
+    camOn: boolean;
+    sessionId: string;
+  }) => {
+    if (!cloudConnected || !cloudUid) return;
+    runCloud(
+      cloudUpsertCallPeer(cloudUid, stateRef.current.activeMemberId, {
+        sessionId: patch.sessionId,
+        mode: patch.mode,
+        micMuted: patch.micMuted,
+        camOn: patch.camOn,
+        active: true,
+      })
+    );
+  };
+
+  const leaveCloudCall = async (): Promise<void> => {
+    if (!cloudConnected) return;
+    await cloudRemoveCallPeer(stateRef.current.activeMemberId);
+  };
+
+  const sendWebRtcSignal = (
+    toSeat: MemberId,
+    callSessionId: string,
+    kind: CallSignal['kind'],
+    payload: string
+  ) => {
+    if (!cloudConnected || !cloudUid) return;
+    const sigId = `sig_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    runCloud(
+      cloudSendCallSignal(cloudUid, {
+        id: sigId,
+        fromSeat: stateRef.current.activeMemberId,
+        toSeat,
+        callSessionId,
+        kind,
+        payload,
+      })
+    );
+  };
+
+  const consumeWebRtcSignal = (signalId: string) => {
+    if (!cloudConnected) return;
+    void cloudDeleteCallSignal(signalId);
+  };
+
+  const enableBrowserNotifications = async (): Promise<BrowserPermissionState> => {
+    const perm = await requestBrowserNotificationPermission();
+    setNotificationPermission(perm);
+    const next: NotificationPrefs = {
+      ...notificationPrefsRef.current,
+      enabled: perm === 'granted',
+    };
+    setNotificationPrefs(next);
+    saveNotificationPrefs(next);
+    if (perm === 'granted') {
+      pushClubNotification({
+        title: 'تم تفعيل إشعارات El Coach App',
+        body: 'ستصلك تنبيهات قرارات الأمم المتحدة، الصور الفورية، والرسائل الجديدة فوراً.',
+        tag: `enable_${Date.now()}`,
+        section: 'overview',
+      });
+    }
+    return perm;
+  };
+
+  const updateNotificationPrefs = (patch: Partial<NotificationPrefs>) => {
+    const next: NotificationPrefs = {
+      ...notificationPrefsRef.current,
+      ...patch,
+    };
+    setNotificationPrefs(next);
+    saveNotificationPrefs(next);
+  };
+
+  const sendTestNotification = async (): Promise<void> => {
+    const perm = getNotificationPermissionState();
+    setNotificationPermission(perm);
+    if (perm === 'default') {
+      await enableBrowserNotifications();
+      return;
+    }
+    pushClubNotification({
+      title: 'اختبار تنبيهات El Coach App',
+      body: `التنبيهات جاهزة لحساب ${activeMember.name}.`,
+      tag: `test_${Date.now()}`,
+      section: 'comms',
+    });
+  };
+
   return (
     <ClubContext.Provider
       value={{
@@ -1856,6 +2392,8 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         setActiveSection,
         activeMember,
         leaderboard,
+        badgesByMember,
+        monthlyWrapped,
         sharedWalletBalance,
         goldenPenInfo,
         setActiveMemberId,
@@ -1881,6 +2419,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         addPersonalTransaction,
         addTradeUpdate,
         updateGoalProgress,
+        contributeToGoal,
         addGoal,
         proposeResolution,
         voteResolution,
@@ -1888,11 +2427,28 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         publishWord,
         rateWord,
         sendMessage,
+        sendVoiceMessage,
+        sendPollMessage,
+        voteChatPoll,
         toggleMessageReaction,
         sendInstantSnap,
         toggleSnapReaction,
         addPrivatePost,
         togglePostAcknowledge,
+        callPeers,
+        callSignals,
+        joinCloudCall,
+        updateCloudCallState,
+        leaveCloudCall,
+        sendWebRtcSignal,
+        consumeWebRtcSignal,
+        notificationPrefs,
+        notificationPermission,
+        activeToasts,
+        dismissToast,
+        enableBrowserNotifications,
+        updateNotificationPrefs,
+        sendTestNotification,
         resetDemoData,
       }}
     >

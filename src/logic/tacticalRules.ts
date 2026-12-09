@@ -1,9 +1,17 @@
 import type {
   Achievement,
+  ChatMessage,
+  ClubGoal,
+  InstantSnap,
   LexiconWord,
+  LoreDistrict,
+  LoreEventMarker,
   MapGeoBounds,
   Member,
+  MemberBadge,
   MemberId,
+  MonthlyWrappedSummary,
+  PrivatePost,
   ScoringRulesConfig,
   UnResolution,
   WalletTransaction,
@@ -441,5 +449,325 @@ export function evaluateUnResolution(resolution: UnResolution): {
     return { yesCount, noCount, totalVotes, status: 'rejected' };
   }
   return { yesCount, noCount, totalVotes, status: 'open' };
+}
+
+const ARABIC_MONTHS: Record<string, string> = {
+  '01': 'يناير',
+  '02': 'فبراير',
+  '03': 'مارس',
+  '04': 'أبريل',
+  '05': 'مايو',
+  '06': 'يونيو',
+  '07': 'يوليو',
+  '08': 'أغسطس',
+  '09': 'سبتمبر',
+  '10': 'أكتوبر',
+  '11': 'نوفمبر',
+  '12': 'ديسمبر',
+};
+
+export function formatArabicMonthLabel(monthKey: string): string {
+  const [year, month] = monthKey.split('-');
+  if (!year || !month) return monthKey;
+  return `${ARABIC_MONTHS[month] ?? month} ${year}`;
+}
+
+export function computeMemberBadges(params: {
+  memberId: MemberId;
+  members: Member[];
+  leaderboard: MemberLeagueStanding[];
+  achievements: Achievement[];
+  transactions: WalletTransaction[];
+  words: LexiconWord[];
+  resolutions: UnResolution[];
+  districts: LoreDistrict[];
+  markers: LoreEventMarker[];
+  goals: ClubGoal[];
+  messages: ChatMessage[];
+  snaps: InstantSnap[];
+  posts: PrivatePost[];
+  activeMonthKey: string;
+}): MemberBadge[] {
+  const { memberId, members, leaderboard } = params;
+  const seatIds: MemberId[] = members.map((m) => m.id);
+
+  // 1. Golden Pen
+  const goldenPen = determineGoldenPenWinner(params.words, params.activeMonthKey, seatIds);
+  const myWordsCount = params.words.filter(
+    (w) => w.authorId === memberId && w.monthKey === params.activeMonthKey
+  ).length;
+  const hasGoldenPen = goldenPen.winnerId === memberId && myWordsCount > 0;
+
+  // 2. Veto King
+  const myVetoes = params.resolutions.filter((r) => r.vetoedBy === memberId).length;
+  const vetoCounts = seatIds.map((id) => ({
+    id,
+    count: params.resolutions.filter((r) => r.vetoedBy === id).length,
+  }));
+  const maxVetoes = Math.max(0, ...vetoCounts.map((v) => v.count));
+  const isVetoKing = myVetoes > 0 && myVetoes === maxVetoes;
+
+  // 3. Budget Captain (shared wallet deposits + goal contributions)
+  const calcFinanceContribution = (id: MemberId) => {
+    const sharedDeposits = params.transactions
+      .filter((t) => t.memberId === id && t.walletType === 'shared' && t.direction === 'in')
+      .reduce((s, t) => s + t.amount, 0);
+    const goalContrib = params.goals.reduce(
+      (s, g) => s + (g.contributions?.[id] ?? 0),
+      0
+    );
+    return sharedDeposits + goalContrib;
+  };
+  const myFinance = calcFinanceContribution(memberId);
+  const maxFinance = Math.max(0, ...seatIds.map(calcFinanceContribution));
+  const isBudgetCaptain = myFinance > 0 && myFinance === maxFinance;
+
+  // 4. League Leader
+  const myStanding = leaderboard.find((s) => s.memberId === memberId);
+  const topScore = leaderboard[0]?.totalPoints ?? 0;
+  const isLeagueLeader =
+    Boolean(myStanding) && topScore > 0 && (myStanding?.totalPoints ?? 0) === topScore;
+
+  // 5. Oran Explorer
+  const calcExploreScore = (id: MemberId) => {
+    const revealed = params.districts.filter((d) => d.revealedBy.includes(id)).length;
+    const markersPlaced = params.markers.filter((mk) => mk.createdBy === id).length;
+    return revealed * 2 + markersPlaced;
+  };
+  const myExplore = calcExploreScore(memberId);
+  const maxExplore = Math.max(0, ...seatIds.map(calcExploreScore));
+  const isOranExplorer = myExplore > 0 && myExplore === maxExplore;
+
+  // 6. Comms Spark
+  const calcCommsCount = (id: MemberId) =>
+    params.messages.filter((m) => m.senderId === id).length +
+    params.snaps.filter((s) => s.senderId === id).length +
+    params.posts.filter((p) => p.authorId === id).length;
+  const myComms = calcCommsCount(memberId);
+  const maxComms = Math.max(0, ...seatIds.map(calcCommsCount));
+  const isCommsSpark = myComms > 0 && myComms === maxComms;
+
+  // 7. Financial Goal Driver
+  const myGoalTotal = params.goals.reduce(
+    (s, g) => s + (g.contributions?.[memberId] ?? 0),
+    0
+  );
+
+  return [
+    {
+      id: 'golden_pen',
+      title: 'صاحب القلم الذهبي',
+      subtitle: 'الأكثر إثراءً للمعجم في الشهر الحالي',
+      metricLabel: myWordsCount > 0 ? `${myWordsCount} كلمات هذا الشهر` : 'أضف كلمات للمعجم',
+      tier: 'gold',
+      earned: hasGoldenPen,
+    },
+    {
+      id: 'veto_king',
+      title: 'ملك الفيتو',
+      subtitle: 'صاحب أكبر عدد من قرارات النقض في الأمم المتحدة',
+      metricLabel: myVetoes > 0 ? `${myVetoes} فيتو مفعّل` : 'لم يُستخدم الفيتو بعد',
+      tier: 'violet',
+      earned: isVetoKing,
+    },
+    {
+      id: 'budget_captain',
+      title: 'قائد الميزانية',
+      subtitle: 'الأعلى مساهمة في صندوق النقد والأهداف المالية',
+      metricLabel:
+        myFinance > 0 ? `${myFinance.toLocaleString('en-US')} DA` : 'بانتظار أول مساهمة',
+      tier: 'emerald',
+      earned: isBudgetCaptain,
+    },
+    {
+      id: 'league_leader',
+      title: 'متصدر الدوري',
+      subtitle: 'المركز الأول في ترتيب نقاط الثلاثي',
+      metricLabel: `${myStanding?.totalPoints ?? 0} نقطة حالياً`,
+      tier: 'amber',
+      earned: isLeagueLeader,
+    },
+    {
+      id: 'oran_explorer',
+      title: 'مستكشف وهران',
+      subtitle: 'الأكثر كشفاً للمناطق وتثبيتاً للنقاط على الخريطة',
+      metricLabel: myExplore > 0 ? `نشاط ميداني (${myExplore})` : 'اكشف منطقة أو أضف نقطة',
+      tier: 'sky',
+      earned: isOranExplorer,
+    },
+    {
+      id: 'comms_spark',
+      title: 'شعلة التواصل',
+      subtitle: 'الأكثر نشاطاً في الدردشة واللحظات الفورية',
+      metricLabel: myComms > 0 ? `${myComms} مشاركة تفاعلية` : 'ابدأ التفاعل في الغرفة',
+      tier: 'amber',
+      earned: isCommsSpark,
+    },
+    {
+      id: 'goal_driver',
+      title: 'داعم الأهداف',
+      subtitle: 'ساهم فعلياً في تمويل أحد الأهداف المالية المشتركة',
+      metricLabel:
+        myGoalTotal > 0 ? `${myGoalTotal.toLocaleString('en-US')} DA` : 'ساهم في هدف مالي',
+      tier: 'emerald',
+      earned: myGoalTotal > 0,
+    },
+  ];
+}
+
+export function computeMonthlyWrapped(params: {
+  members: Member[];
+  leaderboard: MemberLeagueStanding[];
+  words: LexiconWord[];
+  transactions: WalletTransaction[];
+  tradingBalance: number;
+  districts: LoreDistrict[];
+  markers: LoreEventMarker[];
+  snaps: InstantSnap[];
+  messages: ChatMessage[];
+  resolutions: UnResolution[];
+  activeMonthKey: string;
+}): MonthlyWrappedSummary {
+  const { members, leaderboard, words, activeMonthKey } = params;
+  const topStanding = leaderboard[0];
+  const hasLeader = Boolean(topStanding && topStanding.totalPoints > 0);
+  const leaderMember = hasLeader
+    ? members.find((m) => m.id === topStanding?.memberId)
+    : undefined;
+
+  // Best word by average rating (prefer activeMonthKey, fallback to all words)
+  const monthWords = words.filter((w) => w.monthKey === activeMonthKey);
+  const wordPool = monthWords.length > 0 ? monthWords : words;
+  let bestWord: LexiconWord | null = null;
+  let bestWordScore = -1;
+  let bestWordRatingsCount = -1;
+  for (const w of wordPool) {
+    const rating = calculateWordRating(w.ratings);
+    if (
+      rating.average > bestWordScore ||
+      (rating.average === bestWordScore && rating.ratingsCount > bestWordRatingsCount)
+    ) {
+      bestWord = w;
+      bestWordScore = rating.average;
+      bestWordRatingsCount = rating.ratingsCount;
+    }
+  }
+  const bestWordAuthorName = bestWord
+    ? members.find((m) => m.id === bestWord.authorId)?.name ?? 'عضو'
+    : '—';
+
+  // Combined financial reserve
+  const sharedFundBalance = params.transactions
+    .filter((t) => t.walletType === 'shared')
+    .reduce((sum, t) => (t.direction === 'in' ? sum + t.amount : sum - t.amount), 0);
+
+  // Most visited district across markers, snaps, and member current locations
+  const visitCounts = new Map<string, number>();
+  const bump = (name: string | undefined, weight = 1) => {
+    const clean = (name ?? '').trim();
+    if (!clean || clean === 'لم يُحدَّد الموقع بعد') return;
+    visitCounts.set(clean, (visitCounts.get(clean) ?? 0) + weight);
+  };
+
+  const districtNameById = new Map<string, string>();
+  for (const d of params.districts) {
+    districtNameById.set(d.id, d.loreName);
+    if (d.sharedRevealed) {
+      bump(d.loreName, 1);
+    }
+  }
+  for (const mk of params.markers) {
+    if (mk.districtId && districtNameById.has(mk.districtId)) {
+      bump(districtNameById.get(mk.districtId), 2);
+    }
+  }
+  for (const snap of params.snaps) {
+    bump(snap.districtName, 2);
+  }
+  for (const m of members) {
+    if (m.location.districtId && districtNameById.has(m.location.districtId)) {
+      bump(districtNameById.get(m.location.districtId), 3);
+    } else if (m.location.lorePlaceName) {
+      bump(m.location.lorePlaceName.split('·')[0], 2);
+    }
+  }
+
+  let topDistrictName = params.districts[0]?.loreName ?? 'ولاية وهران';
+  let topDistrictVisits = 0;
+  for (const [name, count] of visitCounts.entries()) {
+    if (count > topDistrictVisits) {
+      topDistrictName = name;
+      topDistrictVisits = count;
+    }
+  }
+
+  return {
+    monthKey: activeMonthKey,
+    monthLabel: formatArabicMonthLabel(activeMonthKey),
+    leaderMemberId: leaderMember?.id ?? null,
+    leaderName: leaderMember?.name ?? 'بانتظار النقاط',
+    leaderPoints: hasLeader ? topStanding.totalPoints : 0,
+    bestWordTerm: bestWord?.term ?? 'لا توجد كلمة بعد',
+    bestWordAuthorName,
+    bestWordScore: Math.max(0, bestWordScore),
+    sharedFundBalance,
+    tradingBalance: params.tradingBalance,
+    combinedFinancialTotal: sharedFundBalance + params.tradingBalance,
+    topDistrictName,
+    topDistrictVisits,
+    totalMessages: params.messages.length,
+    totalResolutions: params.resolutions.filter((r) => r.monthKey === activeMonthKey).length,
+  };
+}
+
+export interface GoalMemberContribution {
+  memberId: MemberId;
+  name: string;
+  accentColor: string;
+  amount: number;
+  percentOfTarget: number;
+  percentOfContributed: number;
+}
+
+export function computeFinancialGoalBreakdown(
+  goal: ClubGoal,
+  members: Member[]
+): {
+  targetValue: number;
+  currentValue: number;
+  completionPercent: number;
+  remainingValue: number;
+  totalAttributed: number;
+  byMember: GoalMemberContribution[];
+} {
+  const safeTarget = Math.max(1, goal.targetValue);
+  const rawContribs = goal.contributions ?? {};
+  const memberAmounts = members.map((m) => ({
+    member: m,
+    amount: Math.max(0, Number(rawContribs[m.id] ?? 0)),
+  }));
+  const totalAttributed = memberAmounts.reduce((s, item) => s + item.amount, 0);
+  const currentValue = Math.max(goal.currentValue, totalAttributed);
+  const completionPercent = Math.min(100, Math.round((currentValue / safeTarget) * 100));
+  const remainingValue = Math.max(0, safeTarget - currentValue);
+
+  const denom = Math.max(1, totalAttributed);
+  const byMember: GoalMemberContribution[] = memberAmounts.map(({ member, amount }) => ({
+    memberId: member.id,
+    name: member.name,
+    accentColor: member.accentColor,
+    amount,
+    percentOfTarget: Math.min(100, Math.round((amount / safeTarget) * 100)),
+    percentOfContributed: totalAttributed > 0 ? Math.round((amount / denom) * 100) : 0,
+  }));
+
+  return {
+    targetValue: safeTarget,
+    currentValue,
+    completionPercent,
+    remainingValue,
+    totalAttributed,
+    byMember,
+  };
 }
 

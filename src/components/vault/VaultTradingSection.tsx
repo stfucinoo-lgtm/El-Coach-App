@@ -12,6 +12,7 @@ import { calculateDepositPoints } from '../../logic/tacticalRules';
 import { useClub } from '../../store/ClubContext';
 import type { TradeUpdate } from '../../types/club';
 import { ActionModal } from '../common/ActionModal';
+import { FinancialGoalsPanel } from '../common/FinancialGoalsPanel';
 import { MemberAvatar } from '../common/MemberAvatar';
 
 export function VaultTradingSection() {
@@ -393,6 +394,9 @@ export function VaultTradingSection() {
           </div>
         </div>
       </section>
+
+      {/* Shared Financial Goals with Progress Bar & Per-Member Contribution % */}
+      <FinancialGoalsPanel financeOnly />
 
       {/* Pop-up Modal: Shared Wallet Deposit */}
       <ActionModal

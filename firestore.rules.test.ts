@@ -146,4 +146,14 @@ describe('Firestore Rules & Dirty Dozen Adversarial Audit', () => {
     assert.match(rulesSource, /url\.matches\('\^data:image\/\(jpeg\|jpg\|png\|webp\);base64,\[A-Za-z0-9\+\/=\]\+\$'\)/);
     assert.match(rulesSource, /allow list: if isVerified\(\) && resource\.data\.clubId == clubId && isClubMember\(clubId\);/);
   });
+
+  it('validates voice audio URIs, quick polls, goal contributions, and WebRTC call signaling rules', () => {
+    assert.match(rulesSource, /function isValidAudioRef\(url\)/);
+    assert.match(rulesSource, /function isValidPollMap\(poll\)/);
+    assert.match(rulesSource, /function isValidCallPeer\(data, clubId, seatId\)/);
+    assert.match(rulesSource, /function isValidCallSignal\(data, clubId, signalId\)/);
+    assert.match(rulesSource, /affectedKeys\(\)\.hasOnly\(\['currentValue', 'contributions', 'updatedAt'\]\)/);
+    assert.match(rulesSource, /affectedKeys\(\)\.hasOnly\(\['poll', 'updatedAt'\]\)/);
+    assert.match(rulesSource, /allow update: if false;/); // callSignals are immutable once created
+  });
 });

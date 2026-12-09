@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  Bell,
   BookOpen,
   Compass,
   LayoutDashboard,
@@ -9,6 +10,7 @@ import {
   Trophy,
   UserCog,
   Wallet,
+  X,
 } from 'lucide-react';
 import { LoginGate } from './components/auth/LoginGate';
 import { ActionModal } from './components/common/ActionModal';
@@ -93,9 +95,25 @@ function WorkspaceShell() {
     setActiveSection,
     members,
     activeMember,
+    activeToasts,
+    dismissToast,
   } = useClub();
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showNavModal, setShowNavModal] = useState(false);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; section?: NavSection } | null;
+      if (payload?.type === 'EL_COACH_NOTIFY_CLICK' && payload.section) {
+        setActiveSection(payload.section);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, [setActiveSection]);
 
   const currentMeta =
     NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
@@ -297,7 +315,7 @@ function WorkspaceShell() {
                   الملف الشخصي والمزامنة ({activeMember.name})
                 </div>
                 <div className="text-[11px] text-[#94A3B8]">
-                  تعديل الحساب، كلمة السر، وربط Google
+                  الأوسمة، التنبيهات، كلمة السر، وربط Google
                 </div>
               </div>
             </div>
@@ -305,6 +323,50 @@ function WorkspaceShell() {
           </button>
         </div>
       </ActionModal>
+
+      {/* Live Notification Toast Stack */}
+      {activeToasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed bottom-20 lg:bottom-6 left-4 right-4 sm:right-auto sm:w-80 z-50 space-y-2 pointer-events-none"
+        >
+          {activeToasts.map((toast) => (
+            <div
+              key={toast.id}
+              className="pointer-events-auto bg-[#131822]/95 backdrop-blur-md border border-[#E5A93C]/55 rounded-xl p-3 shadow-[0_12px_32px_rgba(0,0,0,0.6)] flex items-start gap-2.5"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSection(toast.section);
+                  dismissToast(toast.id);
+                }}
+                className="flex-1 min-w-0 text-right flex items-start gap-2.5"
+              >
+                <div className="w-8 h-8 rounded-lg bg-[#E5A93C]/15 flex items-center justify-center shrink-0 mt-0.5">
+                  <Bell className="w-4 h-4 text-[#E5A93C]" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="text-xs font-bold text-[#EDF1F7] truncate">
+                    {toast.title}
+                  </div>
+                  <p className="text-[11px] text-[#CBD5E1] line-clamp-2 leading-snug">
+                    {toast.body}
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => dismissToast(toast.id)}
+                aria-label="إغلاق التنبيه"
+                className="w-7 h-7 rounded-lg text-[#94A3B8] hover:text-[#EDF1F7] hover:bg-[#1A2130] flex items-center justify-center shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <ProfileModal
         open={showProfileModal}

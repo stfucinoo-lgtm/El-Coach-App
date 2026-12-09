@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Award,
+  Bell,
+  BellRing,
   Check,
   Cloud,
   Eye,
@@ -20,6 +23,7 @@ import { useClub } from '../../store/ClubContext';
 import type { MemberId } from '../../types/club';
 import { compressAvatarFile } from '../../utils/imageResize';
 import { ActionModal } from '../common/ActionModal';
+import { BadgesGrid } from '../common/BadgesGrid';
 import { MemberAvatar } from '../common/MemberAvatar';
 
 interface ProfileModalProps {
@@ -27,7 +31,7 @@ interface ProfileModalProps {
   onClose: () => void;
 }
 
-type ProfileTab = 'info' | 'password';
+type ProfileTab = 'info' | 'badges_alerts' | 'password';
 
 const PRESET_AVATARS = [
   {
@@ -64,6 +68,12 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
     clearCloudAuthError,
     loginWithGoogle,
     toggleCloudInviteOpen,
+    badgesByMember,
+    notificationPrefs,
+    notificationPermission,
+    enableBrowserNotifications,
+    updateNotificationPrefs,
+    sendTestNotification,
   } = useClub();
 
   const [tab, setTab] = useState<ProfileTab>('info');
@@ -98,6 +108,7 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
   const [loggingOut, setLoggingOut] = useState(false);
   const [googleLinking, setGoogleLinking] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
+  const [testingNotify, setTestingNotify] = useState(false);
 
   const syncDraftsFromMember = (targetId: MemberId) => {
     const m = members.find((item) => item.id === targetId) ?? activeMember;
@@ -246,31 +257,43 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
       subtitle={`${activeMember.loreTitle} · ${activeMember.deviceLabel}`}
     >
       <div className="space-y-4">
-        {/* Segmented Tabs: Profile Info | Change Password */}
-        <div className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-1 grid grid-cols-2 gap-1">
+        {/* Segmented Tabs: Profile Info | Badges & Alerts | Change Password */}
+        <div className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-1 grid grid-cols-3 gap-1">
           <button
             type="button"
             onClick={() => setTab('info')}
-            className={`min-h-[38px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+            className={`min-h-[38px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
               tab === 'info'
                 ? 'bg-[#E5A93C] text-[#0B0E14]'
                 : 'text-[#94A3B8] hover:text-[#EDF1F7]'
             }`}
           >
-            <User className="w-3.5 h-3.5" />
-            <span>البيانات والصورة</span>
+            <User className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">البيانات</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('badges_alerts')}
+            className={`min-h-[38px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
+              tab === 'badges_alerts'
+                ? 'bg-[#E5A93C] text-[#0B0E14]'
+                : 'text-[#94A3B8] hover:text-[#EDF1F7]'
+            }`}
+          >
+            <Award className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">الأوسمة والتنبيهات</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('password')}
-            className={`min-h-[38px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+            className={`min-h-[38px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
               tab === 'password'
                 ? 'bg-[#E5A93C] text-[#0B0E14]'
                 : 'text-[#94A3B8] hover:text-[#EDF1F7]'
             }`}
           >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>تعديل كلمة السر</span>
+            <KeyRound className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">كلمة السر</span>
           </button>
         </div>
 
@@ -564,6 +587,138 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
               </button>
             </div>
           </form>
+        )}
+
+        {tab === 'badges_alerts' && (
+          <div className="space-y-4">
+            {/* Member Selector for Badges */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#EDF1F7] flex items-center gap-1.5">
+                  <Award className="w-4 h-4 text-[#E5A93C]" />
+                  <span>سجل الأوسمة والألقاب</span>
+                </span>
+                <span className="text-[11px] text-[#94A3B8]">
+                  يُحتسب تلقائياً من نشاط العضو
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {members.map((m) => {
+                  const selected = m.id === editingMemberId;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleSelectEditingMember(m.id)}
+                      className={`min-h-[36px] px-2 py-1 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                        selected
+                          ? 'bg-[#E5A93C]/15 border-[#E5A93C] text-[#E5A93C]'
+                          : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8] hover:text-[#EDF1F7]'
+                      }`}
+                    >
+                      <MemberAvatar
+                        name={m.name}
+                        avatarUrl={m.avatarUrl}
+                        accentColor={m.accentColor}
+                        size="sm"
+                      />
+                      <span className="truncate">{m.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <BadgesGrid badges={badgesByMember[editingMemberId] ?? []} />
+            </div>
+
+            {/* Phone Push Notifications Panel */}
+            <div className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#EDF1F7]">
+                  <Bell className="w-4 h-4 text-[#E5A93C]" />
+                  <span>إشعارات الهاتف والتنبيهات الفورية</span>
+                </div>
+                <span
+                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                    notificationPermission === 'granted'
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : notificationPermission === 'denied'
+                        ? 'bg-rose-500/15 text-rose-300'
+                        : 'bg-[#1A2130] text-[#94A3B8]'
+                  }`}
+                >
+                  {notificationPermission === 'granted'
+                    ? 'إذن النظام مفعّل'
+                    : notificationPermission === 'denied'
+                      ? 'مرفوض من المتصفح'
+                      : notificationPermission === 'unsupported'
+                        ? 'تنبيهات داخل التطبيق'
+                        : 'بانتظار التفعيل'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                {[
+                  { key: 'notifyUn' as const, label: 'قرارات الأمم المتحدة والفيتو' },
+                  { key: 'notifySnaps' as const, label: 'الصور الفورية (Instant)' },
+                  { key: 'notifyChat' as const, label: 'الرسائل، الصوتيات والاستطلاعات' },
+                  { key: 'notifyCalls' as const, label: 'انضمام عضو للمكالمة الصوتية' },
+                ].map((item) => {
+                  const checked = notificationPrefs[item.key];
+                  return (
+                    <label
+                      key={item.key}
+                      className="min-h-[38px] px-3 py-2 rounded-lg bg-[#131822] border border-[#242D3F] flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="text-[11px] text-[#CBD5E1]">{item.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          updateNotificationPrefs({ [item.key]: e.target.checked })
+                        }
+                        className="accent-[#E5A93C] w-4 h-4 shrink-0"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {notificationPermission !== 'granted' && notificationPermission !== 'unsupported' && (
+                  <button
+                    type="button"
+                    onClick={() => void enableBrowserNotifications()}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <BellRing className="w-3.5 h-3.5" />
+                    <span>تفعيل إشعارات الهاتف</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={testingNotify}
+                  onClick={async () => {
+                    setTestingNotify(true);
+                    try {
+                      await sendTestNotification();
+                    } finally {
+                      setTestingNotify(false);
+                    }
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-lg bg-[#1A2130] hover:bg-[#232D42] border border-[#2F3B52] text-xs font-semibold text-[#EDF1F7] flex items-center gap-1.5"
+                >
+                  <Bell className="w-3.5 h-3.5 text-[#E5A93C]" />
+                  <span>{testingNotify ? 'جاري الإرسال...' : 'إرسال تنبيه تجريبي'}</span>
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[#64748B] leading-relaxed">
+                لآيفون (iOS): أضف التطبيق للشاشة الرئيسية (Add to Home Screen) ثم افتحه واضغط «تفعيل إشعارات الهاتف» ليصلك التنبيه في شاشة القفل.
+              </p>
+            </div>
+          </div>
         )}
 
         {tab === 'password' && (

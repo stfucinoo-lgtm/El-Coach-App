@@ -3,15 +3,15 @@ import {
   Award,
   Feather,
   Plus,
-  Target,
   ThumbsDown,
   ThumbsUp,
   Trophy,
 } from 'lucide-react';
 import { calculateAchievementPoints } from '../../logic/tacticalRules';
 import { useClub } from '../../store/ClubContext';
-import type { Achievement, ClubGoal, VoteValue } from '../../types/club';
+import type { Achievement, VoteValue } from '../../types/club';
 import { ActionModal } from '../common/ActionModal';
+import { FinancialGoalsPanel } from '../common/FinancialGoalsPanel';
 import { MemberAvatar } from '../common/MemberAvatar';
 
 const ACH_CATEGORY_LABELS: Record<Achievement['category'], string> = {
@@ -21,24 +21,14 @@ const ACH_CATEGORY_LABELS: Record<Achievement['category'], string> = {
   discipline: 'التزام',
 };
 
-const GOAL_CATEGORY_LABELS: Record<ClubGoal['category'], string> = {
-  finance: 'مالي',
-  trading: 'تداول',
-  map: 'استكشاف الخريطة',
-  league: 'الدوري',
-};
-
 export function LeagueGoalsSection() {
   const {
     members,
     activeMember,
     leaderboard,
     achievements,
-    goals,
     addAchievement,
     castVote,
-    updateGoalProgress,
-    addGoal,
   } = useClub();
 
   const [showAchModal, setShowAchModal] = useState(false);
@@ -46,13 +36,6 @@ export function LeagueGoalsSection() {
   const [achDesc, setAchDesc] = useState('');
   const [achCategory, setAchCategory] = useState<Achievement['category']>('field');
   const [selfVote, setSelfVote] = useState<VoteValue>(1);
-
-  const [showGoalModal, setShowGoalModal] = useState(false);
-  const [goalTitle, setGoalTitle] = useState('');
-  const [goalDesc, setGoalDesc] = useState('');
-  const [goalCategory, setGoalCategory] = useState<ClubGoal['category']>('finance');
-  const [goalTarget, setGoalTarget] = useState('1000');
-  const [goalUnit, setGoalUnit] = useState('DA');
 
   const handleAchievementSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,21 +49,6 @@ export function LeagueGoalsSection() {
     setAchTitle('');
     setAchDesc('');
     setShowAchModal(false);
-  };
-
-  const handleGoalSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!goalTitle.trim()) return;
-    addGoal({
-      title: goalTitle.trim(),
-      description: goalDesc.trim() || 'هدف مشترك للثلاثي.',
-      category: goalCategory,
-      targetValue: Number(goalTarget) || 100,
-      unit: goalUnit.trim() || 'نقطة',
-    });
-    setGoalTitle('');
-    setGoalDesc('');
-    setShowGoalModal(false);
   };
 
   return (
@@ -310,88 +278,14 @@ export function LeagueGoalsSection() {
           </div>
         </section>
 
-        {/* Shared Goals Board */}
-        <section className="xl:col-span-5 bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Target className="w-5 h-5 text-[#E5A93C]" />
-              <h3 className="text-base font-bold font-display text-[#EDF1F7]">
-                لوحة الأهداف المشتركة
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowGoalModal(true)}
-              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#242D3F] hover:border-[#E5A93C]/50 text-xs font-semibold text-[#E5A93C] flex items-center gap-1 whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>هدف جديد</span>
-            </button>
-          </div>
-
-          <div className="space-y-4">
-            {goals.length === 0 ? (
-              <div className="bg-[#0B0E14] border border-dashed border-[#242D3F] rounded-xl p-6 text-center text-xs text-[#94A3B8]">
-                لا توجد أهداف مشتركة بعد — أضف هدفاً جديداً للثلاثي.
-              </div>
-            ) : goals.map((goal) => {
-              const pct = Math.min(
-                100,
-                Math.round((goal.currentValue / Math.max(1, goal.targetValue)) * 100)
-              );
-              const step = goal.targetValue >= 1000 ? 250 : 1;
-
-              return (
-                <div
-                  key={goal.id}
-                  className="bg-[#0B0E14] border border-[#242D3F] rounded-lg p-3.5 space-y-2.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="text-xs text-[#E5A93C]">
-                        {GOAL_CATEGORY_LABELS[goal.category]}
-                      </span>
-                      <h4 className="text-sm font-bold text-[#EDF1F7] mt-0.5">
-                        {goal.title}
-                      </h4>
-                    </div>
-                    <span className="text-xs font-mono-nums font-bold text-[#EDF1F7]">
-                      {pct}%
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-[#94A3B8] leading-relaxed">
-                    {goal.description}
-                  </p>
-
-                  <div className="w-full h-2 bg-[#1A2130] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#E5A93C] rounded-full transition-all duration-300"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs text-[#CBD5E1] font-mono-nums pt-0.5">
-                    <span>
-                      {goal.currentValue.toLocaleString('en-US')} /{' '}
-                      {goal.targetValue.toLocaleString('en-US')} {goal.unit}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label={`زيادة تقدم ${goal.title}`}
-                        onClick={() => updateGoalProgress(goal.id, step)}
-                        className="px-2 py-1 rounded bg-[#1A2130] hover:bg-[#232C40] border border-[#2F3B52] text-[11px]"
-                      >
-                        +{step}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        {/* Shared Goals Board with Progress & Member Contribution Breakdown */}
+        <div className="xl:col-span-5">
+          <FinancialGoalsPanel
+            financeOnly={false}
+            title="لوحة الأهداف المشتركة"
+            subtitle="تتبع الأهداف المالية والتكتيكية ونسبة مساهمة كل عضو"
+          />
+        </div>
       </div>
       {/* Pop-up Modal: Add Achievement */}
       <ActionModal
@@ -487,80 +381,6 @@ export function LeagueGoalsSection() {
             <button
               type="button"
               onClick={() => setShowAchModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
-            >
-              إلغاء
-            </button>
-          </div>
-        </form>
-      </ActionModal>
-
-      {/* Pop-up Modal: Add Shared Goal */}
-      <ActionModal
-        open={showGoalModal}
-        onClose={() => setShowGoalModal(false)}
-        title="إضافة هدف مشترك جديد"
-      >
-        <form onSubmit={handleGoalSubmit} className="space-y-3">
-          <input
-            type="text"
-            required
-            autoFocus
-            aria-label="عنوان الهدف"
-            value={goalTitle}
-            onChange={(e) => setGoalTitle(e.target.value)}
-            placeholder="عنوان الهدف المشترك"
-            className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
-          />
-          <input
-            type="text"
-            aria-label="وصف الهدف"
-            value={goalDesc}
-            onChange={(e) => setGoalDesc(e.target.value)}
-            placeholder="وصف الشرط المستهدف"
-            className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
-          />
-          <div className="grid grid-cols-3 gap-2">
-            <select
-              aria-label="تصنيف الهدف"
-              value={goalCategory}
-              onChange={(e) => setGoalCategory(e.target.value as ClubGoal['category'])}
-              className="min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-2 text-xs text-[#EDF1F7]"
-            >
-              <option value="finance">مالي</option>
-              <option value="trading">تداول</option>
-              <option value="map">الخريطة</option>
-              <option value="league">الدوري</option>
-            </select>
-            <input
-              type="number"
-              min={1}
-              required
-              aria-label="القيمة المستهدفة"
-              value={goalTarget}
-              onChange={(e) => setGoalTarget(e.target.value)}
-              placeholder="الهدف"
-              className="min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-2 text-xs text-[#EDF1F7] font-mono-nums"
-            />
-            <input
-              type="text"
-              aria-label="الوحدة"
-              value={goalUnit}
-              onChange={(e) => setGoalUnit(e.target.value)}
-              placeholder="الوحدة"
-              className="min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-2 text-xs text-[#EDF1F7]"
-            />
-          </div>
-          <div className="flex items-center gap-2 pt-1">
-            <button
-              type="submit"
-              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] text-[#0B0E14] text-sm font-bold"
-            >
-              إضافة الهدف للوحة
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowGoalModal(false)}
               className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
             >
               إلغاء

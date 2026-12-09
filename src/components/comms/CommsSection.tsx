@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BarChart2,
   Camera,
+  Check,
   FileText,
   Heart,
   ImagePlus,
@@ -9,18 +11,27 @@ import {
   MessageSquare,
   Mic,
   MicOff,
+  Pause,
   Phone,
   PhoneOff,
+  Play,
   Plus,
+  Radio,
   Send,
   Shield,
+  Square,
   Trash2,
   Video,
   VideoOff,
   Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react';
 import { PRESENCE_META } from '../../data/seedData';
+import { sanitizeAudioDataUrl } from '../../services/firestoreSync';
+import { SquadWebRtcMesh, startMicLevelMonitor } from '../../services/webrtcCall';
 import { useClub } from '../../store/ClubContext';
+import type { MemberId } from '../../types/club';
 import { compressPhotoFile } from '../../utils/imageResize';
 import { ActionModal } from '../common/ActionModal';
 import { MemberAvatar } from '../common/MemberAvatar';
@@ -38,6 +49,185 @@ const PRESET_SNAP_IMAGES = [
   },
 ];
 
+const QUICK_POLL_TEMPLATES = [
+  {
+    label: 'قهوة الليلة؟',
+    question: 'قهوة الليلة؟',
+    options: ['أكيد بعد المغرب', 'مؤجلة للغد', 'جلسة أونلاين فقط'],
+  },
+  {
+    label: 'أين نجتمع؟',
+    question: 'أين نجتمع اليوم؟',
+    options: ['القهوة المعتادة', 'كورنيش وهران', 'وسط المدينة'],
+  },
+];
+
+const MAX_VOICE_SECONDS = 40;
+const PLAYBACK_SPEEDS = [1, 1.5, 2] as const;
+
+function formatSeconds(sec: number): string {
+  const clean = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(clean / 60);
+  const rem = clean % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function pickSupportedAudioMime(): string {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
+  for (const mime of candidates) {
+    if (MediaRecorder.isTypeSupported(mime)) {
+      return mime;
+    }
+  }
+  return '';
+}
+
+function VoiceMessageBubble({
+  audioUrl,
+  durationSec,
+}: {
+  audioUrl: string;
+  durationSec?: number;
+}) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [speedIdx, setSpeedIdx] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [totalDuration, setTotalDuration] = useState(durationSec ?? 0);
+
+  const speed = PLAYBACK_SPEEDS[speedIdx];
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.playbackRate = speed;
+  }, [speed]);
+
+  const togglePlay = async () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (playing) {
+      el.pause();
+      setPlaying(false);
+      return;
+    }
+    try {
+      el.playbackRate = speed;
+      await el.play();
+      setPlaying(true);
+    } catch {
+      setPlaying(false);
+    }
+  };
+
+  const cycleSpeed = () => {
+    setSpeedIdx((prev) => (prev + 1) % PLAYBACK_SPEEDS.length);
+  };
+
+  const progress =
+    totalDuration > 0 ? Math.min(100, Math.round((currentTime / totalDuration) * 100)) : 0;
+
+  return (
+    <div className="bg-[#0B0E14]/90 border border-[#2F3B52] rounded-lg px-3 py-2 flex items-center gap-2.5 min-w-[210px]">
+      <audio
+        ref={audioRef}
+        src={audioUrl}
+        preload="metadata"
+        onLoadedMetadata={(e) => {
+          const dur = e.currentTarget.duration;
+          if (Number.isFinite(dur) && dur > 0) {
+            setTotalDuration(Math.round(dur));
+          }
+        }}
+        onTimeUpdate={(e) => {
+          setCurrentTime(e.currentTarget.currentTime);
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          setCurrentTime(0);
+        }}
+      />
+
+      <button
+        type="button"
+        onClick={() => void togglePlay()}
+        aria-label={playing ? 'إيقاف المقطع الصوتي' : 'تشغيل المقطع الصوتي'}
+        className="w-9 h-9 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] flex items-center justify-center shrink-0 transition-colors"
+      >
+        {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+      </button>
+
+      <div className="flex-1 min-w-0 space-y-1">
+        <div className="h-1.5 rounded-full bg-[#1C2331] overflow-hidden">
+          <div
+            className="h-full bg-[#E5A93C] transition-all"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+        <div className="flex items-center justify-between text-[10px] font-mono-nums text-[#94A3B8]">
+          <span>{formatSeconds(playing ? currentTime : totalDuration)}</span>
+          <span>رسالة صوتية</span>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={cycleSpeed}
+        aria-label="تغيير سرعة التشغيل"
+        className="min-w-[38px] min-h-[30px] px-1.5 rounded-md bg-[#1A2130] border border-[#2F3B52] text-[11px] font-bold font-mono-nums text-[#E5A93C] hover:border-[#E5A93C] transition-colors shrink-0"
+      >
+        x{speed}
+      </button>
+    </div>
+  );
+}
+
+function RemoteStreamAudioVideo({
+  stream,
+  muted,
+  showVideo,
+  memberName,
+}: {
+  stream: MediaStream;
+  muted: boolean;
+  showVideo: boolean;
+  memberName: string;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    if (videoRef.current && showVideo) {
+      videoRef.current.srcObject = stream;
+    }
+    if (audioRef.current) {
+      audioRef.current.srcObject = stream;
+    }
+  }, [stream, showVideo]);
+
+  return (
+    <>
+      <audio ref={audioRef} autoPlay playsInline muted={muted} />
+      {showVideo && (
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          aria-label={`بث فيديو ${memberName}`}
+          className="w-full h-36 rounded-lg object-cover bg-[#0B0E14] border border-[#242D3F]"
+        />
+      )}
+    </>
+  );
+}
+
 export function CommsSection() {
   const {
     members,
@@ -46,25 +236,62 @@ export function CommsSection() {
     messages,
     snaps,
     posts,
+    cloudConnected,
+    callPeers,
+    callSignals,
     sendMessage,
+    sendVoiceMessage,
+    sendPollMessage,
+    voteChatPoll,
     toggleMessageReaction,
     sendInstantSnap,
     toggleSnapReaction,
     addPrivatePost,
     togglePostAcknowledge,
+    joinCloudCall,
+    updateCloudCallState,
+    leaveCloudCall,
+    sendWebRtcSignal,
+    consumeWebRtcSignal,
   } = useClub();
 
   const [tab, setTab] = useState<CommsTab>('chat');
 
   // Chat state
   const [msgText, setMsgText] = useState('');
+  const [voiceRecording, setVoiceRecording] = useState(false);
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recorderChunksRef = useRef<Blob[]>([]);
+  const recorderStreamRef = useRef<MediaStream | null>(null);
+  const voiceTimerRef = useRef<number | null>(null);
+  const voiceSecondsRef = useRef(0);
+  const discardVoiceRef = useRef(false);
 
-  // Call state
+  // Quick Poll modal state
+  const [showPollModal, setShowPollModal] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
+
+  // Real WebRTC Call state
   const [inCall, setInCall] = useState(false);
   const [callMode, setCallMode] = useState<'audio' | 'video'>('audio');
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(true);
   const [speakerOn, setSpeakerOn] = useState(true);
+  const [callError, setCallError] = useState<string | null>(null);
+  const [micLevel, setMicLevel] = useState(0);
+  const [remoteStreams, setRemoteStreams] = useState<Partial<Record<MemberId, MediaStream>>>({});
+  const [peerConnStates, setPeerConnStates] = useState<
+    Partial<Record<MemberId, RTCPeerConnectionState>>
+  >({});
+
+  const callSessionIdRef = useRef<string>('');
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const meshRef = useRef<SquadWebRtcMesh | null>(null);
+  const stopMicMonitorRef = useRef<(() => void) | null>(null);
 
   // Instant snap state
   const [showSnapModal, setShowSnapModal] = useState(false);
@@ -82,11 +309,330 @@ export function CommsSection() {
   const [postUploading, setPostUploading] = useState(false);
   const [postUploadError, setPostUploadError] = useState<string | null>(null);
 
+  // Clean up voice timer & recorder on unmount
+  useEffect(() => {
+    return () => {
+      if (voiceTimerRef.current !== null) {
+        window.clearInterval(voiceTimerRef.current);
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        discardVoiceRef.current = true;
+        mediaRecorderRef.current.stop();
+      }
+      if (recorderStreamRef.current) {
+        recorderStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
+  const stopCallResources = useCallback(
+    (notifyRemote = true) => {
+      if (stopMicMonitorRef.current) {
+        stopMicMonitorRef.current();
+        stopMicMonitorRef.current = null;
+      }
+      if (meshRef.current) {
+        const activeOtherSeats = notifyRemote
+          ? callPeers.filter((p) => p.active && p.id !== activeMember.id).map((p) => p.id)
+          : [];
+        meshRef.current.destroy(activeOtherSeats);
+        meshRef.current = null;
+      }
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current = null;
+      }
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = null;
+      }
+      setMicLevel(0);
+      setRemoteStreams({});
+      setPeerConnStates({});
+    },
+    [activeMember.id, callPeers]
+  );
+
+  // Clean up WebRTC call on unmount
+  useEffect(() => {
+    return () => {
+      if (inCall) {
+        stopCallResources(true);
+        void leaveCloudCall();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Sync local video preview element whenever stream or camera state changes
+  useEffect(() => {
+    if (localVideoRef.current && localStreamRef.current && !camOff) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+    }
+  }, [inCall, camOff]);
+
+  // Sync WebRTC peers when Firestore callPeers update
+  useEffect(() => {
+    if (!inCall || !cloudConnected || !meshRef.current) return;
+    void meshRef.current.syncPeers(callPeers);
+  }, [inCall, cloudConnected, callPeers]);
+
+  // Handle incoming WebRTC signaling packets from Firestore
+  useEffect(() => {
+    if (!inCall || !cloudConnected || !meshRef.current || callSignals.length === 0) return;
+    void meshRef.current.handleSignals(callSignals);
+  }, [inCall, cloudConnected, callSignals]);
+
   const handleSendMsg = (e: React.FormEvent) => {
     e.preventDefault();
     if (!msgText.trim()) return;
     sendMessage(msgText);
     setMsgText('');
+  };
+
+  const stopVoiceRecording = (discard = false) => {
+    discardVoiceRef.current = discard;
+    if (voiceTimerRef.current !== null) {
+      window.clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      rec.stop();
+    } else {
+      setVoiceRecording(false);
+    }
+  };
+
+  const startVoiceRecording = async () => {
+    setVoiceError(null);
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceError('المتصفح الحالي لا يدعم تسجيل الرسائل الصوتية.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recorderStreamRef.current = stream;
+      recorderChunksRef.current = [];
+      discardVoiceRef.current = false;
+      voiceSecondsRef.current = 0;
+      setVoiceSeconds(0);
+
+      const mimeType = pickSupportedAudioMime();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 24_000 })
+        : new MediaRecorder(stream, { audioBitsPerSecond: 24_000 });
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recorderChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        recorderStreamRef.current = null;
+        setVoiceRecording(false);
+
+        if (discardVoiceRef.current) {
+          recorderChunksRef.current = [];
+          return;
+        }
+
+        const duration = Math.max(1, voiceSecondsRef.current);
+        const blob = new Blob(recorderChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        recorderChunksRef.current = [];
+        if (blob.size < 200) {
+          setVoiceError('التسجيل قصير جداً، حاول التحدث لفترة أطول.');
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const rawUrl = typeof reader.result === 'string' ? reader.result : '';
+          const cleanUrl = sanitizeAudioDataUrl(rawUrl);
+          if (!cleanUrl) {
+            setVoiceError('حجم المقطع الصوتي كبير للحفظ — سجل رسالة أقصر (حتى 35 ثانية).');
+            return;
+          }
+          sendVoiceMessage(cleanUrl, duration);
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      recorder.start(500);
+      setVoiceRecording(true);
+      voiceTimerRef.current = window.setInterval(() => {
+        voiceSecondsRef.current += 1;
+        setVoiceSeconds(voiceSecondsRef.current);
+        if (voiceSecondsRef.current >= MAX_VOICE_SECONDS) {
+          stopVoiceRecording(false);
+        }
+      }, 1000);
+    } catch {
+      setVoiceError('تعذر تشغيل الميكروفون — تحقق من السماح للمتصفح باستخدام الصوت.');
+    }
+  };
+
+  const handleSubmitPoll = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = pollQuestion.trim();
+    const validOpts = pollOptions.map((o) => o.trim()).filter(Boolean);
+    if (!q || validOpts.length < 2) return;
+    sendPollMessage(q, validOpts);
+    setPollQuestion('');
+    setPollOptions(['', '']);
+    setShowPollModal(false);
+  };
+
+  const handleStartCall = async (mode: 'audio' | 'video') => {
+    setCallError(null);
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setCallError('المتصفح الحالي لا يدعم مكالمات WebRTC الصوتية.');
+      return;
+    }
+
+    let stream: MediaStream;
+    let actualMode = mode;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: mode === 'video',
+      });
+    } catch {
+      if (mode === 'video') {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          actualMode = 'audio';
+          setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
+        } catch {
+          setCallError('تعذر الوصول للميكروفون — تحقق من أذونات الجهاز.');
+          return;
+        }
+      } else {
+        setCallError('تعذر الوصول للميكروفون — تحقق من أذونات الجهاز.');
+        return;
+      }
+    }
+
+    const sessionId = `sess_${Date.now()}`;
+    callSessionIdRef.current = sessionId;
+    localStreamRef.current = stream;
+
+    const hasVideo = stream.getVideoTracks().length > 0;
+    setCallMode(actualMode);
+    setMicMuted(false);
+    setCamOff(!hasVideo);
+    setInCall(true);
+
+    let lastLevelAt = 0;
+    let lastLevelVal = -1;
+    stopMicMonitorRef.current = startMicLevelMonitor(stream, (lvl) => {
+      const now = Date.now();
+      if (now - lastLevelAt > 110 && Math.abs(lvl - lastLevelVal) >= 4) {
+        lastLevelAt = now;
+        lastLevelVal = lvl;
+        setMicLevel(lvl);
+      }
+    });
+
+    const mesh = new SquadWebRtcMesh(activeMember.id, sessionId, {
+      onRemoteStream: (seatId, remoteStream) => {
+        setRemoteStreams((prev) => {
+          const next = { ...prev };
+          if (remoteStream) {
+            next[seatId] = remoteStream;
+          } else {
+            delete next[seatId];
+          }
+          return next;
+        });
+      },
+      onPeerConnectionState: (seatId, state) => {
+        setPeerConnStates((prev) => ({ ...prev, [seatId]: state }));
+      },
+      onSendSignal: (toSeat, kind, payload) => {
+        if (cloudConnected) {
+          sendWebRtcSignal(toSeat, sessionId, kind, payload);
+        }
+      },
+      onConsumeSignal: (signalId) => {
+        if (cloudConnected) {
+          consumeWebRtcSignal(signalId);
+        }
+      },
+    });
+    mesh.setLocalStream(stream);
+    meshRef.current = mesh;
+
+    if (cloudConnected) {
+      await joinCloudCall(actualMode, false, hasVideo, sessionId);
+      await mesh.syncPeers(callPeers);
+    }
+  };
+
+  const handleToggleMicMute = () => {
+    const nextMuted = !micMuted;
+    if (localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach((t) => {
+        t.enabled = !nextMuted;
+      });
+    }
+    setMicMuted(nextMuted);
+    if (cloudConnected && callSessionIdRef.current) {
+      updateCloudCallState({
+        mode: callMode,
+        micMuted: nextMuted,
+        camOn: !camOff,
+        sessionId: callSessionIdRef.current,
+      });
+    }
+  };
+
+  const handleToggleCamera = async () => {
+    const nextCamOff = !camOff;
+    const stream = localStreamRef.current;
+
+    if (!nextCamOff && stream && stream.getVideoTracks().length === 0) {
+      try {
+        const videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        const vTrack = videoStream.getVideoTracks()[0];
+        if (vTrack) {
+          stream.addTrack(vTrack);
+          meshRef.current?.setLocalStream(stream);
+          setCallMode('video');
+        }
+      } catch {
+        setCallError('تعذر تشغيل الكاميرا على هذا الجهاز.');
+        return;
+      }
+    } else if (stream) {
+      stream.getVideoTracks().forEach((t) => {
+        t.enabled = !nextCamOff;
+      });
+    }
+
+    setCamOff(nextCamOff);
+    if (cloudConnected && callSessionIdRef.current) {
+      updateCloudCallState({
+        mode: nextCamOff ? 'audio' : 'video',
+        micMuted,
+        camOn: !nextCamOff,
+        sessionId: callSessionIdRef.current,
+      });
+    }
+  };
+
+  const handleHangUp = async () => {
+    stopCallResources(true);
+    setInCall(false);
+    setCallError(null);
+    if (cloudConnected) {
+      await leaveCloudCall();
+    }
   };
 
   const handleSnapFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -153,13 +699,21 @@ export function CommsSection() {
     setShowPostModal(false);
   };
 
+  const activeRemotePeersCount = callPeers.filter(
+    (p) => p.active && p.id !== activeMember.id
+  ).length;
+
   return (
     <div className="space-y-5">
       {/* Comms Sub-navigation Segmented Tabs */}
       <div className="bg-[#131822] border border-[#242D3F] rounded-xl p-2 flex flex-wrap gap-1.5">
         {[
           { id: 'chat', label: 'الدردشة المشفرة', icon: MessageSquare },
-          { id: 'call', label: 'الاتصال المشفر', icon: Phone },
+          {
+            id: 'call',
+            label: activeRemotePeersCount > 0 ? 'الاتصال (مكالمة جارية)' : 'الاتصال المشفر',
+            icon: Phone,
+          },
           { id: 'instant', label: 'صور فورية (Instant)', icon: Camera },
           { id: 'posts', label: 'منشورات خاصة', icon: FileText },
         ].map((item) => {
@@ -183,7 +737,7 @@ export function CommsSection() {
         })}
       </div>
 
-      {/* 1. Private 3-Member Encrypted Chat */}
+      {/* 1. Private 3-Member Encrypted Chat (Text + Voice Notes + Quick Polls) */}
       {tab === 'chat' && (
         <section className="bg-[#131822] border border-[#242D3F] rounded-xl overflow-hidden flex flex-col min-h-[480px]">
           <div className="px-5 py-3.5 border-b border-[#242D3F] flex flex-wrap items-center justify-between gap-2 bg-[#0E131C]">
@@ -202,96 +756,231 @@ export function CommsSection() {
             </div>
           </div>
 
-          <div className="flex-1 p-5 space-y-4 overflow-y-auto max-h-[420px]">
+          <div className="flex-1 p-5 space-y-4 overflow-y-auto max-h-[460px]">
             {messages.length === 0 ? (
               <div className="h-full min-h-[260px] flex items-center justify-center text-center text-xs text-[#64748B]">
                 لا توجد رسائل بعد — ابدأ المحادثة الأولى للثلاثي.
               </div>
-            ) : messages.map((msg) => {
-              const sender = members.find((m) => m.id === msg.senderId);
-              const isMine = msg.senderId === activeMember.id;
-              const pMeta = sender ? PRESENCE_META[sender.presence] : null;
+            ) : (
+              messages.map((msg) => {
+                const sender = members.find((m) => m.id === msg.senderId);
+                const isMine = msg.senderId === activeMember.id;
+                const pMeta = sender ? PRESENCE_META[sender.presence] : null;
+                const pollTotalVotes = msg.poll
+                  ? msg.poll.options.reduce((sum, opt) => sum + opt.votes.length, 0)
+                  : 0;
 
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex gap-3 ${isMine ? 'flex-row-reverse' : ''}`}
-                >
-                  {sender && (
-                    <MemberAvatar
-                      name={sender.name}
-                      avatarUrl={sender.avatarUrl}
-                      accentColor={sender.accentColor}
-                      size="sm"
-                    />
-                  )}
+                return (
                   <div
-                    className={`max-w-[80%] sm:max-w-[68%] rounded-xl px-4 py-3 border space-y-1.5 ${
-                      isMine
-                        ? 'bg-[#1C2331] border-[#E5A93C]/35'
-                        : 'bg-[#0B0E14] border-[#242D3F]'
-                    }`}
+                    key={msg.id}
+                    className={`flex gap-3 ${isMine ? 'flex-row-reverse' : ''}`}
                   >
-                    <div className="flex items-center justify-between gap-4 text-[11px] text-[#94A3B8]">
-                      <span>
-                        <strong className="text-[#EDF1F7]">{sender?.name}</strong> ·{' '}
-                        <span className={pMeta?.colorClass}>{pMeta?.label}</span>
-                      </span>
-                      <span className="font-mono-nums">{msg.createdAt}</span>
-                    </div>
-                    <p className="text-sm text-[#EDF1F7] leading-relaxed">{msg.text}</p>
-                    <div className="flex items-center justify-between gap-3 pt-1 text-[11px] text-[#64748B]">
-                      <span>{msg.encryptedTag}</span>
-                      <button
-                        type="button"
-                        onClick={() => toggleMessageReaction(msg.id)}
-                        className={`flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
-                          msg.reactions.includes(activeMember.id)
-                            ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                            : 'border-[#242D3F] text-[#94A3B8] hover:text-[#EDF1F7]'
-                        }`}
-                      >
-                        <Heart className="w-3 h-3" />
-                        <span className="font-mono-nums">{msg.reactions.length}</span>
-                      </button>
+                    {sender && (
+                      <MemberAvatar
+                        name={sender.name}
+                        avatarUrl={sender.avatarUrl}
+                        accentColor={sender.accentColor}
+                        size="sm"
+                      />
+                    )}
+                    <div
+                      className={`max-w-[85%] sm:max-w-[70%] rounded-xl px-4 py-3 border space-y-2 ${
+                        isMine
+                          ? 'bg-[#1C2331] border-[#E5A93C]/35'
+                          : 'bg-[#0B0E14] border-[#242D3F]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-4 text-[11px] text-[#94A3B8]">
+                        <span>
+                          <strong className="text-[#EDF1F7]">{sender?.name}</strong> ·{' '}
+                          <span className={pMeta?.colorClass}>{pMeta?.label}</span>
+                        </span>
+                        <span className="font-mono-nums">{msg.createdAt}</span>
+                      </div>
+
+                      {msg.kind === 'voice' && msg.audioUrl ? (
+                        <VoiceMessageBubble
+                          audioUrl={msg.audioUrl}
+                          durationSec={msg.audioDurationSec}
+                        />
+                      ) : msg.kind === 'poll' && msg.poll ? (
+                        <div className="space-y-2 min-w-[230px]">
+                          <div className="flex items-center gap-1.5 text-sm font-bold text-[#EDF1F7]">
+                            <BarChart2 className="w-4 h-4 text-[#E5A93C] shrink-0" />
+                            <span>{msg.poll.question}</span>
+                          </div>
+                          <div className="space-y-1.5">
+                            {msg.poll.options.map((opt) => {
+                              const voted = opt.votes.includes(activeMember.id);
+                              const pct =
+                                pollTotalVotes > 0
+                                  ? Math.round((opt.votes.length / pollTotalVotes) * 100)
+                                  : 0;
+                              const voterNames = opt.votes
+                                .map((vid) => members.find((m) => m.id === vid)?.name.split(' ')[0])
+                                .filter(Boolean);
+
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => voteChatPoll(msg.id, opt.id)}
+                                  className={`w-full rounded-lg border px-3 py-2 text-right transition-colors relative overflow-hidden ${
+                                    voted
+                                      ? 'border-[#E5A93C] bg-[#E5A93C]/10'
+                                      : 'border-[#242D3F] bg-[#131822] hover:border-[#3A4761]'
+                                  }`}
+                                >
+                                  <div
+                                    className="absolute inset-y-0 right-0 bg-[#E5A93C]/12 transition-all pointer-events-none"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                  <div className="relative flex items-center justify-between gap-2 text-xs">
+                                    <span className="font-semibold text-[#EDF1F7] flex items-center gap-1.5">
+                                      {voted && <Check className="w-3.5 h-3.5 text-[#E5A93C]" />}
+                                      <span>{opt.text}</span>
+                                    </span>
+                                    <span className="font-mono-nums text-[11px] text-[#E5A93C]">
+                                      {opt.votes.length} ({pct}%)
+                                    </span>
+                                  </div>
+                                  {voterNames.length > 0 && (
+                                    <div className="relative text-[10px] text-[#94A3B8] mt-0.5">
+                                      {voterNames.join('، ')}
+                                    </div>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-[#EDF1F7] leading-relaxed">{msg.text}</p>
+                      )}
+
+                      <div className="flex items-center justify-between gap-3 pt-1 text-[11px] text-[#64748B]">
+                        <span>{msg.encryptedTag}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleMessageReaction(msg.id)}
+                          className={`flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
+                            msg.reactions.includes(activeMember.id)
+                              ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                              : 'border-[#242D3F] text-[#94A3B8] hover:text-[#EDF1F7]'
+                          }`}
+                        >
+                          <Heart className="w-3 h-3" />
+                          <span className="font-mono-nums">{msg.reactions.length}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
-          <form
-            onSubmit={handleSendMsg}
-            className="p-4 border-t border-[#242D3F] bg-[#0E131C] flex gap-2.5"
-          >
-            <input
-              type="text"
-              aria-label="نص الرسالة الخاصة"
-              value={msgText}
-              onChange={(e) => setMsgText(e.target.value)}
-              placeholder={`اكتب رسالة باسم ${activeMember.name}...`}
-              className="flex-1 min-h-[44px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3.5 text-sm text-[#EDF1F7]"
-            />
-            <button
-              type="submit"
-              className="min-h-[44px] px-5 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold flex items-center gap-1.5 whitespace-nowrap"
+          {voiceError && (
+            <div
+              role="alert"
+              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300"
             >
-              <Send className="w-4 h-4" />
-              <span>إرسال</span>
-            </button>
-          </form>
+              <span className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{voiceError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setVoiceError(null)}
+                className="text-rose-200 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Chat Composer Bar */}
+          <div className="p-3.5 sm:p-4 border-t border-[#242D3F] bg-[#0E131C] space-y-2">
+            {voiceRecording ? (
+              <div className="flex items-center justify-between gap-3 bg-[#0B0E14] border border-rose-500/45 rounded-lg px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5 text-xs text-rose-300 font-semibold">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+                  <span>جاري التسجيل الصوتي...</span>
+                  <span className="font-mono-nums text-[#EDF1F7]">
+                    {formatSeconds(voiceSeconds)} / {formatSeconds(MAX_VOICE_SECONDS)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => stopVoiceRecording(true)}
+                    className="min-h-[36px] px-3 rounded-lg bg-[#1A2130] text-xs text-[#94A3B8] hover:text-[#EDF1F7]"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stopVoiceRecording(false)}
+                    className="min-h-[36px] px-3.5 rounded-lg bg-[#E5A93C] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Square className="w-3.5 h-3.5" />
+                    <span>إرسال المقطع</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSendMsg} className="flex flex-wrap sm:flex-nowrap gap-2">
+                <input
+                  type="text"
+                  aria-label="نص الرسالة الخاصة"
+                  value={msgText}
+                  onChange={(e) => setMsgText(e.target.value)}
+                  placeholder={`اكتب رسالة باسم ${activeMember.name}...`}
+                  className="flex-1 min-w-[180px] min-h-[44px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3.5 text-sm text-[#EDF1F7]"
+                />
+                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                  <button
+                    type="button"
+                    onClick={() => void startVoiceRecording()}
+                    title="إرسال رسالة صوتية"
+                    aria-label="تسجيل رسالة صوتية"
+                    className="min-h-[44px] px-3 rounded-lg bg-[#1A2130] hover:bg-[#232D42] border border-[#2F3B52] text-[#EDF1F7] text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    <Mic className="w-4 h-4 text-[#E5A93C]" />
+                    <span className="hidden sm:inline">صوت</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPollModal(true)}
+                    title="إنشاء استطلاع سريع"
+                    aria-label="إنشاء استطلاع سريع"
+                    className="min-h-[44px] px-3 rounded-lg bg-[#1A2130] hover:bg-[#232D42] border border-[#2F3B52] text-[#EDF1F7] text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    <BarChart2 className="w-4 h-4 text-[#E5A93C]" />
+                    <span>استطلاع</span>
+                  </button>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-5 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>إرسال</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </section>
       )}
 
-      {/* 2. Encrypted Audio/Video Call Room */}
+      {/* 2. Real WebRTC Audio/Video Call Room */}
       {tab === 'call' && (
         <section className="bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-xs text-emerald-400">
                 <Shield className="w-4 h-4" />
-                <span>قناة اتصال مشفرة من الطرف للطرف (WebRTC DTLS-SRTP)</span>
+                <span>اتصال حقيقي WebRTC عبر Firebase Signaling (DTLS-SRTP)</span>
               </div>
               <h2 className="text-lg font-bold font-display text-[#EDF1F7] mt-1">
                 {inCall
@@ -300,28 +989,22 @@ export function CommsSection() {
               </h2>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {!inCall ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => {
-                      setCallMode('audio');
-                      setCamOff(true);
-                      setInCall(true);
-                    }}
+                    onClick={() => void handleStartCall('audio')}
                     className="min-h-[44px] px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#0B0E14] text-xs font-bold flex items-center gap-2"
                   >
                     <Phone className="w-4 h-4" />
-                    <span>بدء اتصال صوتي</span>
+                    <span>
+                      {activeRemotePeersCount > 0 ? 'انضمام للمكالمة الصوتية' : 'بدء اتصال صوتي'}
+                    </span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setCallMode('video');
-                      setCamOff(false);
-                      setInCall(true);
-                    }}
+                    onClick={() => void handleStartCall('video')}
                     className="min-h-[44px] px-4 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-2"
                   >
                     <Video className="w-4 h-4" />
@@ -331,7 +1014,7 @@ export function CommsSection() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => setInCall(false)}
+                  onClick={() => void handleHangUp()}
                   className="min-h-[44px] px-4 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold flex items-center gap-2"
                 >
                   <PhoneOff className="w-4 h-4" />
@@ -341,34 +1024,118 @@ export function CommsSection() {
             </div>
           </div>
 
+          {callError && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-lg bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-300"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{callError}</span>
+            </div>
+          )}
+
+          {!cloudConnected && (
+            <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-xs text-amber-200 leading-relaxed">
+              تعمل المكالمات الصوتية الحقيقية بين الهواتف عبر المزامنة السحابية (Google). حالياً يمكنك تجربة الميكروفون والكاميرا محلياً، وعند ربط Google من الملف الشخصي سيتصل الثلاثي مباشرة.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {members.map((m) => {
               const isMe = m.id === activeMember.id;
+              const cloudPeer = callPeers.find((p) => p.id === m.id && p.active);
+              const remoteStream = remoteStreams[m.id];
+              const connState = peerConnStates[m.id];
+              const isPeerInCall = isMe ? inCall : Boolean(cloudPeer || remoteStream);
+              const showRemoteVideo = Boolean(remoteStream && cloudPeer?.camOn);
+
+              let statusText = `الحالة: ${PRESENCE_META[m.presence].label}`;
+              if (isMe && inCall) {
+                statusText = micMuted ? 'الميكروفون مكتوم' : 'صوتك متصل الآن';
+              } else if (!isMe && cloudPeer) {
+                if (connState === 'connected') {
+                  statusText = cloudPeer.micMuted ? 'متصل (صامت)' : 'متصل بالبث الصوتي المباشر';
+                } else if (connState === 'connecting' || connState === 'new') {
+                  statusText = 'جاري تأسيس اتصال WebRTC...';
+                } else if (connState === 'failed') {
+                  statusText = 'تعذر اختراق الشبكة (جرب إعادة الاتصال)';
+                } else {
+                  statusText = 'متواجد في الغرفة';
+                }
+              } else if (inCall && !isMe) {
+                statusText = 'بانتظار انضمامه للمكالمة';
+              }
+
               return (
                 <div
                   key={m.id}
                   className={`bg-[#0B0E14] border rounded-xl p-5 flex flex-col items-center text-center gap-3 ${
-                    inCall ? 'border-emerald-500/35' : 'border-[#242D3F]'
+                    isPeerInCall ? 'border-emerald-500/45' : 'border-[#242D3F]'
                   }`}
                 >
-                  <MemberAvatar
-                    name={m.name}
-                    avatarUrl={m.avatarUrl}
-                    accentColor={m.accentColor}
-                    size="lg"
-                  />
+                  {isMe && inCall && !camOff ? (
+                    <video
+                      ref={localVideoRef}
+                      autoPlay
+                      muted
+                      playsInline
+                      aria-label="معاينة الكاميرا المحلية"
+                      className="w-full h-36 rounded-lg object-cover bg-[#131822] border border-[#242D3F]"
+                    />
+                  ) : !isMe && remoteStream ? (
+                    <>
+                      <RemoteStreamAudioVideo
+                        stream={remoteStream}
+                        muted={!speakerOn}
+                        showVideo={showRemoteVideo}
+                        memberName={m.name}
+                      />
+                      {!showRemoteVideo && (
+                        <MemberAvatar
+                          name={m.name}
+                          avatarUrl={m.avatarUrl}
+                          accentColor={m.accentColor}
+                          size="lg"
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <MemberAvatar
+                      name={m.name}
+                      avatarUrl={m.avatarUrl}
+                      accentColor={m.accentColor}
+                      size="lg"
+                    />
+                  )}
+
                   <div>
                     <div className="text-base font-bold text-[#EDF1F7]">{m.name}</div>
                     <div className="text-xs text-[#94A3B8] mt-0.5">{m.deviceLabel}</div>
                   </div>
-                  <div className="text-xs font-medium text-[#CBD5E1]">
-                    {!inCall
-                      ? `الحالة: ${PRESENCE_META[m.presence].label}`
-                      : isMe && micMuted
-                        ? 'الميكروفون مكتوم'
-                        : isMe && camOff
-                          ? 'صوت مشفر نشط'
-                          : 'متصل بالبث المشفر'}
+
+                  {isMe && inCall && (
+                    <div className="w-full max-w-[180px] space-y-1">
+                      <div className="h-1.5 rounded-full bg-[#1C2331] overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${
+                            micMuted ? 'bg-rose-500' : 'bg-emerald-400'
+                          }`}
+                          style={{ width: `${micMuted ? 0 : Math.max(6, micLevel)}%` }}
+                        />
+                      </div>
+                      <div className="text-[10px] text-[#64748B] flex items-center justify-center gap-1">
+                        <Radio className="w-3 h-3 text-emerald-400" />
+                        <span>مستوى الميكروفون المباشر</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    className={`text-xs font-medium ${
+                      isPeerInCall ? 'text-emerald-300' : 'text-[#94A3B8]'
+                    }`}
+                  >
+                    {statusText}
                   </div>
                 </div>
               );
@@ -379,7 +1146,7 @@ export function CommsSection() {
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setMicMuted((v) => !v)}
+                onClick={handleToggleMicMute}
                 className={`min-h-[44px] px-4 rounded-lg border text-xs font-medium flex items-center gap-2 ${
                   micMuted
                     ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
@@ -392,7 +1159,7 @@ export function CommsSection() {
 
               <button
                 type="button"
-                onClick={() => setCamOff((v) => !v)}
+                onClick={() => void handleToggleCamera()}
                 className={`min-h-[44px] px-4 rounded-lg border text-xs font-medium flex items-center gap-2 ${
                   camOff
                     ? 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
@@ -408,19 +1175,19 @@ export function CommsSection() {
                 onClick={() => setSpeakerOn((v) => !v)}
                 className="min-h-[44px] px-4 rounded-lg bg-[#0B0E14] border border-[#242D3F] text-xs font-medium text-[#EDF1F7] flex items-center gap-2"
               >
-                <Volume2 className="w-4 h-4 text-[#E5A93C]" />
-                <span>{speakerOn ? 'مكبر الصوت: يعمل' : 'سماعة الأذن'}</span>
+                {speakerOn ? (
+                  <Volume2 className="w-4 h-4 text-[#E5A93C]" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-rose-300" />
+                )}
+                <span>{speakerOn ? 'السماعة: تعمل' : 'السماعة مكتومة'}</span>
               </button>
             </div>
           )}
-
-          <p className="text-xs text-[#94A3B8] bg-[#0B0E14] border border-[#242D3F] rounded-lg p-3.5 leading-relaxed">
-            جاهز للربط الفعلي: في مرحلة الإنتاج يتم ربط هذه الواجهة بخادم LiveKit أو خادم WebRTC Signaling عبر WebSocket مع خادم TURN لضمان اختراق الشبكات بين iPhone و Redmi، مع تفعيل تشفير E2EE Insertable Streams.
-          </p>
         </section>
       )}
 
-      {/* 3. Instant Photo Snaps — History First + Side Action Button */}
+      {/* 3. Instant Photo Snaps */}
       {tab === 'instant' && (
         <section className="space-y-4">
           <div className="bg-[#131822] border border-[#242D3F] rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
@@ -450,52 +1217,54 @@ export function CommsSection() {
               <div className="md:col-span-2 lg:col-span-3 bg-[#131822] border border-dashed border-[#242D3F] rounded-xl p-8 text-center text-xs text-[#94A3B8]">
                 لا توجد صور فورية بعد — التقط أول لحظة ميدانية.
               </div>
-            ) : snaps.map((snap) => {
-              const sender = members.find((m) => m.id === snap.senderId);
-              return (
-                <article
-                  key={snap.id}
-                  className="bg-[#131822] border border-[#242D3F] rounded-xl overflow-hidden flex flex-col"
-                >
-                  <div className="aspect-[4/3] relative bg-[#0B0E14]">
-                    <img
-                      src={snap.imageUrl}
-                      alt={snap.caption}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
-                    <div className="absolute bottom-2.5 right-3 left-3 flex items-center justify-between text-xs text-white">
-                      <span className="font-semibold">{sender?.name}</span>
-                      <span>{snap.districtName}</span>
+            ) : (
+              snaps.map((snap) => {
+                const sender = members.find((m) => m.id === snap.senderId);
+                return (
+                  <article
+                    key={snap.id}
+                    className="bg-[#131822] border border-[#242D3F] rounded-xl overflow-hidden flex flex-col"
+                  >
+                    <div className="aspect-[4/3] relative bg-[#0B0E14]">
+                      <img
+                        src={snap.imageUrl}
+                        alt={snap.caption}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
+                      <div className="absolute bottom-2.5 right-3 left-3 flex items-center justify-between text-xs text-white">
+                        <span className="font-semibold">{sender?.name}</span>
+                        <span>{snap.districtName}</span>
+                      </div>
                     </div>
-                  </div>
-                  <div className="p-4 flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm text-[#EDF1F7]">{snap.caption}</p>
-                      <span className="text-xs text-[#94A3B8]">{snap.createdAt}</span>
+                    <div className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm text-[#EDF1F7]">{snap.caption}</p>
+                        <span className="text-xs text-[#94A3B8]">{snap.createdAt}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleSnapReaction(snap.id)}
+                        className={`min-h-[38px] px-3 rounded-lg border text-xs flex items-center gap-1.5 shrink-0 ${
+                          snap.reactions.includes(activeMember.id)
+                            ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                            : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                        }`}
+                      >
+                        <Heart className="w-3.5 h-3.5" />
+                        <span className="font-mono-nums">{snap.reactions.length}</span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => toggleSnapReaction(snap.id)}
-                      className={`min-h-[38px] px-3 rounded-lg border text-xs flex items-center gap-1.5 shrink-0 ${
-                        snap.reactions.includes(activeMember.id)
-                          ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                          : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
-                      }`}
-                    >
-                      <Heart className="w-3.5 h-3.5" />
-                      <span className="font-mono-nums">{snap.reactions.length}</span>
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+                  </article>
+                );
+              })
+            )}
           </div>
         </section>
       )}
 
-      {/* 4. Private 3-Member Posts & Diaries — History First + Side Action Button */}
+      {/* 4. Private 3-Member Posts & Diaries */}
       {tab === 'posts' && (
         <section className="space-y-4">
           <div className="bg-[#131822] border border-[#242D3F] rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
@@ -525,71 +1294,171 @@ export function CommsSection() {
               <div className="lg:col-span-2 bg-[#131822] border border-dashed border-[#242D3F] rounded-xl p-8 text-center text-xs text-[#94A3B8]">
                 لا توجد منشورات خاصة بعد — أضف أول منشور للثلاثي.
               </div>
-            ) : posts.map((post) => {
-              const author = members.find((m) => m.id === post.authorId);
-              const acked = post.acknowledgedBy.includes(activeMember.id);
+            ) : (
+              posts.map((post) => {
+                const author = members.find((m) => m.id === post.authorId);
+                const acked = post.acknowledgedBy.includes(activeMember.id);
 
-              return (
-                <article
-                  key={post.id}
-                  className="bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      {author && (
-                        <MemberAvatar
-                          name={author.name}
-                          avatarUrl={author.avatarUrl}
-                          accentColor={author.accentColor}
-                          size="sm"
-                        />
-                      )}
-                      <div>
-                        <h4 className="text-base font-bold font-display text-[#EDF1F7]">
-                          {post.title}
-                        </h4>
-                        <div className="text-xs text-[#94A3B8]">
-                          {author?.name} · {post.createdAt}
+                return (
+                  <article
+                    key={post.id}
+                    className="bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        {author && (
+                          <MemberAvatar
+                            name={author.name}
+                            avatarUrl={author.avatarUrl}
+                            accentColor={author.accentColor}
+                            size="sm"
+                          />
+                        )}
+                        <div>
+                          <h4 className="text-base font-bold font-display text-[#EDF1F7]">
+                            {post.title}
+                          </h4>
+                          <div className="text-xs text-[#94A3B8]">
+                            {author?.name} · {post.createdAt}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
 
-                  <p className="text-sm text-[#CBD5E1] leading-relaxed">{post.body}</p>
+                    <p className="text-sm text-[#CBD5E1] leading-relaxed">{post.body}</p>
 
-                  {post.imageUrl && (
-                    <div className="aspect-[16/9] rounded-lg overflow-hidden bg-[#0B0E14] border border-[#242D3F]">
-                      <img
-                        src={post.imageUrl}
-                        alt={post.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+                    {post.imageUrl && (
+                      <div className="aspect-[16/9] rounded-lg overflow-hidden bg-[#0B0E14] border border-[#242D3F]">
+                        <img
+                          src={post.imageUrl}
+                          alt={post.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-[#1E2636] flex items-center justify-between text-xs text-[#94A3B8]">
+                      <span>
+                        اطّلع عليها: {post.acknowledgedBy.length} / 3 أعضاء
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => togglePostAcknowledge(post.id)}
+                        className={`min-h-[36px] px-3 rounded-lg border transition-colors ${
+                          acked
+                            ? 'bg-[#E5A93C]/15 border-[#E5A93C]/50 text-[#E5A93C]'
+                            : 'bg-[#0B0E14] border-[#242D3F] text-[#CBD5E1]'
+                        }`}
+                      >
+                        {acked ? 'تم الاطلاع ✓' : 'تأكيد الاطلاع'}
+                      </button>
                     </div>
-                  )}
-
-                  <div className="pt-2 border-t border-[#1E2636] flex items-center justify-between text-xs text-[#94A3B8]">
-                    <span>
-                      اطّلع عليها: {post.acknowledgedBy.length} / 3 أعضاء
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => togglePostAcknowledge(post.id)}
-                      className={`min-h-[36px] px-3 rounded-lg border transition-colors ${
-                        acked
-                          ? 'bg-[#E5A93C]/15 border-[#E5A93C]/50 text-[#E5A93C]'
-                          : 'bg-[#0B0E14] border-[#242D3F] text-[#CBD5E1]'
-                      }`}
-                    >
-                      {acked ? 'تم الاطلاع ✓' : 'تأكيد الاطلاع'}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+                  </article>
+                );
+              })
+            )}
           </div>
         </section>
       )}
+
+      {/* Pop-up Modal: Quick Poll */}
+      <ActionModal
+        open={showPollModal}
+        onClose={() => setShowPollModal(false)}
+        title="إنشاء استطلاع سريع"
+        subtitle="تصويت بضغطة واحدة داخل غرفة الدردشة"
+      >
+        <form onSubmit={handleSubmitPoll} className="space-y-3.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {QUICK_POLL_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.label}
+                type="button"
+                onClick={() => {
+                  setPollQuestion(tpl.question);
+                  setPollOptions(tpl.options);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[#0B0E14] border border-[#242D3F] hover:border-[#E5A93C]/50 text-[11px] text-[#CBD5E1]"
+              >
+                قالب: {tpl.label}
+              </button>
+            ))}
+          </div>
+
+          <input
+            type="text"
+            required
+            autoFocus
+            maxLength={180}
+            aria-label="سؤال الاستطلاع"
+            value={pollQuestion}
+            onChange={(e) => setPollQuestion(e.target.value)}
+            placeholder="مثال: قهوة الليلة؟ أو أين نجتمع؟"
+            className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+          />
+
+          <div className="space-y-2">
+            {pollOptions.map((opt, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  aria-label={`الخيار ${idx + 1}`}
+                  value={opt}
+                  onChange={(e) => {
+                    const next = [...pollOptions];
+                    next[idx] = e.target.value;
+                    setPollOptions(next);
+                  }}
+                  placeholder={`الخيار ${idx + 1}`}
+                  className="flex-1 min-h-[40px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-xs text-[#EDF1F7]"
+                />
+                {pollOptions.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPollOptions(pollOptions.filter((_, itemIdx) => itemIdx !== idx))
+                    }
+                    aria-label={`حذف الخيار ${idx + 1}`}
+                    className="min-w-[38px] min-h-[40px] rounded-lg bg-[#1A2130] text-rose-300 flex items-center justify-center"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+
+            {pollOptions.length < 4 && (
+              <button
+                type="button"
+                onClick={() => setPollOptions([...pollOptions, ''])}
+                className="text-xs font-semibold text-[#E5A93C] flex items-center gap-1 pt-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>إضافة خيار</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="submit"
+              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold"
+            >
+              نشر الاستطلاع في الدردشة
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPollModal(false)}
+              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </ActionModal>
 
       {/* Pop-up Modal: Instant Snap */}
       <ActionModal
@@ -724,7 +1593,6 @@ export function CommsSection() {
             className="w-full bg-[#0B0E14] border border-[#242D3F] rounded-lg p-3 text-sm text-[#EDF1F7]"
           />
 
-          {/* Post Image Attachment: Device upload + preview + optional presets */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#CBD5E1]">

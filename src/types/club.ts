@@ -129,6 +129,7 @@ export interface ClubGoal {
   currentValue: number;
   targetValue: number;
   unit: string;
+  contributions?: Partial<Record<MemberId, number>>;
 }
 
 export interface LexiconWord {
@@ -143,10 +144,27 @@ export interface LexiconWord {
   ratings: Partial<Record<MemberId, number>>; // 0..100 per member
 }
 
+export type ChatMessageKind = 'text' | 'voice' | 'poll';
+
+export interface ChatPollOption {
+  id: string;
+  text: string;
+  votes: MemberId[];
+}
+
+export interface ChatPoll {
+  question: string;
+  options: ChatPollOption[];
+}
+
 export interface ChatMessage {
   id: string;
   senderId: MemberId;
   text: string;
+  kind?: ChatMessageKind;
+  audioUrl?: string;
+  audioDurationSec?: number;
+  poll?: ChatPoll;
   createdAt: string;
   encryptedTag: string;
   reactions: MemberId[];
@@ -201,5 +219,71 @@ export interface UnResolution {
   createdAt: string;
   votes: Partial<Record<MemberId, UnVoteChoice>>;
   vetoedBy?: MemberId;
+}
+
+export type BadgeId =
+  | 'golden_pen'
+  | 'veto_king'
+  | 'budget_captain'
+  | 'league_leader'
+  | 'oran_explorer'
+  | 'comms_spark'
+  | 'goal_driver';
+
+export interface MemberBadge {
+  id: BadgeId;
+  title: string;
+  subtitle: string;
+  metricLabel: string;
+  tier: 'gold' | 'emerald' | 'sky' | 'amber' | 'violet';
+  earned: boolean;
+}
+
+export interface MonthlyWrappedSummary {
+  monthKey: string;
+  monthLabel: string;
+  leaderMemberId: MemberId | null;
+  leaderName: string;
+  leaderPoints: number;
+  bestWordTerm: string;
+  bestWordAuthorName: string;
+  bestWordScore: number;
+  sharedFundBalance: number;
+  tradingBalance: number;
+  combinedFinancialTotal: number;
+  topDistrictName: string;
+  topDistrictVisits: number;
+  totalMessages: number;
+  totalResolutions: number;
+}
+
+export interface CallPeer {
+  id: MemberId;
+  authorId: string;
+  sessionId: string;
+  mode: 'audio' | 'video';
+  micMuted: boolean;
+  camOn: boolean;
+  active: boolean;
+  updatedAtMs: number;
+}
+
+export interface CallSignal {
+  id: string;
+  fromSeat: MemberId;
+  toSeat: MemberId;
+  callSessionId: string;
+  kind: 'offer' | 'answer' | 'ice' | 'bye';
+  payload: string;
+  authorId: string;
+  createdAtMs: number;
+}
+
+export interface NotificationPrefs {
+  enabled: boolean;
+  notifyChat: boolean;
+  notifyUn: boolean;
+  notifySnaps: boolean;
+  notifyCalls: boolean;
 }
 

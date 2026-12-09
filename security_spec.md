@@ -9,6 +9,8 @@
 6. Terminal state locking: once a `UnResolutionDoc` reaches `status == 'vetoed'`, all subsequent `vote` or `veto` mutations are denied for non-admins.
 7. All document IDs (`clubId`, `memberUid`, `seatId`, `districtId`, `markerId`, etc.) must satisfy `^[a-zA-Z0-9_\-]+$` and length `<= 128`.
 8. No oversized base64 blobs (> 240KB) or non-image `data:` payloads (e.g. `data:text/html`) may be stored in Firestore image URLs.
+9. Voice notes in `/messages` only accept `data:audio/(webm|ogg|mp4|mpeg|wav|aac)` payloads `<= 240KB`, and quick polls only allow 2–4 options with bounded vote arrays (`<= 3` members).
+10. WebRTC signaling (`callPeers` / `callSignals`) is restricted exclusively to verified club members (`isClubMember`) with bounded payload size (`<= 16KB`).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 1. **Unauthenticated Read/Write**: `auth = null` attempting `get/write` on `/clubs/el-coach-main/squadSeats/rashid` -> `PERMISSION_DENIED`.

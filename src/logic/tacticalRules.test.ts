@@ -4,7 +4,10 @@ import {
   calculateAchievementPoints,
   calculateDepositPoints,
   calculateWordRating,
+  computeFinancialGoalBreakdown,
   computeLeaderboard,
+  computeMemberBadges,
+  computeMonthlyWrapped,
   computePolygonCentroid,
   computeZoomMarkerScale,
   determineGoldenPenWinner,
@@ -20,7 +23,7 @@ import {
   resolveMarkerVisuals,
   SELECTABLE_MARKER_CATEGORIES,
 } from '../data/markerCatalog';
-import type { Achievement, LexiconWord, Member, UnResolution, WalletTransaction } from '../types/club';
+import type { Achievement, ClubGoal, LexiconWord, Member, UnResolution, WalletTransaction } from '../types/club';
 
 test('calculateAchievementPoints sums 3-member +1/-1 votes accurately', () => {
   const approved: Achievement = {
@@ -395,5 +398,310 @@ test('evaluateUnResolution and getMemberMonthlyVetoUsage enforce yes/no majority
   const fahadJan = getMemberMonthlyVetoUsage(resolutions, 'fahad', '2027-01');
   assert.equal(fahadJan.used, false);
   assert.equal(fahadJan.remaining, 1);
+});
+
+test('computeMemberBadges awards Golden Pen, Veto King, Budget Captain, League Leader, and Goal Driver automatically', () => {
+  const members: Member[] = [
+    {
+      id: 'rashid',
+      name: 'ياسين',
+      loreTitle: 'الشبح',
+      deviceLabel: 'iPhone',
+      avatarUrl: '',
+      accentColor: '#E5A93C',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 1000,
+      location: {
+        lat: 35.69,
+        lng: -0.63,
+        mapX: 50,
+        mapY: 50,
+        districtId: 'd1',
+        lorePlaceName: 'الحي الملكي',
+        source: 'manual',
+        updatedAt: 'الآن',
+      },
+    },
+    {
+      id: 'sultan',
+      name: 'ياسر',
+      loreTitle: 'الراصد',
+      deviceLabel: 'Redmi',
+      avatarUrl: '',
+      accentColor: '#38BDF8',
+      presence: 'trading',
+      customStatus: '',
+      personalBalance: 800,
+      location: {
+        lat: 35.7,
+        lng: -0.62,
+        mapX: 40,
+        mapY: 40,
+        districtId: 'd1',
+        lorePlaceName: 'الحي الملكي',
+        source: 'manual',
+        updatedAt: 'الآن',
+      },
+    },
+    {
+      id: 'fahad',
+      name: 'سيفو',
+      loreTitle: 'المهندس',
+      deviceLabel: 'Redmi',
+      avatarUrl: '',
+      accentColor: '#22C55E',
+      presence: 'mission',
+      customStatus: '',
+      personalBalance: 900,
+      location: {
+        lat: 35.68,
+        lng: -0.64,
+        mapX: 60,
+        mapY: 60,
+        districtId: 'd2',
+        lorePlaceName: 'الكورنيش',
+        source: 'manual',
+        updatedAt: 'الآن',
+      },
+    },
+  ];
+
+  const words: LexiconWord[] = [
+    {
+      id: 'w1',
+      term: 'النبضة',
+      meaning: 'بداية الحركة',
+      example: 'أطلق النبضة',
+      loreContext: 'وهران',
+      authorId: 'rashid',
+      monthKey: '2026-12',
+      createdAt: 'الآن',
+      ratings: { sultan: 95, fahad: 90 },
+    },
+  ];
+  const transactions: WalletTransaction[] = [
+    {
+      id: 't1',
+      memberId: 'sultan',
+      walletType: 'shared',
+      direction: 'in',
+      amount: 1500,
+      note: 'إيداع شهري',
+      createdAt: 'الآن',
+    },
+  ];
+  const resolutions: UnResolution[] = [
+    {
+      id: 'u1',
+      title: 'قرار اختبار',
+      description: 'وصف',
+      authorId: 'rashid',
+      monthKey: '2026-12',
+      createdAt: 'الآن',
+      votes: { rashid: 'yes' },
+      vetoedBy: 'fahad',
+    },
+  ];
+  const goals: ClubGoal[] = [
+    {
+      id: 'g1',
+      title: 'رحلة قادمة',
+      description: 'تجهيز رحلة',
+      category: 'finance',
+      currentValue: 2000,
+      targetValue: 5000,
+      unit: 'DA',
+      contributions: { rashid: 1200, sultan: 800 },
+    },
+  ];
+
+  const leaderboard = computeLeaderboard({
+    members,
+    achievements: [],
+    transactions,
+    words,
+    activeMonthKey: '2026-12',
+  });
+
+  const rashidBadges = computeMemberBadges({
+    memberId: 'rashid',
+    members,
+    leaderboard,
+    achievements: [],
+    transactions,
+    words,
+    resolutions,
+    districts: [],
+    markers: [],
+    goals,
+    messages: [],
+    snaps: [],
+    posts: [],
+    activeMonthKey: '2026-12',
+  });
+
+  const sultanBadges = computeMemberBadges({
+    memberId: 'sultan',
+    members,
+    leaderboard,
+    achievements: [],
+    transactions,
+    words,
+    resolutions,
+    districts: [],
+    markers: [],
+    goals,
+    messages: [],
+    snaps: [],
+    posts: [],
+    activeMonthKey: '2026-12',
+  });
+
+  const fahadBadges = computeMemberBadges({
+    memberId: 'fahad',
+    members,
+    leaderboard,
+    achievements: [],
+    transactions,
+    words,
+    resolutions,
+    districts: [],
+    markers: [],
+    goals,
+    messages: [],
+    snaps: [],
+    posts: [],
+    activeMonthKey: '2026-12',
+  });
+
+  assert.equal(rashidBadges.find((b) => b.id === 'golden_pen')?.earned, true);
+  assert.equal(rashidBadges.find((b) => b.id === 'goal_driver')?.earned, true);
+  assert.equal(sultanBadges.find((b) => b.id === 'budget_captain')?.earned, true);
+  assert.equal(sultanBadges.find((b) => b.id === 'league_leader')?.earned, true);
+  assert.equal(fahadBadges.find((b) => b.id === 'veto_king')?.earned, true);
+
+  const wrapped = computeMonthlyWrapped({
+    members,
+    leaderboard,
+    words,
+    transactions,
+    tradingBalance: 500,
+    districts: [
+      {
+        id: 'd1',
+        loreName: 'الحي الملكي',
+        realAreaRef: 'وسط المدينة',
+        threatLevel: 'low',
+        riskSummary: 'آمن',
+        loreNotes: '',
+        sharedRevealed: true,
+        revealedBy: ['rashid'],
+        coordinates: [
+          [35.69, -0.63],
+          [35.7, -0.62],
+          [35.68, -0.64],
+        ],
+        centerLatLng: { lat: 35.69, lng: -0.63 },
+      },
+    ],
+    markers: [],
+    snaps: [],
+    messages: [],
+    resolutions,
+    activeMonthKey: '2026-12',
+  });
+
+  assert.equal(wrapped.monthLabel, 'ديسمبر 2026');
+  assert.equal(wrapped.leaderName, 'ياسر');
+  assert.equal(wrapped.bestWordTerm, 'النبضة');
+  assert.equal(wrapped.sharedFundBalance, 1500);
+  assert.equal(wrapped.topDistrictName, 'الحي الملكي');
+});
+
+test('computeFinancialGoalBreakdown computes per-member amounts and percentages cleanly', () => {
+  const members: Member[] = [
+    {
+      id: 'rashid',
+      name: 'ياسين',
+      loreTitle: '',
+      deviceLabel: '',
+      avatarUrl: '',
+      accentColor: '#E5A93C',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 0,
+      location: {
+        lat: 0,
+        lng: 0,
+        mapX: 0,
+        mapY: 0,
+        districtId: '',
+        lorePlaceName: '',
+        source: 'manual',
+        updatedAt: '',
+      },
+    },
+    {
+      id: 'sultan',
+      name: 'ياسر',
+      loreTitle: '',
+      deviceLabel: '',
+      avatarUrl: '',
+      accentColor: '#38BDF8',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 0,
+      location: {
+        lat: 0,
+        lng: 0,
+        mapX: 0,
+        mapY: 0,
+        districtId: '',
+        lorePlaceName: '',
+        source: 'manual',
+        updatedAt: '',
+      },
+    },
+    {
+      id: 'fahad',
+      name: 'سيفو',
+      loreTitle: '',
+      deviceLabel: '',
+      avatarUrl: '',
+      accentColor: '#22C55E',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 0,
+      location: {
+        lat: 0,
+        lng: 0,
+        mapX: 0,
+        mapY: 0,
+        districtId: '',
+        lorePlaceName: '',
+        source: 'manual',
+        updatedAt: '',
+      },
+    },
+  ];
+
+  const goal: ClubGoal = {
+    id: 'g_trip',
+    title: 'رحلة تلمسان',
+    description: 'صندوق الرحلة',
+    category: 'finance',
+    currentValue: 6000,
+    targetValue: 10000,
+    unit: 'DA',
+    contributions: { rashid: 3000, sultan: 1500, fahad: 1500 },
+  };
+
+  const breakdown = computeFinancialGoalBreakdown(goal, members);
+  assert.equal(breakdown.completionPercent, 60);
+  assert.equal(breakdown.remainingValue, 4000);
+  assert.equal(breakdown.byMember[0].percentOfContributed, 50);
+  assert.equal(breakdown.byMember[1].percentOfContributed, 25);
+  assert.equal(breakdown.byMember[2].percentOfContributed, 25);
 });
 

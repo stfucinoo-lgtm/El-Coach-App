@@ -17,7 +17,11 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   Achievement,
+  CallPeer,
+  CallSignal,
   ChatMessage,
+  ChatMessageKind,
+  ChatPoll,
   ClubGoal,
   InstantSnap,
   LexiconWord,
@@ -47,6 +51,9 @@ function clampText(val: string | undefined, max: number, fallback = ''): string 
 const SAFE_BOUNDED_DATA_URL_RE =
   /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
+const SAFE_BOUNDED_AUDIO_RE =
+  /^data:audio\/(webm|ogg|mp4|mpeg|wav|aac)(;codecs=[a-zA-Z0-9_.-]+)?;base64,[A-Za-z0-9+/=]+$/;
+
 function sanitizeImageUrl(url: string | undefined, fallback: string): string {
   const raw = (url ?? '').trim();
   if (!raw) {
@@ -59,6 +66,52 @@ function sanitizeImageUrl(url: string | undefined, fallback: string): string {
     return fallback;
   }
   return raw.slice(0, 1024);
+}
+
+export function sanitizeAudioDataUrl(url: string | undefined): string {
+  const raw = (url ?? '').trim();
+  if (!raw) return '';
+  // Normalize browsers that emit spaces/quotes around codecs
+  const cleaned = raw.replace(/\s+/g, '').replace(/"/g, '');
+  if (cleaned.length <= 240_000 && SAFE_BOUNDED_AUDIO_RE.test(cleaned)) {
+    return cleaned;
+  }
+  return '';
+}
+
+function sanitizeContributions(
+  raw: Partial<Record<MemberId, number>> | undefined
+): Partial<Record<MemberId, number>> {
+  const out: Partial<Record<MemberId, number>> = {};
+  if (!raw) return out;
+  for (const seat of VALID_SEATS) {
+    const val = raw[seat];
+    if (typeof val === 'number' && !Number.isNaN(val) && val > 0) {
+      out[seat] = Math.round(val);
+    }
+  }
+  return out;
+}
+
+function sanitizePollForFirestore(poll: ChatPoll): ChatPoll {
+  const options = poll.options.slice(0, 4).map((opt, idx) => ({
+    id: clampText(opt.id, 32, `opt_${idx + 1}`),
+    text: clampText(opt.text, 80, `خيار ${idx + 1}`),
+    votes: Array.isArray(opt.votes)
+      ? Array.from(new Set(opt.votes.filter((v): v is MemberId => VALID_SEATS.includes(v)))).slice(0, 3)
+      : [],
+  }));
+  while (options.length < 2) {
+    options.push({
+      id: `opt_${options.length + 1}`,
+      text: `خيار ${options.length + 1}`,
+      votes: [],
+    });
+  }
+  return {
+    question: clampText(poll.question, 200, 'تصويت سريع'),
+    options,
+  };
 }
 
 function tsMillis(val: unknown): number {
@@ -491,6 +544,10 @@ export function subscribeToClubWorkspace(
       (snap) => {
         const list = snap.docs.map((docSnap) => {
           const d = docSnap.data();
+          const rawContrib =
+            d.contributions && typeof d.contributions === 'object'
+              ? sanitizeContributions(d.contributions as Partial<Record<MemberId, number>>)
+              : undefined;
           return {
             id: String(d.id ?? docSnap.id),
             title: String(d.title ?? ''),
@@ -499,6 +556,9 @@ export function subscribeToClubWorkspace(
             currentValue: Number(d.currentValue ?? 0),
             targetValue: Number(d.targetValue ?? 1),
             unit: String(d.unit ?? ''),
+            ...(rawContrib && Object.keys(rawContrib).length > 0
+              ? { contributions: rawContrib }
+              : {}),
             _ts: tsMillis(d.createdAt),
           };
         });
@@ -572,10 +632,22 @@ export function subscribeToClubWorkspace(
       (snap) => {
         const list = snap.docs.map((docSnap) => {
           const d = docSnap.data();
+          const kind = (
+            d.kind === 'voice' || d.kind === 'poll' || d.kind === 'text' ? d.kind : 'text'
+          ) as ChatMessageKind;
+          const poll =
+            d.poll && typeof d.poll === 'object'
+              ? sanitizePollForFirestore(d.poll as ChatPoll)
+              : undefined;
           return {
             id: String(d.id ?? docSnap.id),
             senderId: d.senderId as MemberId,
             text: String(d.text ?? ''),
+            kind,
+            audioUrl: typeof d.audioUrl === 'string' && d.audioUrl ? d.audioUrl : undefined,
+            audioDurationSec:
+              typeof d.audioDurationSec === 'number' ? d.audioDurationSec : undefined,
+            poll,
             createdAt: String(d.createdLabel ?? 'الآن'),
             encryptedTag: String(d.encryptedTag ?? 'E2EE'),
             reactions: Array.isArray(d.reactions) ? (d.reactions as MemberId[]) : [],
@@ -1037,8 +1109,9 @@ export async function cloudCreateTrade(uid: string, trade: TradeUpdate): Promise
 
 export async function cloudCreateGoal(uid: string, goal: ClubGoal): Promise<void> {
   const path = `clubs/${CLUB_ID}/goals/${goal.id}`;
+  const cleanContribs = sanitizeContributions(goal.contributions);
   try {
-    await setDoc(doc(db, 'clubs', CLUB_ID, 'goals', goal.id), {
+    const payload: Record<string, unknown> = {
       clubId: CLUB_ID,
       id: goal.id,
       title: clampText(goal.title, 100),
@@ -1050,7 +1123,11 @@ export async function cloudCreateGoal(uid: string, goal: ClubGoal): Promise<void
       authorId: uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (Object.keys(cleanContribs).length > 0) {
+      payload.contributions = cleanContribs;
+    }
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'goals', goal.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -1061,6 +1138,23 @@ export async function cloudUpdateGoalValue(goalId: string, currentValue: number)
   try {
     await updateDoc(doc(db, 'clubs', CLUB_ID, 'goals', goalId), {
       currentValue: Math.max(0, currentValue),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudContributeToGoal(
+  goalId: string,
+  currentValue: number,
+  contributions: Partial<Record<MemberId, number>>
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/goals/${goalId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'goals', goalId), {
+      currentValue: Math.max(0, currentValue),
+      contributions: sanitizeContributions(contributions),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1160,20 +1254,49 @@ export async function cloudVetoResolution(resolutionId: string, vetoedBy: Member
 export async function cloudCreateMessage(uid: string, msg: ChatMessage): Promise<void> {
   const path = `clubs/${CLUB_ID}/messages/${msg.id}`;
   try {
-    await setDoc(doc(db, 'clubs', CLUB_ID, 'messages', msg.id), {
+    const payload: Record<string, unknown> = {
       clubId: CLUB_ID,
       id: msg.id,
       senderId: msg.senderId,
       authorId: uid,
-      text: clampText(msg.text, 1000),
-      createdLabel: clampText(msg.createdAt, 40),
-      encryptedTag: clampText(msg.encryptedTag, 60),
+      text: clampText(msg.text, 1000, 'رسالة'),
+      createdLabel: clampText(msg.createdAt, 40, 'الآن'),
+      encryptedTag: clampText(msg.encryptedTag, 60, 'E2EE'),
       reactions: msg.reactions.slice(0, 3),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (msg.kind) {
+      payload.kind = msg.kind;
+    }
+    if (msg.kind === 'voice' && msg.audioUrl) {
+      const cleanAudio = sanitizeAudioDataUrl(msg.audioUrl);
+      if (cleanAudio) {
+        payload.audioUrl = cleanAudio;
+      }
+      if (typeof msg.audioDurationSec === 'number') {
+        payload.audioDurationSec = Math.max(0, Math.min(180, Math.round(msg.audioDurationSec)));
+      }
+    }
+    if (msg.kind === 'poll' && msg.poll) {
+      payload.poll = sanitizePollForFirestore(msg.poll);
+    }
+
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'messages', msg.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudVoteMessagePoll(messageId: string, poll: ChatPoll): Promise<void> {
+  const path = `clubs/${CLUB_ID}/messages/${messageId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'messages', messageId), {
+      poll: sanitizePollForFirestore(poll),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -1261,5 +1384,159 @@ export async function cloudUpdatePostAck(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// --- WebRTC Mesh Call Signaling (Firestore callPeers + callSignals) ---
+
+export function subscribeToCallRoom(callbacks: {
+  onPeers: (peers: CallPeer[]) => void;
+  onSignals: (signals: CallSignal[]) => void;
+}): Unsubscribe {
+  const peersPath = `clubs/${CLUB_ID}/callPeers`;
+  const signalsPath = `clubs/${CLUB_ID}/callSignals`;
+
+  const unsubPeers = onSnapshot(
+    query(collection(db, 'clubs', CLUB_ID, 'callPeers'), where('clubId', '==', CLUB_ID), limit(10)),
+    (snap) => {
+      const list: CallPeer[] = snap.docs
+        .map((dSnap) => {
+          const d = dSnap.data();
+          const seatId = String(d.id ?? dSnap.id) as MemberId;
+          if (!VALID_SEATS.includes(seatId)) return null;
+          return {
+            id: seatId,
+            authorId: String(d.authorId ?? ''),
+            sessionId: String(d.sessionId ?? ''),
+            mode: d.mode === 'video' ? ('video' as const) : ('audio' as const),
+            micMuted: Boolean(d.micMuted),
+            camOn: Boolean(d.camOn),
+            active: Boolean(d.active),
+            updatedAtMs: tsMillis(d.updatedAt),
+          };
+        })
+        .filter((p): p is CallPeer => p !== null);
+      callbacks.onPeers(list);
+    },
+    (error) => handleFirestoreError(error, OperationType.LIST, peersPath)
+  );
+
+  const unsubSignals = onSnapshot(
+    query(collection(db, 'clubs', CLUB_ID, 'callSignals'), where('clubId', '==', CLUB_ID), limit(60)),
+    (snap) => {
+      const list: CallSignal[] = snap.docs
+        .map((dSnap) => {
+          const d = dSnap.data();
+          const fromSeat = d.fromSeat as MemberId;
+          const toSeat = d.toSeat as MemberId;
+          if (!VALID_SEATS.includes(fromSeat) || !VALID_SEATS.includes(toSeat)) return null;
+          return {
+            id: String(d.id ?? dSnap.id),
+            fromSeat,
+            toSeat,
+            callSessionId: String(d.callSessionId ?? ''),
+            kind: d.kind as CallSignal['kind'],
+            payload: String(d.payload ?? ''),
+            authorId: String(d.authorId ?? ''),
+            createdAtMs: tsMillis(d.createdAt),
+          };
+        })
+        .filter((s): s is CallSignal => s !== null);
+      list.sort((a, b) => a.createdAtMs - b.createdAtMs);
+      callbacks.onSignals(list);
+    },
+    (error) => handleFirestoreError(error, OperationType.LIST, signalsPath)
+  );
+
+  return () => {
+    unsubPeers();
+    unsubSignals();
+  };
+}
+
+export async function cloudUpsertCallPeer(
+  uid: string,
+  seatId: MemberId,
+  peer: {
+    sessionId: string;
+    mode: 'audio' | 'video';
+    micMuted: boolean;
+    camOn: boolean;
+    active: boolean;
+  }
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/callPeers/${seatId}`;
+  try {
+    const existingSnap = await getDoc(doc(db, 'clubs', CLUB_ID, 'callPeers', seatId));
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      if (existingData.authorId === uid) {
+        await updateDoc(doc(db, 'clubs', CLUB_ID, 'callPeers', seatId), {
+          sessionId: clampText(peer.sessionId, 128),
+          mode: peer.mode,
+          micMuted: peer.micMuted,
+          camOn: peer.camOn,
+          active: peer.active,
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      }
+      // Replace stale seat doc owned by a previous browser session/UID
+      await deleteDoc(doc(db, 'clubs', CLUB_ID, 'callPeers', seatId));
+    }
+
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'callPeers', seatId), {
+      clubId: CLUB_ID,
+      id: seatId,
+      authorId: uid,
+      sessionId: clampText(peer.sessionId, 128),
+      mode: peer.mode,
+      micMuted: peer.micMuted,
+      camOn: peer.camOn,
+      active: peer.active,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function cloudRemoveCallPeer(seatId: MemberId): Promise<void> {
+  const path = `clubs/${CLUB_ID}/callPeers/${seatId}`;
+  try {
+    await deleteDoc(doc(db, 'clubs', CLUB_ID, 'callPeers', seatId));
+  } catch {
+    // ignore if already removed
+  }
+}
+
+export async function cloudSendCallSignal(
+  uid: string,
+  signal: Omit<CallSignal, 'authorId' | 'createdAtMs'>
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/callSignals/${signal.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'callSignals', signal.id), {
+      clubId: CLUB_ID,
+      id: signal.id,
+      fromSeat: signal.fromSeat,
+      toSeat: signal.toSeat,
+      callSessionId: clampText(signal.callSessionId, 128),
+      kind: signal.kind,
+      payload: signal.payload.slice(0, 16000),
+      authorId: uid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudDeleteCallSignal(signalId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'clubs', CLUB_ID, 'callSignals', signalId));
+  } catch {
+    // ignore cleanup race
   }
 }

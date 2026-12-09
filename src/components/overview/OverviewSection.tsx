@@ -13,7 +13,9 @@ import { PRESENCE_META } from '../../data/seedData';
 import { useClub } from '../../store/ClubContext';
 import type { PresenceCode } from '../../types/club';
 import { ActionModal } from '../common/ActionModal';
+import { BadgesGrid } from '../common/BadgesGrid';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { MonthlyWrappedCard } from './MonthlyWrappedCard';
 
 const PRESENCE_OPTIONS: PresenceCode[] = [
   'available',
@@ -28,6 +30,8 @@ export function OverviewSection() {
     members,
     activeMember,
     leaderboard,
+    badgesByMember,
+    monthlyWrapped,
     sharedWalletBalance,
     tradingBalance,
     goldenPenInfo,
@@ -205,6 +209,10 @@ export function OverviewSection() {
                     <MapPin className="w-3.5 h-3.5 text-[#E5A93C] shrink-0" />
                     <span className="truncate">{member.location.lorePlaceName}</span>
                   </div>
+
+                  <div className="pt-1">
+                    <BadgesGrid badges={badgesByMember[member.id] ?? []} compact />
+                  </div>
                 </div>
               </article>
             );
@@ -259,6 +267,12 @@ export function OverviewSection() {
           </p>
         </button>
       </section>
+
+      {/* 3. Monthly Wrapped Summary */}
+      <MonthlyWrappedCard
+        wrapped={monthlyWrapped}
+        onNavigate={(sec) => setActiveSection(sec)}
+      />
 
       {/* Pop-up Modal: Update Own Presence & Short Note */}
       <ActionModal
