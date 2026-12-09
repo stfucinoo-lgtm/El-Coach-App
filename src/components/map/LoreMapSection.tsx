@@ -42,10 +42,6 @@ import type { MarkerCategory, MemberId, ThreatLevel } from '../../types/club';
 import { MarkerCategoryPicker, MarkerGlyph } from './MarkerCategoryPicker';
 
 const ORAN_CENTER_LNG_LAT: [number, number] = [-0.6355, 35.6915];
-const ORAN_MAX_BOUNDS: [[number, number], [number, number]] = [
-  [-1.25, 35.30],
-  [-0.05, 36.02],
-];
 
 const ORAN_QUICK_PRESETS: {
   id: string;
@@ -448,9 +444,8 @@ export function LoreMapSection() {
         style: styleObj,
         center: ORAN_CENTER_LNG_LAT,
         zoom: 13,
-        minZoom: 9.5,
+        minZoom: 3,
         maxZoom: 20,
-        maxBounds: ORAN_MAX_BOUNDS,
         attributionControl: { compact: true },
       });
 
@@ -904,7 +899,7 @@ export function LoreMapSection() {
       () => {
         setMapFeedback('تعذر الوصول للـ GPS الآن. اضغط «تثبيت موقعي» ثم انقر على الخريطة.');
       },
-      { enableHighAccuracy: false, timeout: 6000 }
+      { enableHighAccuracy: true, timeout: 7000 }
     );
   };
 

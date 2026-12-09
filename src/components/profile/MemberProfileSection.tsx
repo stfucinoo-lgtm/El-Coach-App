@@ -173,43 +173,43 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
         })}
       </div>
 
-      {/* 2. Cover Banner Hero + Overlapping Circular Avatar + Status Bubble */}
-      <section className="rounded-3xl bg-[#121724]/92 border border-white/10 overflow-hidden">
-        {/* Dynamic Cover Banner */}
+      {/* 2. Signature Accent Hero Card + Overlapping Square-Rounded Portrait */}
+      <section className="rounded-3xl bg-[#11151E] border border-white/10 overflow-hidden">
+        {/* Vibrant Accent Cover Banner */}
         <div
           className="relative h-28 sm:h-36 overflow-hidden border-b border-white/10"
           style={{
-            background: `linear-gradient(135deg, ${member.accentColor}38 0%, #141B2D 52%, #0B0E14 100%)`,
+            background: `radial-gradient(circle at 82% 24%, ${member.accentColor}75 0%, ${member.accentColor}26 42%, #11151E 100%)`,
           }}
         >
           <svg
             aria-hidden="true"
             viewBox="0 0 600 140"
             preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-0 w-full h-full opacity-25"
+            className="pointer-events-none absolute inset-0 w-full h-full opacity-35"
           >
             <path
               d="M0 95 Q 140 45, 290 85 T 600 55"
               fill="none"
               stroke={member.accentColor}
-              strokeWidth="1.5"
+              strokeWidth="1.8"
             />
             <path
               d="M0 118 Q 200 72, 410 105 T 600 82"
               fill="none"
               stroke="#ffffff"
-              strokeOpacity="0.25"
+              strokeOpacity="0.22"
               strokeWidth="1"
             />
           </svg>
         </div>
 
         <div className="px-5 sm:px-6 pb-5 sm:pb-6 space-y-5">
-          {/* Overlapping Avatar + Floating Status Note Bubble + Actions */}
+          {/* Overlapping Square-Rounded Avatar + Floating Status Note Bubble + Actions */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 -mt-9 sm:-mt-11 relative z-10">
             <div className="flex items-end gap-3.5 min-w-0">
               <div
-                className="rounded-full p-1 bg-[#121724] shrink-0 shadow-xl"
+                className="rounded-2xl p-1 bg-[#11151E] shrink-0 shadow-xl"
                 style={{ boxShadow: `0 0 0 2px ${presenceMeta.dotColor}` }}
               >
                 <MemberAvatar
@@ -217,7 +217,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                   avatarUrl={member.avatarUrl}
                   accentColor={member.accentColor}
                   size="lg"
-                  rounded="full"
+                  rounded="xl"
                   hasGoldenPen={standing?.hasGoldenPen}
                 />
               </div>
@@ -374,23 +374,30 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
         </div>
       </section>
 
-      {/* 4. Member Content Feed: Posts / Instant Snaps Grid / Contributions */}
+      {/* 4. Member Content Feed: 3-Column Big-Count Tabs + Gallery / Posts / Contributions */}
       <section className="space-y-4">
-        <div className="rounded-full bg-white/[0.04] border border-white/10 p-1 flex flex-wrap gap-1">
+        <div
+          role="tablist"
+          aria-label="أقسام نشاط الملف الشخصي"
+          className="rounded-2xl bg-[#11151E] border border-white/10 grid grid-cols-3 divide-x rtl:divide-x-reverse divide-white/10 overflow-hidden"
+        >
           {[
             {
               id: 'posts' as const,
-              label: `المنشورات الخاصة (${memberPosts.length})`,
+              count: memberPosts.length,
+              label: 'المنشورات',
               icon: FileText,
             },
             {
               id: 'snaps' as const,
-              label: `الصور الفورية (${memberSnaps.length})`,
+              count: memberSnaps.length,
+              label: 'الصور الفورية',
               icon: Camera,
             },
             {
               id: 'contributions' as const,
-              label: `المعجم والإنجازات (${memberWords.length + memberAchievements.length})`,
+              count: memberWords.length + memberAchievements.length,
+              label: 'المعجم والإنجازات',
               icon: BookOpen,
             },
           ].map((item) => {
@@ -400,15 +407,30 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
               <button
                 key={item.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setFeedTab(item.id)}
-                className={`flex-1 min-w-[130px] min-h-[42px] px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                className={`relative py-3 px-2 flex flex-col items-center justify-center gap-0.5 transition-colors ${
                   active
-                    ? 'bg-[#E5A93C] text-[#0B0E14] font-bold'
-                    : 'text-[#94A3B8] hover:text-[#EDF1F7] hover:bg-white/[0.04]'
+                    ? 'bg-white/[0.06] text-[#EDF1F7]'
+                    : 'text-[#94A3B8] hover:text-[#EDF1F7] hover:bg-white/[0.03]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{item.label}</span>
+                <span className="text-xl sm:text-2xl font-extrabold font-mono-nums tracking-tight">
+                  {item.count}
+                </span>
+                <span className="flex items-center gap-1 text-[11px] sm:text-xs font-medium whitespace-nowrap">
+                  <Icon
+                    className={`w-3 h-3 shrink-0 ${active ? 'text-[#E5A93C]' : 'text-[#64748B]'}`}
+                  />
+                  <span>{item.label}</span>
+                </span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-4 bottom-0 h-0.5 rounded-full bg-[#E5A93C]"
+                  />
+                )}
               </button>
             );
           })}

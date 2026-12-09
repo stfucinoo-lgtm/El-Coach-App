@@ -334,6 +334,7 @@ interface ClubContextValue extends PersistedState {
   castVote: (achievementId: string, memberId: MemberId, vote: VoteValue) => void;
   depositToSharedWallet: (memberId: MemberId, amount: number, note: string) => void;
   setSharedWalletBalance: (newBalance: number, note?: string) => void;
+  setTradingAccountBalance: (newBalance: number, note?: string) => void;
   setPersonalWalletBalance: (memberId: MemberId, newBalance: number, note?: string) => void;
   addPersonalTransaction: (memberId: MemberId, direction: 'in' | 'out', amount: number, note: string) => void;
   addTradeUpdate: (input: { asset: string; side: TradeUpdate['side']; pnlChange: number; summary: string }) => void;
@@ -1029,16 +1030,20 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     const cleanLng = Math.round(lng * 10000) / 10000;
     const { mapX, mapY } = latLngToMapPercent(cleanLat, cleanLng);
     const curDistricts = stateRef.current.districts;
-    const fallbackDistrict = curDistricts[0]?.id ?? '';
-    const matchingDistrict =
-      curDistricts.find(
-        (d) =>
-          Math.abs(d.centerLatLng.lat - lat) < 0.025 &&
-          Math.abs(d.centerLatLng.lng - lng) < 0.03
-      ) ?? curDistricts.find((d) => d.id === fallbackDistrict);
+    const inOranArea =
+      cleanLat >= 35.45 && cleanLat <= 35.95 && cleanLng >= -0.95 && cleanLng <= -0.2;
+    const matchingDistrict = curDistricts.find(
+      (d) =>
+        Math.abs(d.centerLatLng.lat - lat) < 0.025 &&
+        Math.abs(d.centerLatLng.lng - lng) < 0.03
+    );
 
-    const districtId = matchingDistrict?.id ?? fallbackDistrict;
-    const lorePlaceName = `${matchingDistrict?.loreName ?? 'القطاع'} · GPS مباشر`;
+    const districtId = matchingDistrict?.id ?? '';
+    const lorePlaceName = matchingDistrict
+      ? `${matchingDistrict.loreName} · GPS مباشر`
+      : inOranArea
+        ? `وهران · ${cleanLat.toFixed(3)}, ${cleanLng.toFixed(3)}`
+        : `موقع GPS مباشر · ${cleanLat.toFixed(3)}, ${cleanLng.toFixed(3)}`;
     const updatedAtLabel = 'الآن (GPS)';
 
     setState((prev) => ({
@@ -1469,6 +1474,35 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
 
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateTransaction(cloudUid, tx));
+    }
+  };
+
+  const setTradingAccountBalance = (newBalance: number, note?: string) => {
+    const target = Math.max(0, Math.round(newBalance * 100) / 100);
+    const cur = stateRef.current;
+    const delta = Math.round((target - cur.tradingBalance) * 100) / 100;
+    if (delta === 0) return;
+
+    const trade: TradeUpdate = {
+      id: `tr_adj_${Date.now()}`,
+      authorId: cur.activeMemberId,
+      asset: 'رصيد الحساب',
+      side: 'note',
+      pnlChange: delta,
+      summary: note?.trim() || 'تعديل رصيد حساب التداول المشترك',
+      createdAt: 'الآن',
+    };
+
+    setState((prev) => ({
+      ...prev,
+      tradingBalance: target,
+      trades: [trade, ...prev.trades],
+      goals: prev.goals.map((g) => (g.id === 'g_2' ? { ...g, currentValue: target } : g)),
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateTrade(cloudUid, trade));
+      runCloud(cloudSetWorkspaceTradingBalance(target));
     }
   };
 
@@ -2427,6 +2461,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         castVote,
         depositToSharedWallet,
         setSharedWalletBalance,
+        setTradingAccountBalance,
         setPersonalWalletBalance,
         addPersonalTransaction,
         addTradeUpdate,

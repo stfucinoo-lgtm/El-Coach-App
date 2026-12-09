@@ -14,6 +14,7 @@ import type { TradeUpdate } from '../../types/club';
 import { ActionModal } from '../common/ActionModal';
 import { FinancialGoalsPanel } from '../common/FinancialGoalsPanel';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { SparklineCurve } from '../common/TelemetryCharts';
 
 export function VaultTradingSection() {
   const {
@@ -26,6 +27,7 @@ export function VaultTradingSection() {
     scoringRules,
     depositToSharedWallet,
     setSharedWalletBalance,
+    setTradingAccountBalance,
     setPersonalWalletBalance,
     addPersonalTransaction,
     addTradeUpdate,
@@ -38,6 +40,10 @@ export function VaultTradingSection() {
   const [showEditSharedModal, setShowEditSharedModal] = useState(false);
   const [editSharedValue, setEditSharedValue] = useState('');
   const [editSharedNote, setEditSharedNote] = useState('');
+
+  const [showEditTradingModal, setShowEditTradingModal] = useState(false);
+  const [editTradingValue, setEditTradingValue] = useState('');
+  const [editTradingNote, setEditTradingNote] = useState('');
 
   const [showEditPersonalModal, setShowEditPersonalModal] = useState(false);
   const [editPersonalValue, setEditPersonalValue] = useState('');
@@ -59,6 +65,31 @@ export function VaultTradingSection() {
 
   const previewPoints = calculateDepositPoints(Number(depositAmount) || 0, scoringRules);
   const netTradesPnl = trades.reduce((sum, t) => sum + t.pnlChange, 0);
+
+  // Build chronological cumulative curve for Shared Vault Sparkline
+  const sharedCurve = (() => {
+    if (sharedTxs.length === 0) return [0, 0];
+    let running = 0;
+    const pts = [0];
+    for (const tx of [...sharedTxs].reverse().slice(-10)) {
+      running = Math.max(0, running + (tx.direction === 'in' ? tx.amount : -tx.amount));
+      pts.push(running);
+    }
+    return pts;
+  })();
+
+  // Build chronological cumulative curve for Trading Balance Sparkline
+  const tradingCurve = (() => {
+    if (trades.length === 0) return [tradingBalance, tradingBalance];
+    const recent = trades.slice(0, 10);
+    const pts: number[] = [tradingBalance];
+    let back = tradingBalance;
+    for (const tr of recent) {
+      back = Math.max(0, back - tr.pnlChange);
+      pts.unshift(back);
+    }
+    return pts;
+  })();
 
   const handleSharedDeposit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,6 +139,20 @@ export function VaultTradingSection() {
     setShowEditSharedModal(false);
   };
 
+  const handleOpenEditTrading = () => {
+    setEditTradingValue(String(tradingBalance));
+    setEditTradingNote('');
+    setShowEditTradingModal(true);
+  };
+
+  const handleSaveTradingBalance = (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = Number(editTradingValue);
+    if (Number.isNaN(val) || val < 0) return;
+    setTradingAccountBalance(val, editTradingNote);
+    setShowEditTradingModal(false);
+  };
+
   const handleOpenEditPersonal = () => {
     setEditPersonalValue(String(activeMember.personalBalance));
     setEditPersonalNote('');
@@ -125,16 +170,16 @@ export function VaultTradingSection() {
   return (
     <div className="space-y-6">
       {/* Shared Wallet + Trading Hub Top Split */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* صندوق النقد الدولي — History First + Side Action Buttons */}
-        <section className="xl:col-span-6 bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-5">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* صندوق النقد الدولي — Telemetry Card + Sparkline + Side Action Buttons */}
+        <section className="xl:col-span-6 bg-[#11151E] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-xs text-[#E5A93C]">
                 <Landmark className="w-4 h-4" />
                 <span>صندوق النقد الدولي للثلاثة</span>
               </div>
-              <p className="mt-2 text-3xl font-bold font-mono-nums text-[#EDF1F7]">
+              <p className="mt-2 text-3xl sm:text-4xl font-extrabold font-mono-nums text-[#EDF1F7] tracking-tight">
                 {sharedWalletBalance.toLocaleString('en-US')}{' '}
                 <span className="text-sm font-normal text-[#94A3B8]">DA</span>
               </p>
@@ -148,7 +193,7 @@ export function VaultTradingSection() {
                 type="button"
                 onClick={handleOpenEditShared}
                 aria-label="تعديل رصيد صندوق النقد الدولي"
-                className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#0B0E14] border border-[#242D3F] hover:border-[#E5A93C]/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-white/[0.05] border border-white/12 hover:border-[#E5A93C]/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <Edit3 className="w-3.5 h-3.5 text-[#E5A93C]" />
                 <span>تعديل الرصيد</span>
@@ -157,13 +202,15 @@ export function VaultTradingSection() {
               <button
                 type="button"
                 onClick={() => setShowSharedModal(true)}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="min-h-[40px] px-4 py-1.5 rounded-full bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 <span>إيداع مساهمة</span>
               </button>
             </div>
           </div>
+
+          <SparklineCurve values={sharedCurve} color="#E5A93C" height={40} className="w-full" />
 
           <div className="space-y-2 border-t border-[#242D3F] pt-4">
             <h3 className="text-xs font-semibold text-[#94A3B8]">
@@ -208,36 +255,50 @@ export function VaultTradingSection() {
           </div>
         </section>
 
-        {/* Trading Hub — History First + Side Action Button */}
-        <section className="xl:col-span-6 bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-5">
+        {/* Trading Hub — Telemetry Card + Sparkline + Edit Balance Button */}
+        <section className="xl:col-span-6 bg-[#11151E] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 text-xs text-sky-400">
                 <CandlestickChart className="w-4 h-4" />
                 <span>غرفة وحساب التداول المشترك</span>
               </div>
-              <p className="mt-2 text-3xl font-bold font-mono-nums text-[#EDF1F7]">
+              <p className="mt-2 text-3xl sm:text-4xl font-extrabold font-mono-nums text-[#EDF1F7] tracking-tight">
                 ${tradingBalance.toLocaleString('en-US')}
               </p>
               <p className="text-xs text-[#94A3B8] mt-1 font-mono-nums">
                 صافي نتائج السجل الحالي:{' '}
                 <span className={netTradesPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                  {netTradesPnl >= 0 ? `+$${netTradesPnl}` : `-$${Math.abs(netTradesPnl)}`}
+                  {netTradesPnl >= 0 ? `↑ +$${netTradesPnl}` : `↓ -$${Math.abs(netTradesPnl)}`}
                 </span>
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowTradeModal(true)}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>تحديث صفقة</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenEditTrading}
+                aria-label="تعديل رصيد حساب التداول المشترك"
+                className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-white/[0.05] border border-white/12 hover:border-sky-400/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-sky-400" />
+                <span>تعديل الرصيد</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowTradeModal(true)}
+                className="min-h-[40px] px-4 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>تحديث صفقة</span>
+              </button>
+            </div>
           </div>
 
-          <div className="space-y-2.5 border-t border-[#242D3F] pt-4">
+          <SparklineCurve values={tradingCurve} color="#38BDF8" height={40} className="w-full" />
+
+          <div className="space-y-2.5 border-t border-white/10 pt-4">
             <h3 className="text-xs font-semibold text-[#94A3B8]">
               سجل الصفقات والملاحظات ({trades.length})
             </h3>
@@ -638,6 +699,61 @@ export function VaultTradingSection() {
               type="button"
               onClick={() => setShowEditSharedModal(false)}
               className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </ActionModal>
+
+      {/* Pop-up Modal: Edit Shared Trading Account Balance Directly */}
+      <ActionModal
+        open={showEditTradingModal}
+        onClose={() => setShowEditTradingModal(false)}
+        title="تعديل رصيد حساب التداول المشترك"
+        subtitle={`الرصيد الحالي: $${tradingBalance.toLocaleString('en-US')}`}
+      >
+        <form onSubmit={handleSaveTradingBalance} className="space-y-3.5">
+          <div>
+            <label htmlFor="edit-trading-balance" className="block text-xs text-[#CBD5E1] mb-1">
+              الرصيد الجديد ($)
+            </label>
+            <input
+              id="edit-trading-balance"
+              type="number"
+              step="any"
+              min={0}
+              required
+              autoFocus
+              value={editTradingValue}
+              onChange={(e) => setEditTradingValue(e.target.value)}
+              className="w-full min-h-[44px] bg-[#0B0E14] border border-white/12 rounded-xl px-3.5 text-sm text-[#EDF1F7] font-mono-nums"
+            />
+          </div>
+          <div>
+            <label htmlFor="edit-trading-note" className="block text-xs text-[#CBD5E1] mb-1">
+              سبب التعديل (اختياري)
+            </label>
+            <input
+              id="edit-trading-note"
+              type="text"
+              value={editTradingNote}
+              onChange={(e) => setEditTradingNote(e.target.value)}
+              placeholder="مثال: مطابقة الرصيد الفعلي في منصة التداول..."
+              className="w-full min-h-[44px] bg-[#0B0E14] border border-white/12 rounded-xl px-3.5 text-sm text-[#EDF1F7]"
+            />
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="submit"
+              className="flex-1 min-h-[44px] rounded-xl bg-sky-500 hover:bg-sky-400 text-[#0B0E14] text-sm font-bold transition-colors"
+            >
+              حفظ رصيد التداول
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowEditTradingModal(false)}
+              className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] text-xs text-[#CBD5E1]"
             >
               إلغاء
             </button>

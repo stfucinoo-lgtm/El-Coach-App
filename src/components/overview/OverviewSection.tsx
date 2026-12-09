@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   ArrowUpLeft,
   Check,
-  Compass,
   Edit3,
   Feather,
   LocateFixed,
   MapPin,
   RotateCcw,
   Target,
+  TrendingDown,
+  TrendingUp,
   Trophy,
   Wallet,
 } from 'lucide-react';
@@ -19,7 +21,13 @@ import type { PresenceCode } from '../../types/club';
 import { ActionModal } from '../common/ActionModal';
 import { BadgesGrid } from '../common/BadgesGrid';
 import { MemberAvatar } from '../common/MemberAvatar';
+import {
+  ActivityDotMatrix,
+  SparklineCurve,
+  SquadComparisonBars,
+} from '../common/TelemetryCharts';
 import { MonthlyWrappedCard } from './MonthlyWrappedCard';
+import { OranLiveMiniMap } from './OranLiveMiniMap';
 
 const PRESENCE_OPTIONS: PresenceCode[] = [
   'available',
@@ -36,8 +44,11 @@ export function OverviewSection() {
     leaderboard,
     badgesByMember,
     goals,
-    districts,
-    markers,
+    transactions,
+    trades,
+    messages,
+    snaps,
+    words,
     monthlyWrapped,
     sharedWalletBalance,
     tradingBalance,
@@ -52,6 +63,7 @@ export function OverviewSection() {
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [draftPresence, setDraftPresence] = useState<PresenceCode>(activeMember.presence);
   const [customInput, setCustomInput] = useState(activeMember.customStatus);
+  const [locatingGps, setLocatingGps] = useState(false);
   const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -71,6 +83,34 @@ export function OverviewSection() {
     ? computeFinancialGoalBreakdown(topFinancialGoal, members)
     : null;
 
+  const sharedTxs = transactions.filter((t) => t.walletType === 'shared');
+  const sharedCurve = (() => {
+    if (sharedTxs.length === 0) return [sharedWalletBalance, sharedWalletBalance];
+    const pts: number[] = [sharedWalletBalance];
+    let back = sharedWalletBalance;
+    for (const tx of sharedTxs.slice(0, 8)) {
+      back = Math.max(0, back - (tx.direction === 'in' ? tx.amount : -tx.amount));
+      pts.unshift(back);
+    }
+    return pts;
+  })();
+
+  const netTradesPnl = trades.reduce((sum, t) => sum + t.pnlChange, 0);
+  const latestSharedTx = sharedTxs[0];
+  const vaultTrendingUp = !latestSharedTx || latestSharedTx.direction === 'in';
+
+  const squadEntries = leaderboard.map((s) => {
+    const m = members.find((mem) => mem.id === s.memberId) ?? members[0];
+    return {
+      member: m,
+      value: s.totalPoints,
+      unitLabel: 'ن',
+    };
+  });
+
+  const totalClubActions =
+    messages.length + snaps.length + trades.length + transactions.length + words.length;
+
   const handleOpenStatusModal = () => {
     setDraftPresence(activeMember.presence);
     setCustomInput(activeMember.customStatus);
@@ -85,18 +125,26 @@ export function OverviewSection() {
 
   const handleRequestGps = () => {
     if (!('geolocation' in navigator)) {
-      setGpsFeedback('يمكنك تعيين الموقع يدوياً من الخريطة.');
+      setGpsFeedback('المتصفح لا يدعم تحديد الموقع — يمكنك التثبيت يدوياً من الخريطة.');
       return;
     }
+    setLocatingGps(true);
+    setGpsFeedback(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        updateMemberGpsLocation(activeMember.id, pos.coords.latitude, pos.coords.longitude);
-        setGpsFeedback('تم تحديث الموقع بنجاح.');
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        updateMemberGpsLocation(activeMember.id, lat, lng);
+        setLocatingGps(false);
+        setGpsFeedback(
+          `تم تحديث موقعك الحالي (${lat.toFixed(3)}, ${lng.toFixed(3)}) على الخريطة.`
+        );
       },
       () => {
-        setGpsFeedback('تعذر GPS — استخدم التثبيت اليدوي على الخريطة.');
+        setLocatingGps(false);
+        setGpsFeedback('تعذر الحصول على إذن GPS — استخدم التثبيت اليدوي على الخريطة.');
       },
-      { enableHighAccuracy: false, timeout: 5000 }
+      { enableHighAccuracy: true, timeout: 7000 }
     );
   };
 
@@ -105,7 +153,7 @@ export function OverviewSection() {
       {/* 1. Live Stories / Status Pulse Strip + Quick Controls */}
       <section
         aria-label="النبض الحي للثلاثي"
-        className="rounded-3xl bg-[#121724]/82 backdrop-blur-xl border border-white/10 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        className="rounded-3xl bg-[#11151E] border border-white/10 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
       >
         <div className="flex items-start gap-4 sm:gap-6 overflow-x-auto no-scrollbar pb-1 lg:pb-0">
           {orderedPulseMembers.map((m) => {
@@ -164,10 +212,13 @@ export function OverviewSection() {
           <button
             type="button"
             onClick={handleRequestGps}
+            disabled={locatingGps}
             className="min-h-[40px] px-3.5 rounded-full bg-white/[0.05] hover:bg-white/[0.09] border border-white/12 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
           >
-            <LocateFixed className="w-3.5 h-3.5 text-[#E5A93C]" />
-            <span>تحديث الموقع</span>
+            <LocateFixed
+              className={`w-3.5 h-3.5 text-[#E5A93C] ${locatingGps ? 'animate-spin' : ''}`}
+            />
+            <span>{locatingGps ? 'جاري التحديد...' : 'تحديث الموقع'}</span>
           </button>
 
           <button
@@ -193,10 +244,10 @@ export function OverviewSection() {
       </section>
 
       {gpsFeedback && (
-        <p className="text-xs text-amber-300 px-2">{gpsFeedback}</p>
+        <p className="text-xs text-sky-300 px-2">{gpsFeedback}</p>
       )}
 
-      {/* 2. Bento Cockpit Grid: 2 Friends + Live Oran Mini-Map + Revolut Vault & Goal */}
+      {/* 2. Bento Cockpit Grid: 2 Friends + Real Live Oran Mini-Map + Telemetry Vault & Golden Pen */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* Friends Bento Column */}
         <div className="lg:col-span-7 flex flex-col gap-4">
@@ -208,7 +259,7 @@ export function OverviewSection() {
             return (
               <article
                 key={member.id}
-                className="flex-1 rounded-3xl bg-[#121724]/82 backdrop-blur-xl border border-white/10 p-5 flex flex-col justify-between gap-4"
+                className="flex-1 rounded-3xl bg-[#11151E] border border-white/10 p-5 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
@@ -290,100 +341,18 @@ export function OverviewSection() {
           })}
         </div>
 
-        {/* Right Bento Stack: Live Oran Mini-Map + Revolut Vault + Golden Pen */}
+        {/* Right Bento Stack: Real MapLibre Live Mini-Map + Sparkline Vault + Golden Pen */}
         <div className="lg:col-span-5 flex flex-col gap-4">
-          {/* Interactive Oran Live Mini-Map Bento */}
-          <button
-            type="button"
-            onClick={() => setActiveSection('map')}
-            className="group relative rounded-3xl bg-[#0D131F] border border-white/12 hover:border-[#E5A93C]/50 overflow-hidden min-h-[205px] p-4 flex flex-col justify-between text-right transition-colors"
-          >
-            {/* Tactical Oran Radar & Coastline SVG Backdrop */}
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 320 180"
-              preserveAspectRatio="none"
-              className="pointer-events-none absolute inset-0 w-full h-full opacity-55"
-            >
-              <defs>
-                <linearGradient id="oranCoastGlow" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#1E293B" stopOpacity="0.6" />
-                  <stop offset="100%" stopColor="#0B0E14" stopOpacity="0.95" />
-                </linearGradient>
-              </defs>
-              <rect width="320" height="180" fill="url(#oranCoastGlow)" />
-              <path
-                d="M0 44 Q 65 26, 128 48 T 250 35 T 320 52 L 320 0 L 0 0 Z"
-                fill="#0F2942"
-                fillOpacity="0.55"
-              />
-              <path
-                d="M0 44 Q 65 26, 128 48 T 250 35 T 320 52"
-                fill="none"
-                stroke="#38BDF8"
-                strokeOpacity="0.35"
-                strokeWidth="1.5"
-              />
-              <g stroke="#ffffff" strokeOpacity="0.06" strokeWidth="1">
-                <line x1="64" y1="0" x2="64" y2="180" />
-                <line x1="128" y1="0" x2="128" y2="180" />
-                <line x1="192" y1="0" x2="192" y2="180" />
-                <line x1="256" y1="0" x2="256" y2="180" />
-                <line x1="0" y1="60" x2="320" y2="60" />
-                <line x1="0" y1="120" x2="320" y2="120" />
-              </g>
-            </svg>
+          <OranLiveMiniMap onOpenFullMap={() => setActiveSection('map')} />
 
-            {/* Live Member Pins inside Mini-Map */}
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-              {members.map((m) => {
-                const left = Math.max(12, Math.min(88, m.location.mapX));
-                const top = Math.max(22, Math.min(76, m.location.mapY));
-                return (
-                  <div
-                    key={m.id}
-                    style={{ left: `${left}%`, top: `${top}%` }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5"
-                  >
-                    <span
-                      className="w-4 h-4 rounded-full border-2 border-[#0B0E14] shadow-lg"
-                      style={{ backgroundColor: m.accentColor }}
-                    />
-                    <span className="px-1.5 py-0.5 rounded bg-[#0B0E14]/85 text-[9px] font-bold text-[#EDF1F7] whitespace-nowrap">
-                      {m.name.split(' ')[0]}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="relative z-10 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#EDF1F7]">
-                <Compass className="w-4 h-4 text-[#E5A93C]" />
-                <span>خريطة وهران الحية</span>
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-[#E5A93C] flex items-center gap-1 group-hover:bg-[#E5A93C] group-hover:text-[#0B0E14] transition-colors">
-                <span>فتح</span>
-                <ArrowUpLeft className="w-3 h-3" />
-              </span>
-            </div>
-
-            <div className="relative z-10 pt-10 flex items-center justify-between text-[11px] text-[#CBD5E1]">
-              <span className="truncate">{activeMember.location.lorePlaceName}</span>
-              <span className="font-mono-nums text-[#94A3B8] shrink-0">
-                {markers.length} أماكن · {districts.length} مناطق
-              </span>
-            </div>
-          </button>
-
-          {/* Revolut-Style Shared Vault + Goal Progress Bento Card */}
+          {/* Telemetry Shared Vault + Trading Card with SparklineCurve */}
           <button
             type="button"
             onClick={() => setActiveSection('vault')}
-            className="text-right rounded-3xl bg-[#121724]/82 backdrop-blur-xl border border-white/10 hover:border-[#E5A93C]/45 p-5 space-y-4 transition-colors"
+            className="text-right rounded-3xl bg-[#11151E] border border-white/10 hover:border-[#E5A93C]/45 p-5 space-y-4 transition-colors"
           >
             <div className="flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-xs text-[#94A3B8]">
                   <Wallet className="w-3.5 h-3.5 text-[#E5A93C]" />
                   <span>صندوق النقد المشترك</span>
@@ -392,14 +361,39 @@ export function OverviewSection() {
                   {sharedWalletBalance.toLocaleString('en-US')}{' '}
                   <span className="text-xs font-semibold text-[#94A3B8]">DA</span>
                 </p>
-              </div>
-
-              <div className="text-left">
-                <div className="text-[11px] text-[#94A3B8]">التداول</div>
-                <div className="text-base font-bold font-mono-nums text-sky-400 mt-0.5">
-                  ${tradingBalance.toLocaleString('en-US')}
+                <div className="mt-1 flex items-center gap-2 text-[11px] font-mono-nums">
+                  <span
+                    className={`inline-flex items-center gap-0.5 font-semibold ${
+                      vaultTrendingUp ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {vaultTrendingUp ? (
+                      <TrendingUp className="w-3 h-3" />
+                    ) : (
+                      <TrendingDown className="w-3 h-3" />
+                    )}
+                    <span>
+                      {latestSharedTx
+                        ? `${latestSharedTx.direction === 'in' ? '+' : '-'}${latestSharedTx.amount.toLocaleString('en-US')} DA`
+                        : 'مستقر'}
+                    </span>
+                  </span>
+                  <span className="text-[#64748B]">·</span>
+                  <span className="text-sky-400 font-semibold">
+                    تداول: ${tradingBalance.toLocaleString('en-US')}
+                    {netTradesPnl !== 0
+                      ? ` (${netTradesPnl > 0 ? '+' : ''}$${netTradesPnl})`
+                      : ''}
+                  </span>
                 </div>
               </div>
+
+              <SparklineCurve
+                values={sharedCurve}
+                color="#E5A93C"
+                height={42}
+                className="w-24 sm:w-28 shrink-0"
+              />
             </div>
 
             {topFinancialGoal && topGoalBreakdown ? (
@@ -431,7 +425,7 @@ export function OverviewSection() {
           <button
             type="button"
             onClick={() => setActiveSection('lexicon')}
-            className="text-right rounded-3xl bg-[#121724]/82 backdrop-blur-xl border border-white/10 hover:border-[#E5A93C]/45 px-5 py-4 flex items-center justify-between gap-3 transition-colors"
+            className="text-right rounded-3xl bg-[#11151E] border border-white/10 hover:border-[#E5A93C]/45 px-5 py-4 flex items-center justify-between gap-3 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-full bg-[#E5A93C]/15 border border-[#E5A93C]/35 flex items-center justify-center shrink-0">
@@ -449,11 +443,42 @@ export function OverviewSection() {
         </div>
       </div>
 
-      {/* 3. Monthly Wrapped Summary */}
-      <MonthlyWrappedCard
-        wrapped={monthlyWrapped}
-        onNavigate={(sec) => setActiveSection(sec)}
-      />
+      {/* 3. Squad Telemetry Comparison + Monthly Wrapped Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <section
+          aria-label="مؤشرات الثلاثي والدوري"
+          className="lg:col-span-5 rounded-3xl bg-[#11151E] border border-white/10 p-5 flex flex-col justify-between gap-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs text-[#94A3B8]">
+                <Activity className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <span>توازن الدوري ونبض النشاط</span>
+              </div>
+              <p className="mt-1 text-lg font-extrabold font-display text-[#EDF1F7]">
+                مقارنة الثلاثي
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-1.5 shrink-0">
+              <ActivityDotMatrix
+                activeCount={Math.min(24, Math.max(4, totalClubActions))}
+              />
+              <span className="text-[10px] font-mono-nums text-[#94A3B8]">
+                {totalClubActions} تفاعل مسجّل
+              </span>
+            </div>
+          </div>
+
+          <SquadComparisonBars entries={squadEntries} />
+        </section>
+
+        <div className="lg:col-span-7">
+          <MonthlyWrappedCard
+            wrapped={monthlyWrapped}
+            onNavigate={(sec) => setActiveSection(sec)}
+          />
+        </div>
+      </div>
 
       {/* Bottom Sheet / Modal: Update Own Presence & Short Note */}
       <ActionModal
