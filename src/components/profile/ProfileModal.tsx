@@ -29,6 +29,7 @@ import { MemberAvatar } from '../common/MemberAvatar';
 interface ProfileModalProps {
   open: boolean;
   onClose: () => void;
+  initialMemberId?: MemberId;
 }
 
 type ProfileTab = 'info' | 'badges_alerts' | 'password';
@@ -52,7 +53,7 @@ const PRESET_AVATARS = [
   },
 ];
 
-export function ProfileModal({ open, onClose }: ProfileModalProps) {
+export function ProfileModal({ open, onClose, initialMemberId }: ProfileModalProps) {
   const {
     members,
     activeMember,
@@ -78,8 +79,10 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
 
   const [tab, setTab] = useState<ProfileTab>('info');
 
-  // Target profile being edited (defaults to activeMember, allows editing any of the 3 profiles)
-  const [editingMemberId, setEditingMemberId] = useState<MemberId>(activeMember.id);
+  // Target profile being edited (defaults to initialMemberId or activeMember)
+  const [editingMemberId, setEditingMemberId] = useState<MemberId>(
+    initialMemberId ?? activeMember.id
+  );
   const editingMember =
     members.find((m) => m.id === editingMemberId) ?? activeMember;
 
@@ -125,9 +128,10 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
 
   useEffect(() => {
     if (open) {
+      const targetId = initialMemberId ?? activeMember.id;
       setTab('info');
-      setEditingMemberId(activeMember.id);
-      syncDraftsFromMember(activeMember.id);
+      setEditingMemberId(targetId);
+      syncDraftsFromMember(targetId);
       setCurrentPasscode('');
       setNewPasscode('');
       setShowCurrentPass(false);
@@ -138,7 +142,7 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
       clearCloudAuthError();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, activeMember.id]);
+  }, [open, activeMember.id, initialMemberId]);
 
   const handleSelectEditingMember = (memberId: MemberId) => {
     setEditingMemberId(memberId);

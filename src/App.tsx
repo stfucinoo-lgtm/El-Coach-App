@@ -4,17 +4,21 @@ import {
   BookOpen,
   Compass,
   LayoutDashboard,
-  Menu,
   MessageSquare,
   Scale,
   Trophy,
   UserCog,
+  UserRound,
   Wallet,
   X,
 } from 'lucide-react';
 import { LoginGate } from './components/auth/LoginGate';
-import { ActionModal } from './components/common/ActionModal';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import {
+  LiquidGlassDesktopNav,
+  LiquidGlassMobileDock,
+  type NavItemDescriptor,
+} from './components/common/LiquidGlassNav';
 import { MemberAvatar } from './components/common/MemberAvatar';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { PWAInstallButton } from './components/common/PWAInstallButton';
@@ -23,21 +27,16 @@ import { LeagueGoalsSection } from './components/league/LeagueGoalsSection';
 import { LexiconSection } from './components/lexicon/LexiconSection';
 import { LoreMapSection } from './components/map/LoreMapSection';
 import { OverviewSection } from './components/overview/OverviewSection';
+import { MemberProfileSection } from './components/profile/MemberProfileSection';
 import { ProfileModal } from './components/profile/ProfileModal';
 import { UnitedNationsSection } from './components/un/UnitedNationsSection';
 import { VaultTradingSection } from './components/vault/VaultTradingSection';
 import { ClubProvider, useClub } from './store/ClubContext';
-import type { NavSection } from './types/club';
+import type { MemberId, NavSection } from './types/club';
 
 const COACH_LOGO_URL = '/src/assets/images/el_coach_sunglasses_1796474667002.jpg';
 
-const NAV_ITEMS: {
-  id: NavSection;
-  shortLabel: string;
-  fullLabel: string;
-  subtitle: string;
-  icon: typeof LayoutDashboard;
-}[] = [
+const NAV_ITEMS: NavItemDescriptor[] = [
   {
     id: 'overview',
     shortLabel: 'الرئيسية',
@@ -87,19 +86,33 @@ const NAV_ITEMS: {
     subtitle: 'الدردشة المشفرة، الاتصال الآمن، الصور الفورية، والمنشورات الخاصة',
     icon: MessageSquare,
   },
+  {
+    id: 'profile',
+    shortLabel: 'الملفات',
+    fullLabel: 'الملفات الشخصية والمنشورات',
+    subtitle: 'معلومات الأعضاء الثلاثة، الأوسمة والإنجازات، والمنشورات الخاصة بكل عضو',
+    icon: UserRound,
+  },
 ];
 
 function WorkspaceShell() {
   const {
     activeSection,
     setActiveSection,
-    members,
     activeMember,
+    openMemberProfile,
     activeToasts,
     dismissToast,
   } = useClub();
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const [showNavModal, setShowNavModal] = useState(false);
+  const [profileModalMemberId, setProfileModalMemberId] = useState<MemberId>(
+    activeMember.id
+  );
+
+  const openSettingsModal = (memberId: MemberId = activeMember.id) => {
+    setProfileModalMemberId(memberId);
+    setShowProfileModal(true);
+  };
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -117,13 +130,12 @@ function WorkspaceShell() {
 
   const currentMeta =
     NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
-  const CurrentNavIcon = currentMeta.icon;
 
   return (
     <div className="min-h-screen bg-[#0B0E14] text-[#EDF1F7] flex flex-col overflow-x-clip">
-      {/* Top Bar: Non-sticky on mobile so phone notch/status bar never obscures it; sticky on desktop */}
-      <header className="relative lg:sticky lg:top-0 z-40 min-h-14 pt-[env(safe-area-inset-top)] bg-[#0D1119]/95 backdrop-blur-md border-b border-[#242D3F] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
-        {/* Zone 1: El Coach App Brand + Water Droplet Coach Logo */}
+      {/* Clean Single-Line Header */}
+      <header className="relative lg:sticky lg:top-0 z-40 min-h-14 pt-[env(safe-area-inset-top)] bg-[#0D1119]/90 backdrop-blur-xl border-b border-[#242D3F] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        {/* Zone 1: Clean Single-Line Brand Lockup (El Coach) */}
         <a
           href="#top"
           onClick={(e) => {
@@ -134,56 +146,42 @@ function WorkspaceShell() {
         >
           <img
             src={COACH_LOGO_URL}
-            alt="شعار El Coach App"
+            alt="شعار El Coach"
             referrerPolicy="no-referrer"
             className="w-8 h-8 rounded-lg object-cover border border-[#2F3B52] shrink-0"
           />
           <span
             dir="ltr"
-            className="text-sm sm:text-base font-extrabold font-display tracking-tight text-[#EDF1F7]"
+            className="text-sm sm:text-base font-extrabold font-display tracking-tight text-[#EDF1F7] whitespace-nowrap"
           >
-            El Coach App
+            El Coach
           </span>
         </a>
 
-        {/* Zone 2: Desktop concise single-line section links */}
-        <nav
-          aria-label="التنقل الرئيسي"
-          className="hidden lg:flex items-center gap-6 text-sm font-medium text-[#94A3B8]"
-        >
-          {NAV_ITEMS.map((item) => {
-            const active = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveSection(item.id)}
-                className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b-2 ${
-                  active
-                    ? 'text-[#E5A93C] border-[#E5A93C]'
-                    : 'border-transparent hover:text-[#EDF1F7]'
-                }`}
-              >
-                {item.shortLabel}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Zone 2: Desktop Liquid Glass Navigation Pill Bar */}
+        <LiquidGlassDesktopNav
+          items={NAV_ITEMS}
+          activeSection={activeSection}
+          onSelect={setActiveSection}
+        />
 
-        {/* Zone 3: Install PWA + Signed-in Member Profile Button */}
+        {/* Zone 3: Install PWA (Desktop/Tablet) + Account Settings */}
         <div className="flex items-center gap-2 shrink-0 min-w-0">
-          <PWAInstallButton compact />
+          <div className="hidden sm:flex items-center">
+            <PWAInstallButton compact />
+          </div>
           <button
             type="button"
-            onClick={() => setShowProfileModal(true)}
-            aria-label="الملف الشخصي"
-            className="min-h-[40px] max-w-[180px] sm:max-w-[240px] bg-[#131822] border border-[#2F3B52] hover:border-[#E5A93C]/60 rounded-xl px-2.5 py-1 flex items-center gap-2 text-xs font-semibold text-[#EDF1F7] transition-colors"
+            onClick={() => openSettingsModal(activeMember.id)}
+            aria-label="إعدادات الحساب الشخصي"
+            className="min-h-[38px] max-w-[170px] sm:max-w-[220px] bg-[#131822]/90 border border-[#2F3B52] hover:border-[#E5A93C]/60 rounded-full px-2.5 py-1 flex items-center gap-2 text-xs font-semibold text-[#EDF1F7] whitespace-nowrap shrink-0 transition-colors"
           >
             <MemberAvatar
               name={activeMember.name}
               avatarUrl={activeMember.avatarUrl}
               accentColor={activeMember.accentColor}
               size="sm"
+              rounded="full"
             />
             <span className="truncate">{activeMember.name}</span>
             <UserCog className="w-3.5 h-3.5 text-[#E5A93C] shrink-0" />
@@ -192,45 +190,8 @@ function WorkspaceShell() {
       </header>
 
       {/* Main Content Workspace */}
-      <div className="flex-1 flex max-w-[1440px] w-full mx-auto">
-        {/* Desktop Tactical Sidebar */}
-        <aside className="hidden lg:flex lg:w-64 shrink-0 flex-col border-l border-[#242D3F] bg-[#0D1119] p-4 gap-2">
-          <div className="px-2 py-1.5 text-xs font-medium text-[#94A3B8]">
-            أقسام القطاع المغلق
-          </div>
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveSection(item.id)}
-                className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors text-right ${
-                  active
-                    ? 'bg-[#1A2130] text-[#E5A93C] border border-[#E5A93C]/35'
-                    : 'text-[#94A3B8] hover:text-[#EDF1F7] hover:bg-[#131822] border border-transparent'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.fullLabel}</span>
-              </button>
-            );
-          })}
-
-          <div className="mt-auto pt-4 border-t border-[#242D3F] px-2 space-y-1.5 text-xs text-[#94A3B8]">
-            <div className="font-semibold text-[#CBD5E1]">الأجهزة المرتبطة</div>
-            {members.map((m) => (
-              <div key={m.id} className="flex items-center justify-between gap-2">
-                <span className="truncate">{m.name.split(' ')[0]}</span>
-                <span className="text-[11px] text-[#64748B] truncate">{m.deviceLabel.split('·')[0]}</span>
-              </div>
-            ))}
-          </div>
-        </aside>
-
-        {/* Active Page Viewport */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 pb-24 lg:pb-8 space-y-5">
+      <div className="flex-1 max-w-6xl w-full mx-auto">
+        <main className="flex-1 min-w-0 p-4 sm:p-6 pb-28 lg:pb-10 space-y-5">
           <div className="border-b border-[#242D3F] pb-4">
             <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-[#EDF1F7]">
               {currentMeta.fullLabel}
@@ -247,88 +208,28 @@ function WorkspaceShell() {
           {activeSection === 'un' && <UnitedNationsSection />}
           {activeSection === 'lexicon' && <LexiconSection />}
           {activeSection === 'comms' && <CommsSection />}
+          {activeSection === 'profile' && (
+            <MemberProfileSection
+              onOpenSettings={(memberId) => openSettingsModal(memberId)}
+            />
+          )}
         </main>
       </div>
 
-      {/* Mobile Floating Navigation Pop-up Trigger (bottom-left to avoid Netlify badge on bottom-right) */}
-      <button
-        type="button"
-        onClick={() => setShowNavModal(true)}
-        aria-label="فتح قائمة الأقسام"
-        className="lg:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-40 min-h-[46px] px-3.5 py-2 rounded-full bg-[#131822]/95 backdrop-blur-md border border-[#E5A93C]/55 shadow-[0_8px_24px_rgba(0,0,0,0.65)] text-[#EDF1F7] flex items-center gap-2 active:scale-95 transition-transform"
-      >
-        <Menu className="w-4 h-4 text-[#E5A93C] shrink-0" />
-        <CurrentNavIcon className="w-4 h-4 text-[#94A3B8] shrink-0" />
-        <span className="text-xs font-bold whitespace-nowrap">{currentMeta.shortLabel}</span>
-      </button>
-
-      {/* Mobile Navigation Pop-up Modal */}
-      <ActionModal
-        open={showNavModal}
-        onClose={() => setShowNavModal(false)}
-        title="التنقل السريع"
-        subtitle="اختر القسم الذي تريد الانتقال إليه"
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2.5">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveSection(item.id);
-                    setShowNavModal(false);
-                  }}
-                  className={`min-h-[54px] px-3 py-2.5 rounded-xl border text-right flex items-center gap-2.5 transition-colors ${
-                    active
-                      ? 'bg-[#E5A93C]/15 border-[#E5A93C] text-[#E5A93C]'
-                      : 'bg-[#0B0E14] border-[#242D3F] text-[#CBD5E1] hover:border-[#3A4761]'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="text-xs font-bold truncate">{item.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowNavModal(false);
-              setShowProfileModal(true);
-            }}
-            className="w-full min-h-[48px] px-3.5 py-2 rounded-xl bg-[#0B0E14] border border-[#2F3B52] hover:border-[#E5A93C]/60 flex items-center justify-between gap-3 text-right transition-colors"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <MemberAvatar
-                name={activeMember.name}
-                avatarUrl={activeMember.avatarUrl}
-                accentColor={activeMember.accentColor}
-                size="sm"
-              />
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-[#EDF1F7] truncate">
-                  الملف الشخصي والمزامنة ({activeMember.name})
-                </div>
-                <div className="text-[11px] text-[#94A3B8]">
-                  الأوسمة، التنبيهات، كلمة السر، وربط Google
-                </div>
-              </div>
-            </div>
-            <UserCog className="w-4 h-4 text-[#E5A93C] shrink-0" />
-          </button>
-        </div>
-      </ActionModal>
+      {/* Mobile Floating Liquid Glass Navigation Dock */}
+      <LiquidGlassMobileDock
+        activeSection={activeSection}
+        activeMember={activeMember}
+        onSelect={setActiveSection}
+        onOpenOwnProfile={() => openMemberProfile(activeMember.id)}
+        onOpenSettings={() => openSettingsModal(activeMember.id)}
+      />
 
       {/* Live Notification Toast Stack */}
       {activeToasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-20 lg:bottom-6 left-4 right-4 sm:right-auto sm:w-80 z-50 space-y-2 pointer-events-none"
+          className="fixed bottom-24 lg:bottom-6 left-4 right-4 sm:right-auto sm:w-80 z-50 space-y-2 pointer-events-none"
         >
           {activeToasts.map((toast) => (
             <div
@@ -371,6 +272,7 @@ function WorkspaceShell() {
       <ProfileModal
         open={showProfileModal}
         onClose={() => setShowProfileModal(false)}
+        initialMemberId={profileModalMemberId}
       />
       <OfflineIndicator />
     </div>
@@ -385,7 +287,7 @@ function AppGate() {
       <div className="min-h-screen bg-[#0B0E14] text-[#EDF1F7] flex flex-col items-center justify-center gap-3 p-4">
         <img
           src={COACH_LOGO_URL}
-          alt="شعار El Coach App"
+          alt="شعار El Coach"
           referrerPolicy="no-referrer"
           className="w-14 h-14 rounded-2xl object-cover border border-[#2F3B52]"
         />

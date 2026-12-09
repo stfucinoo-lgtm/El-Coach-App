@@ -294,6 +294,9 @@ interface ClubContextValue extends PersistedState {
   ) => Promise<{ ok: boolean; error?: string }>;
   activeSection: NavSection;
   setActiveSection: (section: NavSection) => void;
+  selectedProfileId: MemberId;
+  setSelectedProfileId: (memberId: MemberId) => void;
+  openMemberProfile: (memberId: MemberId) => void;
   activeMember: Member;
   leaderboard: MemberLeagueStanding[];
   badgesByMember: Record<MemberId, MemberBadge[]>;
@@ -376,6 +379,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   stateRef.current = state;
 
   const [activeSection, setActiveSection] = useState<NavSection>('overview');
+  const [selectedProfileId, setSelectedProfileId] = useState<MemberId>(state.activeMemberId);
   const [serverSessionReady, setServerSessionReady] = useState<boolean>(false);
   const [firebaseAuthReady, setFirebaseAuthReady] = useState<boolean>(false);
   const [localAuthenticated, setLocalAuthenticated] = useState<boolean>(false);
@@ -2368,6 +2372,11 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const openMemberProfile = (memberId: MemberId) => {
+    setSelectedProfileId(memberId);
+    setActiveSection('profile');
+  };
+
   return (
     <ClubContext.Provider
       value={{
@@ -2390,6 +2399,9 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         updateMemberProfile,
         activeSection,
         setActiveSection,
+        selectedProfileId,
+        setSelectedProfileId,
+        openMemberProfile,
         activeMember,
         leaderboard,
         badgesByMember,

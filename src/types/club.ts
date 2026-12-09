@@ -16,7 +16,8 @@ export type NavSection =
   | 'vault'
   | 'un'
   | 'lexicon'
-  | 'comms';
+  | 'comms'
+  | 'profile';
 
 export interface Member {
   id: MemberId;

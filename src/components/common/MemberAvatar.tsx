@@ -6,6 +6,7 @@ interface MemberAvatarProps {
   avatarUrl: string;
   accentColor?: string;
   size?: 'sm' | 'md' | 'lg';
+  rounded?: 'xl' | 'full';
   hasGoldenPen?: boolean;
 }
 
@@ -14,6 +15,7 @@ export function MemberAvatar({
   avatarUrl,
   accentColor = '#E5A93C',
   size = 'md',
+  rounded = 'xl',
   hasGoldenPen = false,
 }: MemberAvatarProps) {
   const [imgError, setImgError] = useState(false);
@@ -24,17 +26,19 @@ export function MemberAvatar({
 
   const dims =
     size === 'sm'
-      ? 'w-9 h-9 text-xs'
+      ? 'w-8 h-8 text-xs'
       : size === 'lg'
         ? 'w-14 h-14 text-base'
         : 'w-11 h-11 text-sm';
+
+  const radiusClass = rounded === 'full' ? 'rounded-full' : 'rounded-xl';
 
   const initials = name.trim().slice(0, 2);
 
   return (
     <div className="relative shrink-0">
       <div
-        className={`${dims} rounded-xl overflow-hidden bg-[#1A2130] border border-[#2B3548] flex items-center justify-center font-display font-bold text-[#EDF1F7]`}
+        className={`${dims} ${radiusClass} overflow-hidden bg-[#1A2130] border border-[#2B3548] flex items-center justify-center font-display font-bold text-[#EDF1F7]`}
         style={{ boxShadow: `inset 0 0 0 1px ${accentColor}33` }}
       >
         {!imgError && avatarUrl ? (

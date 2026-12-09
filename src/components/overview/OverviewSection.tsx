@@ -38,6 +38,7 @@ export function OverviewSection() {
     updateMemberPresence,
     updateMemberGpsLocation,
     setActiveSection,
+    openMemberProfile,
     resetDemoData,
   } = useClub();
 
@@ -210,8 +211,17 @@ export function OverviewSection() {
                     <span className="truncate">{member.location.lorePlaceName}</span>
                   </div>
 
-                  <div className="pt-1">
-                    <BadgesGrid badges={badgesByMember[member.id] ?? []} compact />
+                  <div className="pt-1 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <BadgesGrid badges={badgesByMember[member.id] ?? []} compact />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openMemberProfile(member.id)}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-[#0B0E14] border border-[#242D3F] hover:border-[#E5A93C]/50 text-[11px] font-semibold text-[#E5A93C] whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      ملف {member.name.split(' ')[0]}
+                    </button>
                   </div>
                 </div>
               </article>
