@@ -5,6 +5,7 @@ import {
   BookOpen,
   Camera,
   Check,
+  ChevronLeft,
   Edit3,
   FileText,
   Heart,
@@ -62,6 +63,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
   } = useClub();
 
   const [feedTab, setFeedTab] = useState<ProfileFeedTab>('posts');
+  const [showAllBadgesModal, setShowAllBadgesModal] = useState(false);
   const [showPostModal, setShowPostModal] = useState(false);
   const [postTitle, setPostTitle] = useState('');
   const [postBody, setPostBody] = useState('');
@@ -127,12 +129,12 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
   };
 
   return (
-    <div className="space-y-6">
-      {/* 1. Member Selector Bar */}
+    <div className="space-y-5">
+      {/* 1. Segmented Member Switcher Pill */}
       <div
         role="tablist"
         aria-label="اختيار الملف الشخصي"
-        className="grid grid-cols-3 gap-2.5"
+        className="rounded-full bg-white/[0.04] border border-white/10 p-1 grid grid-cols-3 gap-1"
       >
         {members.map((m) => {
           const active = m.id === member.id;
@@ -144,10 +146,10 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
               role="tab"
               aria-selected={active}
               onClick={() => setSelectedProfileId(m.id)}
-              className={`min-h-[56px] px-3 py-2 rounded-2xl border flex items-center gap-2.5 text-right transition-colors ${
+              className={`min-h-[44px] px-2.5 sm:px-3 py-1.5 rounded-full flex items-center justify-center sm:justify-start gap-2 text-right transition-all ${
                 active
-                  ? 'bg-[#131822] border-[#E5A93C] text-[#EDF1F7]'
-                  : 'bg-[#0E131C] border-[#242D3F] text-[#94A3B8] hover:border-[#36435C] hover:text-[#EDF1F7]'
+                  ? 'bg-white/15 border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)] text-[#EDF1F7]'
+                  : 'border border-transparent text-[#94A3B8] hover:text-[#EDF1F7] hover:bg-white/[0.04]'
               }`}
             >
               <MemberAvatar
@@ -155,174 +157,226 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                 avatarUrl={m.avatarUrl}
                 accentColor={m.accentColor}
                 size="sm"
+                rounded="full"
               />
-              <div className="min-w-0 flex-1">
-                <div className="text-xs sm:text-sm font-bold truncate">{m.name}</div>
-                <div className={`text-[10px] sm:text-[11px] truncate ${pMeta.colorClass}`}>
+              <div className="min-w-0 hidden sm:block">
+                <div className="text-xs font-bold truncate">{m.name}</div>
+                <div className={`text-[10px] truncate ${pMeta.colorClass}`}>
                   {pMeta.label}
                 </div>
               </div>
+              <span className="sm:hidden text-xs font-bold truncate">
+                {m.name.split(' ')[0]}
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* 2. Profile Hero Card */}
-      <section className="bg-[#131822] border border-[#242D3F] rounded-2xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-          <div className="flex items-start gap-4 min-w-0">
-            <MemberAvatar
-              name={member.name}
-              avatarUrl={member.avatarUrl}
-              accentColor={member.accentColor}
-              size="lg"
-              hasGoldenPen={standing?.hasGoldenPen}
+      {/* 2. Cover Banner Hero + Overlapping Circular Avatar + Status Bubble */}
+      <section className="rounded-3xl bg-[#121724]/92 border border-white/10 overflow-hidden">
+        {/* Dynamic Cover Banner */}
+        <div
+          className="relative h-28 sm:h-36 overflow-hidden border-b border-white/10"
+          style={{
+            background: `linear-gradient(135deg, ${member.accentColor}38 0%, #141B2D 52%, #0B0E14 100%)`,
+          }}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 600 140"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 w-full h-full opacity-25"
+          >
+            <path
+              d="M0 95 Q 140 45, 290 85 T 600 55"
+              fill="none"
+              stroke={member.accentColor}
+              strokeWidth="1.5"
             />
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl sm:text-2xl font-extrabold font-display text-[#EDF1F7]">
-                  {member.name}
-                </h2>
-                <span className={`text-xs font-semibold ${presenceMeta.colorClass}`}>
-                  {presenceMeta.label}
-                </span>
-              </div>
+            <path
+              d="M0 118 Q 200 72, 410 105 T 600 82"
+              fill="none"
+              stroke="#ffffff"
+              strokeOpacity="0.25"
+              strokeWidth="1"
+            />
+          </svg>
+        </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#94A3B8]">
-                <span className="text-[#E5A93C] font-medium">
-                  {member.loreTitle || 'عضو الثلاثي'}
-                </span>
-                {member.deviceLabel && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{member.deviceLabel}</span>
-                  </>
-                )}
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-[#CBD5E1]">
-                  <MapPin className="w-3.5 h-3.5 text-[#E5A93C] shrink-0" />
-                  <span>{member.location.lorePlaceName}</span>
-                </span>
+        <div className="px-5 sm:px-6 pb-5 sm:pb-6 space-y-5">
+          {/* Overlapping Avatar + Floating Status Note Bubble + Actions */}
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 -mt-9 sm:-mt-11 relative z-10">
+            <div className="flex items-end gap-3.5 min-w-0">
+              <div
+                className="rounded-full p-1 bg-[#121724] shrink-0 shadow-xl"
+                style={{ boxShadow: `0 0 0 2px ${presenceMeta.dotColor}` }}
+              >
+                <MemberAvatar
+                  name={member.name}
+                  avatarUrl={member.avatarUrl}
+                  accentColor={member.accentColor}
+                  size="lg"
+                  rounded="full"
+                  hasGoldenPen={standing?.hasGoldenPen}
+                />
               </div>
-
-              {member.bio ? (
-                <p className="text-sm text-[#CBD5E1] leading-relaxed max-w-2xl pt-1">
-                  {member.bio}
-                </p>
-              ) : (
-                <p className="text-xs text-[#64748B] pt-1">
-                  {isOwnProfile
-                    ? 'لم تضف نبذة شخصية بعد — أضف نبذة من زر تعديل الملف.'
-                    : 'لا توجد نبذة شخصية مكتوبة لهذا العضو بعد.'}
-                </p>
-              )}
 
               {member.customStatus && (
-                <p className="text-xs text-[#94A3B8]">
-                  الحالة الحالية: «{member.customStatus}»
-                </p>
+                <div className="mb-1 max-w-[260px] rounded-2xl rounded-br-sm bg-[#1A2235]/95 backdrop-blur-md border border-white/15 px-3 py-1.5 text-xs text-[#EDF1F7] shadow-lg truncate">
+                  «{member.customStatus}»
+                </div>
               )}
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {isOwnProfile && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isOwnProfile && (
+                <button
+                  type="button"
+                  onClick={() => setShowPostModal(true)}
+                  className="min-h-[42px] px-4 rounded-full bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>منشور جديد</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => setShowPostModal(true)}
-                className="min-h-[42px] px-4 rounded-xl bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                onClick={() => onOpenSettings(member.id)}
+                className="min-h-[42px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-white/12 text-xs font-semibold text-[#EDF1F7] flex items-center gap-1.5 whitespace-nowrap transition-colors"
               >
-                <Plus className="w-4 h-4" />
-                <span>منشور جديد</span>
+                <Edit3 className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <span>تعديل الملف والأوسمة</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection('comms')}
+                className="min-h-[42px] px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-white/12 text-xs font-semibold text-[#CBD5E1] flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-[#94A3B8]" />
+                <span>الدردشة</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Identity & Bio */}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-2xl font-extrabold font-display text-[#EDF1F7]">
+                {member.name}
+              </h2>
+              <span className={`text-xs font-semibold ${presenceMeta.colorClass}`}>
+                {presenceMeta.label}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#94A3B8]">
+              <span className="text-[#E5A93C] font-medium">
+                {member.loreTitle || 'عضو الثلاثي'}
+              </span>
+              {member.deviceLabel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{member.deviceLabel}</span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 text-[#CBD5E1]">
+                <MapPin className="w-3.5 h-3.5 text-[#E5A93C] shrink-0" />
+                <span>{member.location.lorePlaceName}</span>
+              </span>
+            </div>
+
+            {member.bio ? (
+              <p className="text-sm text-[#CBD5E1] leading-relaxed max-w-2xl pt-1">
+                {member.bio}
+              </p>
+            ) : (
+              <p className="text-xs text-[#64748B] pt-1">
+                {isOwnProfile
+                  ? 'لم تضف نبذة شخصية بعد — أضف نبذة من زر تعديل الملف.'
+                  : 'لا توجد نبذة شخصية مكتوبة لهذا العضو بعد.'}
+              </p>
             )}
-
-            <button
-              type="button"
-              onClick={() => onOpenSettings(member.id)}
-              className="min-h-[42px] px-3.5 rounded-xl bg-[#0B0E14] border border-[#242D3F] hover:border-[#E5A93C]/50 text-xs font-semibold text-[#EDF1F7] flex items-center gap-1.5 whitespace-nowrap transition-colors"
-            >
-              <Edit3 className="w-3.5 h-3.5 text-[#E5A93C]" />
-              <span>تعديل الملف والأوسمة</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveSection('comms')}
-              className="min-h-[42px] px-3.5 rounded-xl bg-[#0B0E14] border border-[#242D3F] hover:border-[#E5A93C]/50 text-xs font-semibold text-[#CBD5E1] flex items-center gap-1.5 whitespace-nowrap transition-colors"
-            >
-              <MessageSquare className="w-3.5 h-3.5 text-[#94A3B8]" />
-              <span>الدردشة</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Metrics Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-[#1E2636]">
-          <div className="rounded-xl bg-[#0B0E14] border border-[#242D3F] p-3 space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
-              <span>الدوري</span>
-              <Trophy className="w-3.5 h-3.5 text-[#E5A93C]" />
-            </div>
-            <div className="text-sm sm:text-base font-bold font-mono-nums text-[#EDF1F7]">
-              {standing?.totalPoints ?? 0} نقطة · #{rank}
-            </div>
           </div>
 
-          <div className="rounded-xl bg-[#0B0E14] border border-[#242D3F] p-3 space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
-              <span>الرصيد الشخصي</span>
-              <Wallet className="w-3.5 h-3.5 text-emerald-400" />
-            </div>
-            <div className="text-sm sm:text-base font-bold font-mono-nums text-[#EDF1F7]">
-              {member.personalBalance.toLocaleString('en-US')} DA
-            </div>
-            {totalGoalContribution > 0 && (
-              <div className="text-[10px] font-mono-nums text-[#94A3B8]">
-                مساهمة الأهداف: {totalGoalContribution.toLocaleString('en-US')} DA
+          {/* Unified Unboxed Hairline Metrics Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x rtl:sm:divide-x-reverse divide-white/10 rounded-2xl bg-white/[0.03] border border-white/8 overflow-hidden">
+            <div className="p-3.5 space-y-0.5">
+              <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                <span>الدوري</span>
+                <Trophy className="w-3.5 h-3.5 text-[#E5A93C]" />
               </div>
-            )}
+              <div className="text-sm sm:text-base font-bold font-mono-nums text-[#EDF1F7]">
+                {standing?.totalPoints ?? 0} نقطة · #{rank}
+              </div>
+            </div>
+
+            <div className="p-3.5 space-y-0.5">
+              <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                <span>الرصيد الشخصي</span>
+                <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+              </div>
+              <div className="text-sm sm:text-base font-bold font-mono-nums text-[#EDF1F7]">
+                {member.personalBalance.toLocaleString('en-US')} DA
+              </div>
+              {totalGoalContribution > 0 && (
+                <div className="text-[10px] font-mono-nums text-[#94A3B8]">
+                  الأهداف: {totalGoalContribution.toLocaleString('en-US')} DA
+                </div>
+              )}
+            </div>
+
+            <div className="p-3.5 space-y-0.5">
+              <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                <span>المنشورات والصور</span>
+                <FileText className="w-3.5 h-3.5 text-sky-400" />
+              </div>
+              <div className="text-sm sm:text-base font-bold font-mono-nums text-[#EDF1F7]">
+                {memberPosts.length} منشور · {memberSnaps.length} صورة
+              </div>
+            </div>
+
+            <div className="p-3.5 space-y-0.5">
+              <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                <span>الأوسمة</span>
+                <Award className="w-3.5 h-3.5 text-[#E5A93C]" />
+              </div>
+              <div
+                dir="ltr"
+                className="text-sm sm:text-base font-bold font-mono-nums text-[#E5A93C] text-right"
+              >
+                {earnedBadgesCount} / {memberBadges.length}
+              </div>
+            </div>
           </div>
 
-          <div className="rounded-xl bg-[#0B0E14] border border-[#242D3F] p-3 space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
-              <span>المنشورات والصور</span>
-              <FileText className="w-3.5 h-3.5 text-sky-400" />
+          {/* 3. Compact Horizontal Badges Showcase (Posts stay right near the fold!) */}
+          <div className="space-y-2.5 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-[#CBD5E1] flex items-center gap-1.5">
+                <Award className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <span>أوسمة وألقاب {member.name}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAllBadgesModal(true)}
+                className="text-[11px] font-semibold text-[#E5A93C] hover:underline flex items-center gap-0.5"
+              >
+                <span>عرض الكل</span>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <div className="text-sm sm:text-base font-bold font-mono-nums text-[#EDF1F7]">
-              {memberPosts.length} منشور · {memberSnaps.length} صورة
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-[#0B0E14] border border-[#242D3F] p-3 space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
-              <span>الأوسمة</span>
-              <Award className="w-3.5 h-3.5 text-[#E5A93C]" />
-            </div>
-            <div
-              dir="ltr"
-              className="text-sm sm:text-base font-bold font-mono-nums text-[#E5A93C] text-right"
-            >
-              {earnedBadgesCount} / {memberBadges.length}
-            </div>
+            <BadgesGrid badges={memberBadges} variant="horizontal" />
           </div>
         </div>
       </section>
 
-      {/* 3. Member Badges Showcase */}
-      <section className="bg-[#131822] border border-[#242D3F] rounded-2xl p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-base font-bold font-display text-[#EDF1F7] flex items-center gap-2">
-            <Award className="w-4 h-4 text-[#E5A93C]" />
-            <span>أوسمة وألقاب {member.name}</span>
-          </h3>
-        </div>
-        <BadgesGrid badges={memberBadges} />
-      </section>
-
-      {/* 4. Member Feed: Posts / Instant Snaps / Contributions */}
+      {/* 4. Member Content Feed: Posts / Instant Snaps Grid / Contributions */}
       <section className="space-y-4">
-        <div className="bg-[#131822] border border-[#242D3F] rounded-xl p-1.5 flex flex-wrap gap-1.5">
+        <div className="rounded-full bg-white/[0.04] border border-white/10 p-1 flex flex-wrap gap-1">
           {[
             {
               id: 'posts' as const,
@@ -347,10 +401,10 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                 key={item.id}
                 type="button"
                 onClick={() => setFeedTab(item.id)}
-                className={`flex-1 min-w-[140px] min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                className={`flex-1 min-w-[130px] min-h-[42px] px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                   active
-                    ? 'bg-[#E5A93C] text-[#0B0E14]'
-                    : 'text-[#94A3B8] hover:text-[#EDF1F7] hover:bg-[#1A2130]'
+                    ? 'bg-[#E5A93C] text-[#0B0E14] font-bold'
+                    : 'text-[#94A3B8] hover:text-[#EDF1F7] hover:bg-white/[0.04]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -364,7 +418,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
         {feedTab === 'posts' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {memberPosts.length === 0 ? (
-              <div className="lg:col-span-2 bg-[#131822] border border-dashed border-[#242D3F] rounded-2xl p-8 text-center space-y-3">
+              <div className="lg:col-span-2 rounded-3xl bg-[#121724]/60 border border-dashed border-white/15 p-8 text-center space-y-3">
                 <p className="text-xs text-[#94A3B8]">
                   لم ينشر {member.name} أي منشورات خاصة بعد.
                 </p>
@@ -372,7 +426,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                   <button
                     type="button"
                     onClick={() => setShowPostModal(true)}
-                    className="min-h-[40px] px-4 rounded-xl bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold inline-flex items-center gap-1.5"
+                    className="min-h-[42px] px-5 rounded-full bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold inline-flex items-center gap-1.5"
                   >
                     <Plus className="w-4 h-4" />
                     <span>نشر أول منشور في ملفي</span>
@@ -385,16 +439,14 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                 return (
                   <article
                     key={post.id}
-                    className="bg-[#131822] border border-[#242D3F] rounded-2xl p-5 space-y-3"
+                    className="rounded-3xl bg-[#121724]/82 backdrop-blur-xl border border-white/10 p-5 space-y-3"
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <h4 className="text-base font-bold font-display text-[#EDF1F7]">
-                          {post.title}
-                        </h4>
-                        <div className="text-xs text-[#94A3B8] mt-0.5">
-                          {member.name} · {post.createdAt}
-                        </div>
+                    <div>
+                      <h4 className="text-base font-bold font-display text-[#EDF1F7]">
+                        {post.title}
+                      </h4>
+                      <div className="text-xs text-[#94A3B8] mt-0.5">
+                        {member.name} · {post.createdAt}
                       </div>
                     </div>
 
@@ -403,7 +455,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                     </p>
 
                     {post.imageUrl && (
-                      <div className="aspect-[16/9] rounded-xl overflow-hidden bg-[#0B0E14] border border-[#242D3F]">
+                      <div className="aspect-[16/9] rounded-2xl overflow-hidden bg-[#0B0E14] border border-white/10">
                         <img
                           src={post.imageUrl}
                           alt={post.title}
@@ -413,15 +465,15 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                       </div>
                     )}
 
-                    <div className="pt-2 border-t border-[#1E2636] flex items-center justify-between text-xs text-[#94A3B8]">
+                    <div className="pt-2.5 border-t border-white/10 flex items-center justify-between text-xs text-[#94A3B8]">
                       <span>اطّلع عليها: {post.acknowledgedBy.length} / 3 أعضاء</span>
                       <button
                         type="button"
                         onClick={() => togglePostAcknowledge(post.id)}
-                        className={`min-h-[36px] px-3 rounded-lg border transition-colors ${
+                        className={`min-h-[36px] px-3.5 rounded-full border transition-colors ${
                           acked
                             ? 'bg-[#E5A93C]/15 border-[#E5A93C]/50 text-[#E5A93C]'
-                            : 'bg-[#0B0E14] border-[#242D3F] text-[#CBD5E1]'
+                            : 'bg-white/[0.04] border-white/12 text-[#CBD5E1]'
                         }`}
                       >
                         {acked ? 'تم الاطلاع ✓' : 'تأكيد الاطلاع'}
@@ -434,46 +486,53 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
           </div>
         )}
 
-        {/* Feed Tab 2: Instant Snaps */}
+        {/* Feed Tab 2: Instant Snaps 2–3 Column Photo Gallery */}
         {feedTab === 'snaps' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
             {memberSnaps.length === 0 ? (
-              <div className="md:col-span-2 lg:col-span-3 bg-[#131822] border border-dashed border-[#242D3F] rounded-2xl p-8 text-center text-xs text-[#94A3B8]">
+              <div className="col-span-2 md:col-span-3 rounded-3xl bg-[#121724]/60 border border-dashed border-white/15 p-8 text-center text-xs text-[#94A3B8]">
                 لا توجد صور فورية مرسلة من {member.name} حتى الآن.
               </div>
             ) : (
               memberSnaps.map((snap) => (
                 <article
                   key={snap.id}
-                  className="bg-[#131822] border border-[#242D3F] rounded-2xl overflow-hidden flex flex-col"
+                  className="group relative aspect-[3/4] sm:aspect-[4/5] rounded-3xl overflow-hidden bg-[#0B0E14] border border-white/10"
                 >
-                  <div className="aspect-[4/3] relative bg-[#0B0E14]">
-                    <img
-                      src={snap.imageUrl}
-                      alt={snap.caption}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
-                    <div className="absolute bottom-2.5 right-3 left-3 flex items-center justify-between text-xs text-white">
-                      <span className="font-semibold">{snap.districtName}</span>
-                      <span className="font-mono-nums">{snap.createdAt}</span>
-                    </div>
-                  </div>
-                  <div className="p-4 flex items-center justify-between gap-3">
-                    <p className="text-sm text-[#EDF1F7]">{snap.caption}</p>
+                  <img
+                    src={snap.imageUrl}
+                    alt={snap.caption}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/25 pointer-events-none" />
+
+                  <div className="absolute top-3 right-3 left-3 flex items-center justify-between gap-2 text-[11px] text-white/90">
+                    <span className="truncate font-semibold drop-shadow">
+                      {snap.districtName}
+                    </span>
                     <button
                       type="button"
                       onClick={() => toggleSnapReaction(snap.id)}
-                      className={`min-h-[38px] px-3 rounded-lg border text-xs flex items-center gap-1.5 shrink-0 ${
+                      aria-label={`إعجاب بالصورة ${snap.caption}`}
+                      className={`min-h-[34px] px-2.5 rounded-full backdrop-blur-md border text-xs flex items-center gap-1 shrink-0 ${
                         snap.reactions.includes(activeMember.id)
-                          ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                          : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                          ? 'bg-rose-500/30 border-rose-400/60 text-rose-200'
+                          : 'bg-black/45 border-white/20 text-white'
                       }`}
                     >
                       <Heart className="w-3.5 h-3.5" />
                       <span className="font-mono-nums">{snap.reactions.length}</span>
                     </button>
+                  </div>
+
+                  <div className="absolute bottom-3 right-3 left-3 space-y-0.5">
+                    <p className="text-xs sm:text-sm font-semibold text-white line-clamp-2 drop-shadow">
+                      {snap.caption}
+                    </p>
+                    <span className="text-[10px] font-mono-nums text-white/75">
+                      {snap.createdAt}
+                    </span>
                   </div>
                 </article>
               ))
@@ -484,14 +543,14 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
         {/* Feed Tab 3: Lexicon Words & Achievements */}
         {feedTab === 'contributions' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-[#131822] border border-[#242D3F] rounded-2xl p-5 space-y-3">
+            <div className="rounded-3xl bg-[#121724]/82 backdrop-blur-xl border border-white/10 p-5 space-y-3">
               <h4 className="text-sm font-bold font-display text-[#EDF1F7]">
                 كلمات المعجم ({memberWords.length})
               </h4>
               {memberWords.length === 0 ? (
                 <p className="text-xs text-[#64748B]">لم يضف كلمات للمعجم بعد.</p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="divide-y divide-white/10">
                   {memberWords.map((word) => {
                     const ratings = Object.values(word.ratings).filter(
                       (r): r is number => typeof r === 'number'
@@ -503,10 +562,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                           )
                         : 0;
                     return (
-                      <div
-                        key={word.id}
-                        className="rounded-xl bg-[#0B0E14] border border-[#242D3F] p-3.5 space-y-1"
-                      >
+                      <div key={word.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-bold text-[#E5A93C]">
                             {word.term}
@@ -528,24 +584,21 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
               )}
             </div>
 
-            <div className="bg-[#131822] border border-[#242D3F] rounded-2xl p-5 space-y-3">
+            <div className="rounded-3xl bg-[#121724]/82 backdrop-blur-xl border border-white/10 p-5 space-y-3">
               <h4 className="text-sm font-bold font-display text-[#EDF1F7]">
                 إنجازات الدوري المقترحة ({memberAchievements.length})
               </h4>
               {memberAchievements.length === 0 ? (
                 <p className="text-xs text-[#64748B]">لم يسجل إنجازات في الدوري بعد.</p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="divide-y divide-white/10">
                   {memberAchievements.map((ach) => {
                     const score = Object.values(ach.votes).reduce<number>(
                       (sum, v) => sum + (v ?? 0),
                       0
                     );
                     return (
-                      <div
-                        key={ach.id}
-                        className="rounded-xl bg-[#0B0E14] border border-[#242D3F] p-3.5 space-y-1"
-                      >
+                      <div key={ach.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-bold text-[#EDF1F7]">
                             {ach.title}
@@ -565,7 +618,17 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
         )}
       </section>
 
-      {/* Modal: Publish Private Post Directly From Profile */}
+      {/* Bottom Sheet / Modal: Full Badges Showcase */}
+      <ActionModal
+        open={showAllBadgesModal}
+        onClose={() => setShowAllBadgesModal(false)}
+        title={`أوسمة وألقاب ${member.name}`}
+        subtitle={`المكتسبة: ${earnedBadgesCount} من ${memberBadges.length}`}
+      >
+        <BadgesGrid badges={memberBadges} />
+      </ActionModal>
+
+      {/* Bottom Sheet / Modal: Publish Private Post Directly From Profile */}
       <ActionModal
         open={showPostModal}
         onClose={() => setShowPostModal(false)}
@@ -581,7 +644,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
             value={postTitle}
             onChange={(e) => setPostTitle(e.target.value)}
             placeholder="عنوان المنشور أو اليومية"
-            className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+            className="w-full min-h-[44px] bg-[#0B0E14] border border-white/12 rounded-xl px-3.5 text-sm text-[#EDF1F7]"
           />
           <textarea
             required
@@ -590,7 +653,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
             value={postBody}
             onChange={(e) => setPostBody(e.target.value)}
             placeholder="اكتب ما تريد مشاركته في ملفك الشخصي مع الثلاثي..."
-            className="w-full bg-[#0B0E14] border border-[#242D3F] rounded-lg p-3 text-sm text-[#EDF1F7]"
+            className="w-full bg-[#0B0E14] border border-white/12 rounded-xl p-3.5 text-sm text-[#EDF1F7]"
           />
 
           <div className="space-y-2.5">
@@ -599,7 +662,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                 إرفاق صورة (اختياري)
               </span>
               <div className="flex items-center gap-2">
-                <label className="min-h-[34px] px-3 rounded-lg bg-[#1A2130] hover:bg-[#232D42] border border-[#2F3B52] text-xs font-medium text-[#EDF1F7] flex items-center gap-1.5 cursor-pointer transition-colors">
+                <label className="min-h-[36px] px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.1] border border-white/15 text-xs font-medium text-[#EDF1F7] flex items-center gap-1.5 cursor-pointer transition-colors">
                   <ImagePlus className="w-3.5 h-3.5 text-[#E5A93C]" />
                   <span>{postUploading ? 'جاري المعالجة...' : 'رفع صورة من الجهاز'}</span>
                   <input
@@ -617,7 +680,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                       setPostImage('');
                       setPostUploadError(null);
                     }}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-xs text-rose-300 flex items-center gap-1"
+                    className="min-h-[36px] px-3 rounded-full bg-rose-500/15 border border-rose-500/35 text-xs text-rose-300 flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>إزالة</span>
@@ -627,7 +690,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
             </div>
 
             {postImage && (
-              <div className="aspect-[16/9] rounded-lg overflow-hidden bg-[#0B0E14] border border-[#242D3F]">
+              <div className="aspect-[16/9] rounded-xl overflow-hidden bg-[#0B0E14] border border-white/12">
                 <img
                   src={postImage}
                   alt="معاينة صورة المنشور"
@@ -646,10 +709,10 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                     setPostImage(img.url);
                     setPostUploadError(null);
                   }}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] ${
+                  className={`px-3 py-1 rounded-full border text-[11px] ${
                     postImage === img.url
                       ? 'bg-[#E5A93C]/15 border-[#E5A93C] text-[#E5A93C]'
-                      : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                      : 'bg-[#0B0E14] border-white/12 text-[#94A3B8]'
                   }`}
                 >
                   {img.label}
@@ -660,7 +723,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
             {postUploadError && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300"
+                className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300"
               >
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{postUploadError}</span>
@@ -672,7 +735,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
             <button
               type="submit"
               disabled={postUploading}
-              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] disabled:opacity-60 text-[#0B0E14] text-sm font-bold flex items-center justify-center gap-1.5"
+              className="flex-1 min-h-[44px] rounded-xl bg-[#E5A93C] hover:bg-[#d6992d] disabled:opacity-60 text-[#0B0E14] text-sm font-bold flex items-center justify-center gap-1.5"
             >
               <Check className="w-4 h-4" />
               <span>نشر في الملف</span>
@@ -680,7 +743,7 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
             <button
               type="button"
               onClick={() => setShowPostModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] text-xs text-[#CBD5E1]"
             >
               إلغاء
             </button>

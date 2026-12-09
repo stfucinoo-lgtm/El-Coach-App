@@ -153,6 +153,7 @@ export function LoreMapSection() {
   const [editingZoneShape, setEditingZoneShape] = useState<boolean>(false);
   const [editingDistrictInfo, setEditingDistrictInfo] = useState<boolean>(false);
   const [editingMarkerInfo, setEditingMarkerInfo] = useState<boolean>(false);
+  const [showInspectorSheet, setShowInspectorSheet] = useState<boolean>(false);
   const [mapFeedback, setMapFeedback] = useState<string | null>(null);
 
   // Drawing new flexible zone state
@@ -218,6 +219,7 @@ export function LoreMapSection() {
       setSelectedDistrictId(districtId);
       setInspectorTab('zones');
       setEditingDistrictInfo(false);
+      setShowInspectorSheet(true);
       const found = districts.find((d) => d.id === districtId);
       if (found) {
         setDraftDistrictName(found.loreName);
@@ -233,6 +235,7 @@ export function LoreMapSection() {
       setSelectedMarkerId(markerId);
       setInspectorTab('markers');
       setEditingMarkerInfo(false);
+      setShowInspectorSheet(true);
       const found = markers.find((m) => m.id === markerId);
       if (found) {
         setDraftMarkerTitle(found.title);
@@ -1016,468 +1019,501 @@ export function LoreMapSection() {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Sleek Focused Action Bar */}
-      <div className="bg-[#131822] border border-[#242D3F] rounded-2xl p-3 sm:px-4 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setPendingLatLng(null);
-              const next = interactionMode === 'add_marker' ? 'browse' : 'add_marker';
-              setInteractionMode(next);
-              setInspectorTab('markers');
-            }}
-            className={`min-h-[40px] px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-              interactionMode === 'add_marker'
-                ? 'bg-[#FFE09A] text-[#0B0E14]'
-                : 'bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14]'
-            }`}
-          >
-            <Plus className="w-4 h-4" />
-            <span>
-              {interactionMode === 'add_marker' ? 'انقر على الخريطة...' : 'إضافة مكان'}
-            </span>
-          </button>
+    <div className="relative w-full h-[calc(100dvh-10.5rem)] sm:h-[calc(100dvh-6.5rem)] min-h-[540px] rounded-3xl overflow-hidden bg-[#0E131C] border border-white/12 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+      {/* Full-Bleed MapLibre Canvas */}
+      <div
+        ref={mapContainerRef}
+        data-testid="oran-maplibre-map"
+        className="gta-maplibre-container w-full h-full relative z-10"
+      />
 
-          <button
-            type="button"
-            onClick={() => {
-              setPendingLatLng(null);
-              if (interactionMode === 'draw_zone') {
-                setInteractionMode('browse');
-                setDraftZonePoints([]);
-              } else {
-                setShowZonesOverlay(true);
-                setEditingZoneShape(false);
-                setDraftZonePoints([]);
-                setInspectorTab('zones');
-                setInteractionMode('draw_zone');
-              }
-            }}
-            className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors whitespace-nowrap ${
-              interactionMode === 'draw_zone'
-                ? 'bg-emerald-500 text-[#0B0E14] border-emerald-400'
-                : 'bg-[#0B0E14] border-emerald-500/40 text-emerald-300 hover:bg-[#171E2B]'
-            }`}
-          >
-            <PenTool className="w-3.5 h-3.5" />
-            <span>{interactionMode === 'draw_zone' ? 'إلغاء الرسم' : 'رسم منطقة'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setPendingLatLng(null);
-              const next = interactionMode === 'pin_member' ? 'browse' : 'pin_member';
-              setInteractionMode(next);
-            }}
-            className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition-colors whitespace-nowrap ${
-              interactionMode === 'pin_member'
-                ? 'bg-sky-500 text-[#0B0E14] border-sky-400 font-bold'
-                : 'bg-[#0B0E14] border-[#242D3F] text-[#CBD5E1] hover:border-[#E5A93C]/50'
-            }`}
-          >
-            <MapPin className="w-3.5 h-3.5 text-sky-400" />
-            <span>{interactionMode === 'pin_member' ? 'انقر لتثبيت موقعك' : 'موقعي يدوياً'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleReadGps}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0E14] border border-[#242D3F] hover:border-sky-400/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            <LocateFixed className="w-3.5 h-3.5 text-sky-400" />
-            <span>GPS</span>
-          </button>
-        </div>
-
-        <button
-          type="button"
-          aria-expanded={showDisplayOptions}
-          onClick={() => setShowDisplayOptions((v) => !v)}
-          className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-            showDisplayOptions
-              ? 'bg-[#1A2130] border-[#E5A93C]/50 text-[#E5A93C]'
-              : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8] hover:text-[#EDF1F7]'
-          }`}
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>خيارات العرض</span>
-        </button>
-      </div>
-
-      {/* Collapsible Display Options Drawer */}
-      {showDisplayOptions && (
-        <div className="bg-[#131822] border border-[#242D3F] rounded-xl px-4 py-3 flex flex-wrap items-center gap-3 text-xs">
-          <div className="inline-flex p-1 bg-[#0B0E14] border border-[#242D3F] rounded-lg">
+      {/* Top Floating Liquid Glass HUD */}
+      <div className="absolute top-3 inset-x-3 z-20 flex flex-col gap-2 pointer-events-none">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Primary Map Action Glass Capsule */}
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl sm:rounded-full bg-[#0F1522]/78 backdrop-blur-2xl backdrop-saturate-150 border border-white/18 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_12px_30px_rgba(0,0,0,0.55)] p-1.5">
             <button
               type="button"
-              onClick={() => setPersonalFogMode(false)}
-              className={`min-h-[34px] px-2.5 rounded-md font-medium flex items-center gap-1.5 transition-colors ${
-                !personalFogMode ? 'bg-[#1E2636] text-[#E5A93C]' : 'text-[#94A3B8]'
+              onClick={() => {
+                setPendingLatLng(null);
+                const next = interactionMode === 'add_marker' ? 'browse' : 'add_marker';
+                setInteractionMode(next);
+                setInspectorTab('markers');
+                setShowInspectorSheet(false);
+              }}
+              className={`min-h-[38px] px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                interactionMode === 'add_marker'
+                  ? 'bg-[#FFE09A] text-[#0B0E14]'
+                  : 'bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14]'
               }`}
             >
-              <Users className="w-3.5 h-3.5" />
-              <span>ضباب مشترك</span>
+              <Plus className="w-4 h-4" />
+              <span>
+                {interactionMode === 'add_marker' ? 'انقر على الخريطة...' : 'إضافة مكان'}
+              </span>
             </button>
+
             <button
               type="button"
-              onClick={() => setPersonalFogMode(true)}
-              className={`min-h-[34px] px-2.5 rounded-md font-medium flex items-center gap-1.5 transition-colors ${
-                personalFogMode ? 'bg-[#1E2636] text-[#E5A93C]' : 'text-[#94A3B8]'
+              onClick={() => {
+                setPendingLatLng(null);
+                if (interactionMode === 'draw_zone') {
+                  setInteractionMode('browse');
+                  setDraftZonePoints([]);
+                } else {
+                  setShowZonesOverlay(true);
+                  setEditingZoneShape(false);
+                  setShowInspectorSheet(false);
+                  setDraftZonePoints([]);
+                  setInspectorTab('zones');
+                  setInteractionMode('draw_zone');
+                }
+              }}
+              className={`min-h-[38px] px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-colors whitespace-nowrap ${
+                interactionMode === 'draw_zone'
+                  ? 'bg-emerald-500 text-[#0B0E14] border-emerald-400'
+                  : 'bg-white/[0.06] border-emerald-400/35 text-emerald-300 hover:bg-white/[0.12]'
               }`}
             >
-              <Eye className="w-3.5 h-3.5" />
-              <span>كشفي الخاص</span>
+              <PenTool className="w-3.5 h-3.5" />
+              <span>{interactionMode === 'draw_zone' ? 'إلغاء الرسم' : 'رسم منطقة'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPendingLatLng(null);
+                setShowInspectorSheet(false);
+                const next = interactionMode === 'pin_member' ? 'browse' : 'pin_member';
+                setInteractionMode(next);
+              }}
+              className={`min-h-[38px] px-3 rounded-full text-xs font-medium flex items-center gap-1.5 border transition-colors whitespace-nowrap ${
+                interactionMode === 'pin_member'
+                  ? 'bg-sky-500 text-[#0B0E14] border-sky-400 font-bold'
+                  : 'bg-white/[0.06] border-white/12 text-[#CBD5E1] hover:border-[#E5A93C]/50'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5 text-sky-400" />
+              <span>{interactionMode === 'pin_member' ? 'انقر لتثبيت موقعك' : 'موقعي'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReadGps}
+              aria-label="تحديث الموقع عبر GPS"
+              className="min-h-[38px] px-3 rounded-full bg-white/[0.06] border border-white/12 hover:border-sky-400/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <LocateFixed className="w-3.5 h-3.5 text-sky-400" />
+              <span>GPS</span>
+            </button>
+
+            <button
+              type="button"
+              aria-expanded={showDisplayOptions}
+              aria-label="خيارات العرض"
+              onClick={() => setShowDisplayOptions((v) => !v)}
+              className={`min-h-[38px] px-3 rounded-full border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                showDisplayOptions
+                  ? 'bg-white/18 border-[#E5A93C]/60 text-[#E5A93C]'
+                  : 'bg-white/[0.06] border-white/12 text-[#CBD5E1] hover:text-white'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">خيارات العرض</span>
             </button>
           </div>
 
+          {/* Floating Liquid Glass Inspector Sheet Toggle */}
           <button
             type="button"
-            onClick={() => setShowZonesOverlay((v) => !v)}
-            className={`min-h-[36px] px-3 rounded-lg border flex items-center gap-1.5 transition-colors ${
-              showZonesOverlay
-                ? 'bg-[#1A2130] border-[#E5A93C]/45 text-[#EDF1F7]'
-                : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+            aria-expanded={showInspectorSheet}
+            onClick={() => setShowInspectorSheet((v) => !v)}
+            className={`pointer-events-auto min-h-[42px] px-4 rounded-full backdrop-blur-2xl backdrop-saturate-150 border shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_12px_28px_rgba(0,0,0,0.55)] text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap ${
+              showInspectorSheet
+                ? 'bg-[#E5A93C] text-[#0B0E14] border-[#FFE09A]'
+                : 'bg-[#0F1522]/82 text-[#EDF1F7] border-white/20 hover:border-[#E5A93C]/60'
             }`}
           >
-            <Layers className="w-3.5 h-3.5 text-[#E5A93C]" />
-            <span>{showZonesOverlay ? 'إظهار المناطق: نعم' : 'خريطة صافية'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowStreetNames((v) => !v)}
-            className={`min-h-[36px] px-3 rounded-lg border flex items-center gap-1.5 transition-colors ${
-              showStreetNames
-                ? 'bg-[#1A2130] border-[#E5A93C]/45 text-[#E5A93C]'
-                : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
-            }`}
-          >
-            <Type className="w-3.5 h-3.5" />
-            <span>{showStreetNames ? 'أسماء الشوارع: ظاهرة' : 'أسماء الشوارع: مخفية'}</span>
+            <Layers className="w-4 h-4 shrink-0" />
+            <span className="font-mono-nums">
+              الأماكن ({markers.length}) · المناطق ({districts.length})
+            </span>
           </button>
         </div>
-      )}
 
-      {/* Live Draw Zone Controls Bar */}
-      {interactionMode === 'draw_zone' && (
+        {/* Oran Area Presets Glass Strip */}
+        <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5">
+          {ORAN_QUICK_PRESETS.map((preset) => {
+            const isActive = activePresetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() =>
+                  handleFlyTo(preset.lat, preset.lng, preset.zoom, preset.id)
+                }
+                className={`min-h-[32px] px-3 py-1 rounded-full backdrop-blur-xl text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? 'bg-[#E5A93C] text-[#0B0E14] font-bold shadow-md'
+                    : 'bg-[#0F1522]/72 text-[#CBD5E1] hover:text-white border border-white/14'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Collapsible Display Options Glass Popover */}
+        {showDisplayOptions && (
+          <div className="pointer-events-auto max-w-xl rounded-2xl bg-[#0F1522]/88 backdrop-blur-2xl border border-white/18 px-3.5 py-2.5 flex flex-wrap items-center gap-2.5 text-xs shadow-2xl">
+            <div className="inline-flex p-1 bg-white/[0.04] border border-white/12 rounded-full">
+              <button
+                type="button"
+                onClick={() => setPersonalFogMode(false)}
+                className={`min-h-[32px] px-3 rounded-full font-medium flex items-center gap-1.5 transition-colors ${
+                  !personalFogMode ? 'bg-white/16 text-[#E5A93C]' : 'text-[#94A3B8]'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>ضباب مشترك</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPersonalFogMode(true)}
+                className={`min-h-[32px] px-3 rounded-full font-medium flex items-center gap-1.5 transition-colors ${
+                  personalFogMode ? 'bg-white/16 text-[#E5A93C]' : 'text-[#94A3B8]'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>كشفي الخاص</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowZonesOverlay((v) => !v)}
+              className={`min-h-[34px] px-3 rounded-full border flex items-center gap-1.5 transition-colors ${
+                showZonesOverlay
+                  ? 'bg-white/14 border-[#E5A93C]/45 text-[#EDF1F7]'
+                  : 'bg-white/[0.04] border-white/12 text-[#94A3B8]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-[#E5A93C]" />
+              <span>{showZonesOverlay ? 'إظهار المناطق: نعم' : 'خريطة صافية'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowStreetNames((v) => !v)}
+              className={`min-h-[34px] px-3 rounded-full border flex items-center gap-1.5 transition-colors ${
+                showStreetNames
+                  ? 'bg-white/14 border-[#E5A93C]/45 text-[#E5A93C]'
+                  : 'bg-white/[0.04] border-white/12 text-[#94A3B8]'
+              }`}
+            >
+              <Type className="w-3.5 h-3.5" />
+              <span>{showStreetNames ? 'أسماء الشوارع: ظاهرة' : 'أسماء الشوارع: مخفية'}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Live Draw Zone Controls Glass Bar */}
+        {interactionMode === 'draw_zone' && (
+          <form
+            onSubmit={handleFinishDrawZone}
+            className="pointer-events-auto max-w-2xl rounded-2xl bg-[#0F1522]/90 backdrop-blur-2xl border border-emerald-400/45 p-3 flex flex-wrap items-center gap-2 shadow-2xl"
+          >
+            <span className="text-xs font-bold text-emerald-300 whitespace-nowrap font-mono-nums">
+              انقر على الخريطة (النقاط: {draftZonePoints.length})
+            </span>
+            <input
+              type="text"
+              aria-label="اسم المنطقة الجديدة"
+              value={draftNewZoneName}
+              onChange={(e) => setDraftNewZoneName(e.target.value)}
+              placeholder="اسم المنطقة (مثال: بلقايد)"
+              className="flex-1 min-w-[150px] min-h-[38px] bg-[#0B0E14] border border-white/12 rounded-xl px-3 text-xs text-[#EDF1F7]"
+            />
+            <select
+              aria-label="خطورة المنطقة الجديدة"
+              value={draftNewZoneThreat}
+              onChange={(e) => setDraftNewZoneThreat(e.target.value as ThreatLevel)}
+              className="min-h-[38px] bg-[#0B0E14] border border-white/12 rounded-xl px-2.5 text-xs text-[#EDF1F7]"
+            >
+              {THREAT_OPTIONS.map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  {THREAT_META[lvl].label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={draftZonePoints.length === 0}
+              onClick={() => setDraftZonePoints((prev) => prev.slice(0, -1))}
+              className="min-h-[38px] px-3 rounded-xl bg-white/[0.06] border border-white/12 text-xs text-[#CBD5E1] disabled:opacity-40 flex items-center gap-1"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>تراجع</span>
+            </button>
+            <button
+              type="submit"
+              disabled={draftZonePoints.length < 3}
+              className="min-h-[38px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B0E14] text-xs font-bold disabled:opacity-40 flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>حفظ المنطقة</span>
+            </button>
+          </form>
+        )}
+
+        {mapFeedback && (
+          <div className="pointer-events-auto max-w-md rounded-full bg-[#0F1522]/88 backdrop-blur-xl border border-[#E5A93C]/45 px-4 py-2 text-xs text-[#FFE09A] flex items-center justify-between gap-3 shadow-lg">
+            <span>{mapFeedback}</span>
+            <button
+              type="button"
+              onClick={() => setMapFeedback(null)}
+              className="text-[#94A3B8] hover:text-[#EDF1F7] px-2 py-0.5"
+            >
+              إغلاق
+            </button>
+          </div>
+        )}
+
+        {/* Floating Action Prompts inside Map */}
+        {interactionMode === 'add_marker' && !pendingLatLng && (
+          <div className="pointer-events-auto max-w-md rounded-2xl bg-[#0F1522]/90 backdrop-blur-2xl border border-[#E5A93C]/60 px-4 py-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#FFE09A]">
+              انقر على الخريطة لاختيار موقع المكان
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePlaceMarkerAtCenter}
+                className="min-h-[34px] px-3 rounded-full bg-[#E5A93C] text-[#0B0E14] text-xs font-bold whitespace-nowrap"
+              >
+                في المنتصف
+              </button>
+              <button
+                type="button"
+                onClick={() => setInteractionMode('browse')}
+                className="min-h-[34px] px-3 rounded-full bg-white/[0.06] text-xs text-[#94A3B8]"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(interactionMode === 'pin_member' || interactionMode === 'move_marker') && (
+          <div className="pointer-events-auto max-w-md rounded-2xl bg-[#0F1522]/90 backdrop-blur-2xl border border-sky-400/50 px-4 py-2.5 shadow-xl flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-sky-300">
+              {interactionMode === 'pin_member'
+                ? `انقر على الخريطة لتحديد موقع ${activeMember.name}`
+                : 'انقر على الموقع الجديد لنقل المؤشر'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setInteractionMode('browse')}
+              className="min-h-[32px] px-3 rounded-full bg-white/[0.06] text-xs text-[#94A3B8]"
+            >
+              إلغاء
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Floating Add Marker Form */}
+      {pendingLatLng && (
         <form
-          onSubmit={handleFinishDrawZone}
-          className="bg-[#131822] border border-emerald-500/45 rounded-xl p-3.5 flex flex-wrap items-center gap-2.5"
+          onSubmit={handleAddMarkerSubmit}
+          data-testid="floating-add-marker-form"
+          className="absolute top-20 inset-x-3 z-30 max-w-lg mx-auto max-h-[75%] overflow-y-auto bg-[#0F1522]/92 backdrop-blur-2xl border border-[#E5A93C]/65 rounded-3xl p-4 shadow-2xl space-y-3"
         >
-          <span className="text-xs font-bold text-emerald-300 whitespace-nowrap font-mono-nums">
-            انقر على الخريطة (النقاط: {draftZonePoints.length})
-          </span>
-          <input
-            type="text"
-            aria-label="اسم المنطقة الجديدة"
-            value={draftNewZoneName}
-            onChange={(e) => setDraftNewZoneName(e.target.value)}
-            placeholder="اسم المنطقة (مثال: بلقايد)"
-            className="flex-1 min-w-[160px] min-h-[38px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-xs text-[#EDF1F7]"
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-bold font-display text-[#E5A93C]">
+              إضافة مكان أو فعالية جديدة
+            </h4>
+            <button
+              type="button"
+              aria-label="إغلاق نموذج المؤشر"
+              onClick={() => setPendingLatLng(null)}
+              className="text-[#94A3B8] hover:text-[#EDF1F7] p-1"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <MarkerCategoryPicker
+            value={newMarkerCategory}
+            onChange={(cat) => {
+              setNewMarkerCategory(cat);
+              if (cat === 'home' && !newMarkerTitle.trim()) {
+                const owner = members.find((m) => m.id === newMarkerOwnerId);
+                if (owner) {
+                  setNewMarkerTitle(`منزل ${owner.name.split(' ')[0]}`);
+                }
+              }
+            }}
+            ownerId={newMarkerOwnerId}
+            onOwnerChange={(memberId) => {
+              setNewMarkerOwnerId(memberId);
+              const prevOwner = members.find((m) => m.id === newMarkerOwnerId);
+              const nextOwner = members.find((m) => m.id === memberId);
+              if (
+                nextOwner &&
+                (!newMarkerTitle.trim() ||
+                  (prevOwner &&
+                    newMarkerTitle.trim() ===
+                      `منزل ${prevOwner.name.split(' ')[0]}`))
+              ) {
+                setNewMarkerTitle(`منزل ${nextOwner.name.split(' ')[0]}`);
+              }
+            }}
+            members={members}
+            compact
           />
-          <select
-            aria-label="خطورة المنطقة الجديدة"
-            value={draftNewZoneThreat}
-            onChange={(e) => setDraftNewZoneThreat(e.target.value as ThreatLevel)}
-            className="min-h-[38px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
-          >
-            {THREAT_OPTIONS.map((lvl) => (
-              <option key={lvl} value={lvl}>
-                {THREAT_META[lvl].label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={draftZonePoints.length === 0}
-            onClick={() => setDraftZonePoints((prev) => prev.slice(0, -1))}
-            className="min-h-[38px] px-3 rounded-lg bg-[#0B0E14] border border-[#242D3F] text-xs text-[#CBD5E1] disabled:opacity-40 flex items-center gap-1"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-            <span>تراجع</span>
-          </button>
-          <button
-            type="submit"
-            disabled={draftZonePoints.length < 3}
-            className="min-h-[38px] px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#0B0E14] text-xs font-bold disabled:opacity-40 flex items-center gap-1"
-          >
-            <Check className="w-3.5 h-3.5" />
-            <span>حفظ المنطقة</span>
-          </button>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label
+                htmlFor="marker-title"
+                className="block text-[11px] text-[#CBD5E1] mb-1"
+              >
+                اسم المكان
+              </label>
+              <input
+                id="marker-title"
+                type="text"
+                autoFocus
+                required={newMarkerCategory !== 'home'}
+                value={newMarkerTitle}
+                onChange={(e) => setNewMarkerTitle(e.target.value)}
+                placeholder={`مثال: ${MARKER_CATALOG[newMarkerCategory].label} مميز`}
+                className="w-full min-h-[38px] bg-[#0B0E14] border border-white/12 rounded-xl px-2.5 text-xs text-[#EDF1F7]"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="marker-desc"
+                className="block text-[11px] text-[#CBD5E1] mb-1"
+              >
+                ملاحظة مختصرة
+              </label>
+              <input
+                id="marker-desc"
+                type="text"
+                aria-label="ملاحظة المؤشر"
+                value={newMarkerDesc}
+                onChange={(e) => setNewMarkerDesc(e.target.value)}
+                placeholder="وصف مختصر (اختياري)..."
+                className="w-full min-h-[38px] bg-[#0B0E14] border border-white/12 rounded-xl px-2.5 text-xs text-[#EDF1F7]"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 pt-0.5">
+            <button
+              type="submit"
+              className="flex-1 min-h-[40px] rounded-xl bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] font-bold text-xs"
+            >
+              حفظ وإضافة على الخريطة
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingLatLng(null)}
+              className="min-h-[40px] px-3 rounded-xl bg-white/[0.06] text-xs text-[#CBD5E1]"
+            >
+              إلغاء
+            </button>
+          </div>
         </form>
       )}
 
-      {mapFeedback && (
-        <div className="bg-[#1A2130] border border-[#E5A93C]/35 rounded-xl px-4 py-2.5 text-xs text-[#FFE09A] flex items-center justify-between gap-3">
-          <span>{mapFeedback}</span>
+      {/* Bottom Floating Liquid Glass Controls: Legend + Zoom Capsule */}
+      <div className="absolute bottom-3 inset-x-3 z-20 flex items-end justify-between gap-3 pointer-events-none">
+        <div className="pointer-events-auto hidden sm:flex items-center gap-3 rounded-full bg-[#0F1522]/78 backdrop-blur-xl border border-white/15 px-3.5 py-1.5 text-[11px] text-[#CBD5E1] shadow-lg">
+          <span className="text-emerald-400">● آمن</span>
+          <span className="text-amber-400">● متوسط</span>
+          <span className="text-orange-400">● مرتفع</span>
+          <span className="text-rose-400">● خطير</span>
+          <span className="text-rose-300 font-semibold">✕ مشطوب</span>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-[#0F1522]/82 backdrop-blur-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_rgba(0,0,0,0.55)] p-1 mr-auto">
           <button
             type="button"
-            onClick={() => setMapFeedback(null)}
-            className="text-[#94A3B8] hover:text-[#EDF1F7] px-2 py-0.5"
+            aria-label="تكبير الخريطة"
+            onClick={handleZoomIn}
+            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-[#EDF1F7] hover:text-[#E5A93C] transition-colors"
           >
-            إغلاق
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <span className="text-[11px] text-[#CBD5E1] font-mono-nums px-1.5">
+            {currentZoom}x
+          </span>
+          <button
+            type="button"
+            aria-label="تصغير الخريطة"
+            onClick={handleZoomOut}
+            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-[#EDF1F7] hover:text-[#E5A93C] transition-colors"
+          >
+            <ZoomOut className="w-4 h-4" />
           </button>
         </div>
-      )}
+      </div>
 
-      {/* Main Clean Split Layout: Map Canvas (8 cols) + Tabbed Inspector (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-        {/* Map Canvas Card */}
-        <div className="xl:col-span-8 bg-[#12161D] border border-[#242D3F] rounded-2xl overflow-hidden flex flex-col">
-          {/* Quick Wilaya Area Bar + Zoom */}
-          <div className="px-3.5 py-2.5 bg-[#131822] border-b border-[#242D3F] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {ORAN_QUICK_PRESETS.map((preset) => {
-                const isActive = activePresetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() =>
-                      handleFlyTo(preset.lat, preset.lng, preset.zoom, preset.id)
-                    }
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
-                      isActive
-                        ? 'bg-[#1E2636] text-[#E5A93C] border border-[#E5A93C]/45 font-semibold'
-                        : 'bg-[#0B0E14] text-[#94A3B8] hover:text-[#EDF1F7] border border-[#242D3F]'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
+      {/* Floating Glass Inspector Drawer / Mobile Slide-Up Bottom Sheet */}
+      {showInspectorSheet && !pendingLatLng && interactionMode === 'browse' && (
+        <aside
+          aria-label="تفاصيل الأماكن والمناطق"
+          className="animate-sheet-up absolute z-30 inset-x-2 bottom-2 max-h-[64%] xl:inset-x-auto xl:top-24 xl:left-3 xl:bottom-14 xl:w-[370px] xl:max-h-none rounded-[26px] xl:rounded-3xl bg-[#0F1522]/88 backdrop-blur-2xl backdrop-saturate-150 border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_20px_50px_rgba(0,0,0,0.75)] overflow-hidden flex flex-col"
+        >
+          <div
+            aria-hidden="true"
+            className="xl:hidden w-10 h-1 rounded-full bg-white/25 mx-auto mt-2 shrink-0"
+          />
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="hidden sm:inline text-[11px] text-[#64748B] font-mono-nums ml-1">
-                {currentZoom}x
-              </span>
+          {/* Inspector Segmented Switcher + Close */}
+          <div className="p-2.5 border-b border-white/10 flex items-center gap-1.5 shrink-0">
+            <div className="flex-1 grid grid-cols-2 gap-1 rounded-full bg-white/[0.04] p-1">
               <button
                 type="button"
-                aria-label="تكبير الخريطة"
-                onClick={handleZoomIn}
-                className="w-8 h-8 rounded-lg bg-[#0B0E14] border border-[#242D3F] flex items-center justify-center hover:text-[#E5A93C] transition-colors"
+                onClick={() => setInspectorTab('markers')}
+                className={`min-h-[36px] rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                  inspectorTab === 'markers'
+                    ? 'bg-[#E5A93C] text-[#0B0E14]'
+                    : 'text-[#94A3B8] hover:text-[#EDF1F7]'
+                }`}
               >
-                <ZoomIn className="w-4 h-4" />
+                <MapPin className="w-3.5 h-3.5" />
+                <span>الأماكن ({markers.length})</span>
               </button>
               <button
                 type="button"
-                aria-label="تصغير الخريطة"
-                onClick={handleZoomOut}
-                className="w-8 h-8 rounded-lg bg-[#0B0E14] border border-[#242D3F] flex items-center justify-center hover:text-[#E5A93C] transition-colors"
+                onClick={() => setInspectorTab('zones')}
+                className={`min-h-[36px] rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                  inspectorTab === 'zones'
+                    ? 'bg-[#E5A93C] text-[#0B0E14]'
+                    : 'text-[#94A3B8] hover:text-[#EDF1F7]'
+                }`}
               >
-                <ZoomOut className="w-4 h-4" />
+                <Layers className="w-3.5 h-3.5" />
+                <span>المناطق ({districts.length})</span>
               </button>
             </div>
-          </div>
 
-          {/* Interactive MapLibre Canvas */}
-          <div className="relative w-full h-[460px] sm:h-[580px]">
-            <div
-              ref={mapContainerRef}
-              data-testid="oran-maplibre-map"
-              className="gta-maplibre-container w-full h-full relative z-10"
-            />
-
-            {/* Floating Action Prompt inside Map */}
-            {interactionMode === 'add_marker' && !pendingLatLng && (
-              <div className="absolute top-3 inset-x-3 z-30 max-w-md mx-auto bg-[#0D1119]/95 backdrop-blur-md border border-[#E5A93C]/60 rounded-xl px-4 py-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#FFE09A]">
-                  انقر على الخريطة لاختيار موقع المكان
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handlePlaceMarkerAtCenter}
-                    className="min-h-[34px] px-3 rounded-lg bg-[#E5A93C] text-[#0B0E14] text-xs font-bold whitespace-nowrap"
-                  >
-                    في المنتصف
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInteractionMode('browse')}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-[#1A2130] text-xs text-[#94A3B8]"
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {(interactionMode === 'pin_member' || interactionMode === 'move_marker') && (
-              <div className="absolute top-3 inset-x-3 z-30 max-w-md mx-auto bg-[#0D1119]/95 backdrop-blur-md border border-sky-400/50 rounded-xl px-4 py-2.5 shadow-xl flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-sky-300">
-                  {interactionMode === 'pin_member'
-                    ? `انقر على الخريطة لتحديد موقع ${activeMember.name}`
-                    : 'انقر على الموقع الجديد لنقل المؤشر'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setInteractionMode('browse')}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#1A2130] text-xs text-[#94A3B8]"
-                >
-                  إلغاء
-                </button>
-              </div>
-            )}
-
-            {/* Floating Add Marker Form */}
-            {pendingLatLng && (
-              <form
-                onSubmit={handleAddMarkerSubmit}
-                data-testid="floating-add-marker-form"
-                className="absolute top-2.5 inset-x-2.5 z-30 max-w-lg mx-auto max-h-[92%] overflow-y-auto bg-[#0D1119]/95 backdrop-blur-md border border-[#E5A93C]/65 rounded-xl p-4 shadow-2xl space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold font-display text-[#E5A93C]">
-                    إضافة مكان أو فعالية جديدة
-                  </h4>
-                  <button
-                    type="button"
-                    aria-label="إغلاق نموذج المؤشر"
-                    onClick={() => setPendingLatLng(null)}
-                    className="text-[#94A3B8] hover:text-[#EDF1F7] p-1"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <MarkerCategoryPicker
-                  value={newMarkerCategory}
-                  onChange={(cat) => {
-                    setNewMarkerCategory(cat);
-                    if (cat === 'home' && !newMarkerTitle.trim()) {
-                      const owner = members.find((m) => m.id === newMarkerOwnerId);
-                      if (owner) {
-                        setNewMarkerTitle(`منزل ${owner.name.split(' ')[0]}`);
-                      }
-                    }
-                  }}
-                  ownerId={newMarkerOwnerId}
-                  onOwnerChange={(memberId) => {
-                    setNewMarkerOwnerId(memberId);
-                    const prevOwner = members.find((m) => m.id === newMarkerOwnerId);
-                    const nextOwner = members.find((m) => m.id === memberId);
-                    if (
-                      nextOwner &&
-                      (!newMarkerTitle.trim() ||
-                        (prevOwner &&
-                          newMarkerTitle.trim() ===
-                            `منزل ${prevOwner.name.split(' ')[0]}`))
-                    ) {
-                      setNewMarkerTitle(`منزل ${nextOwner.name.split(' ')[0]}`);
-                    }
-                  }}
-                  members={members}
-                  compact
-                />
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="marker-title"
-                      className="block text-[11px] text-[#CBD5E1] mb-1"
-                    >
-                      اسم المكان
-                    </label>
-                    <input
-                      id="marker-title"
-                      type="text"
-                      autoFocus
-                      required={newMarkerCategory !== 'home'}
-                      value={newMarkerTitle}
-                      onChange={(e) => setNewMarkerTitle(e.target.value)}
-                      placeholder={`مثال: ${MARKER_CATALOG[newMarkerCategory].label} مميز`}
-                      className="w-full min-h-[38px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="marker-desc"
-                      className="block text-[11px] text-[#CBD5E1] mb-1"
-                    >
-                      ملاحظة مختصرة
-                    </label>
-                    <input
-                      id="marker-desc"
-                      type="text"
-                      aria-label="ملاحظة المؤشر"
-                      value={newMarkerDesc}
-                      onChange={(e) => setNewMarkerDesc(e.target.value)}
-                      placeholder="وصف مختصر (اختياري)..."
-                      className="w-full min-h-[38px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 pt-0.5">
-                  <button
-                    type="submit"
-                    className="flex-1 min-h-[38px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] font-bold text-xs"
-                  >
-                    حفظ وإضافة على الخريطة
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPendingLatLng(null)}
-                    className="min-h-[38px] px-3 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-
-          {/* Minimal Clean Legend */}
-          <div className="px-4 py-2 bg-[#131822] border-t border-[#242D3F] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94A3B8]">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-emerald-400">● آمن</span>
-              <span className="text-amber-400">● متوسط</span>
-              <span className="text-orange-400">● مرتفع</span>
-              <span className="text-rose-400">● خطير</span>
-              <span className="text-rose-300 font-semibold">✕ مشطوب</span>
-            </div>
-            <span className="text-[#64748B] font-mono-nums">
-              أعضاء ظاهرون: {members.length} · أماكن: {markers.length}
-            </span>
-          </div>
-        </div>
-
-        {/* Clean 2-Tab Side Inspector: Places vs Zones */}
-        <div className="xl:col-span-4 bg-[#131822] border border-[#242D3F] rounded-2xl overflow-hidden flex flex-col">
-          {/* Inspector Segmented Switcher */}
-          <div className="p-2 bg-[#0E131C] border-b border-[#242D3F] grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              onClick={() => setInspectorTab('markers')}
-              className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-                inspectorTab === 'markers'
-                  ? 'bg-[#1A2130] text-[#E5A93C] border border-[#E5A93C]/45'
-                  : 'text-[#94A3B8] hover:text-[#EDF1F7]'
-              }`}
+              aria-label="إغلاق لوحة الخريطة"
+              onClick={() => setShowInspectorSheet(false)}
+              className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-[#CBD5E1] flex items-center justify-center shrink-0"
             >
-              <MapPin className="w-3.5 h-3.5" />
-              <span>الأماكن ({markers.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setInspectorTab('zones')}
-              className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-                inspectorTab === 'zones'
-                  ? 'bg-[#1A2130] text-[#E5A93C] border border-[#E5A93C]/45'
-                  : 'text-[#94A3B8] hover:text-[#EDF1F7]'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>المناطق ({districts.length})</span>
+              <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="p-4 flex-1 flex flex-col space-y-4">
+          <div className="p-4 flex-1 overflow-y-auto space-y-4">
             {inspectorTab === 'markers' ? (
               markers.length === 0 ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center bg-[#0B0E14] border border-dashed border-[#242D3F] rounded-xl p-6 space-y-3">
@@ -1982,8 +2018,8 @@ export function LoreMapSection() {
               </>
             )}
           </div>
-        </div>
-      </div>
+        </aside>
+      )}
     </div>
   );
 }

@@ -131,10 +131,25 @@ function WorkspaceShell() {
   const currentMeta =
     NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
 
+  const isMapView = activeSection === 'map';
+  const showCompactHeading =
+    activeSection !== 'overview' &&
+    activeSection !== 'profile' &&
+    activeSection !== 'map';
+
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-[#EDF1F7] flex flex-col overflow-x-clip">
+    <div className="relative min-h-screen bg-[#0B0E14] text-[#EDF1F7] flex flex-col overflow-x-clip">
+      {/* Subtle Ambient Radial Depth Layer */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[420px] opacity-25 blur-3xl transition-colors duration-500"
+        style={{
+          background: `radial-gradient(ellipse 75% 60% at 50% -10%, ${activeMember.accentColor}38, transparent 70%)`,
+        }}
+      />
+
       {/* Clean Single-Line Header */}
-      <header className="relative lg:sticky lg:top-0 z-40 min-h-14 pt-[env(safe-area-inset-top)] bg-[#0D1119]/90 backdrop-blur-xl border-b border-[#242D3F] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
+      <header className="relative lg:sticky lg:top-0 z-40 min-h-14 pt-[env(safe-area-inset-top)] bg-[#0B0E14]/82 backdrop-blur-2xl border-b border-white/10 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
         {/* Zone 1: Clean Single-Line Brand Lockup (El Coach) */}
         <a
           href="#top"
@@ -148,7 +163,7 @@ function WorkspaceShell() {
             src={COACH_LOGO_URL}
             alt="شعار El Coach"
             referrerPolicy="no-referrer"
-            className="w-8 h-8 rounded-lg object-cover border border-[#2F3B52] shrink-0"
+            className="w-8 h-8 rounded-lg object-cover border border-white/15 shrink-0"
           />
           <span
             dir="ltr"
@@ -174,7 +189,7 @@ function WorkspaceShell() {
             type="button"
             onClick={() => openSettingsModal(activeMember.id)}
             aria-label="إعدادات الحساب الشخصي"
-            className="min-h-[38px] max-w-[170px] sm:max-w-[220px] bg-[#131822]/90 border border-[#2F3B52] hover:border-[#E5A93C]/60 rounded-full px-2.5 py-1 flex items-center gap-2 text-xs font-semibold text-[#EDF1F7] whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[38px] max-w-[170px] sm:max-w-[220px] bg-white/[0.05] hover:bg-white/[0.09] border border-white/15 hover:border-[#E5A93C]/60 rounded-full px-2.5 py-1 flex items-center gap-2 text-xs font-semibold text-[#EDF1F7] whitespace-nowrap shrink-0 transition-colors"
           >
             <MemberAvatar
               name={activeMember.name}
@@ -190,16 +205,25 @@ function WorkspaceShell() {
       </header>
 
       {/* Main Content Workspace */}
-      <div className="flex-1 max-w-6xl w-full mx-auto">
-        <main className="flex-1 min-w-0 p-4 sm:p-6 pb-28 lg:pb-10 space-y-5">
-          <div className="border-b border-[#242D3F] pb-4">
-            <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-[#EDF1F7]">
-              {currentMeta.fullLabel}
-            </h1>
-            <p className="text-xs sm:text-sm text-[#94A3B8] mt-1">
-              {currentMeta.subtitle}
-            </p>
-          </div>
+      <div
+        className={`relative flex-1 w-full mx-auto ${
+          isMapView ? 'max-w-[1440px]' : 'max-w-6xl'
+        }`}
+      >
+        <main
+          className={`flex-1 min-w-0 ${
+            isMapView
+              ? 'p-2.5 sm:p-4 pb-24 lg:pb-6'
+              : 'p-4 sm:p-6 pb-28 lg:pb-10 space-y-5'
+          }`}
+        >
+          {showCompactHeading && (
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="text-xl sm:text-2xl font-extrabold font-display text-[#EDF1F7]">
+                {currentMeta.fullLabel}
+              </h1>
+            </div>
+          )}
 
           {activeSection === 'overview' && <OverviewSection />}
           {activeSection === 'map' && <LoreMapSection />}

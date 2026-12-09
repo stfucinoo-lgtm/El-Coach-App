@@ -20,7 +20,7 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
 
   const handleCopySummary = async () => {
     const lines = [
-      `ملخص ${wrapped.monthLabel} — El Coach App`,
+      `ملخص ${wrapped.monthLabel} — El Coach`,
       `• متصدر الدوري: ${wrapped.leaderName} (${wrapped.leaderPoints} نقطة)`,
       `• أفضل كلمة: «${wrapped.bestWordTerm}» (${wrapped.bestWordScore}/100 — ${wrapped.bestWordAuthorName})`,
       `• الرصيد المشترك: ${wrapped.sharedFundBalance.toLocaleString('en-US')} DA · حساب التداول: $${wrapped.tradingBalance.toLocaleString('en-US')}`,
@@ -39,11 +39,11 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
   return (
     <section
       aria-label="الملخص الشهري التلقائي"
-      className="bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-4"
+      className="rounded-3xl bg-[#121724]/82 backdrop-blur-xl border border-white/10 p-5 space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-[#E5A93C]/15 border border-[#E5A93C]/35 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-full bg-[#E5A93C]/15 border border-[#E5A93C]/35 flex items-center justify-center shrink-0">
             <Sparkles className="w-4 h-4 text-[#E5A93C]" />
           </div>
           <div>
@@ -59,7 +59,7 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
         <button
           type="button"
           onClick={() => void handleCopySummary()}
-          className="min-h-[38px] px-3 rounded-lg bg-[#0B0E14] border border-[#242D3F] hover:border-[#E5A93C]/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors"
+          className="min-h-[38px] px-3.5 rounded-full bg-white/[0.05] hover:bg-white/[0.09] border border-white/12 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors"
         >
           {copied ? (
             <>
@@ -75,11 +75,12 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      {/* Unified Open Metric Strip with Hairline Dividers (No Nested Box Clutter) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x rtl:sm:divide-x-reverse divide-white/10 rounded-2xl bg-white/[0.03] border border-white/8 overflow-hidden">
         <button
           type="button"
           onClick={() => onNavigate?.('league')}
-          className="text-right bg-[#0B0E14] border border-[#242D3F] hover:border-[#E5A93C]/45 rounded-xl p-4 space-y-1.5 transition-colors"
+          className="text-right hover:bg-white/[0.04] p-4 space-y-1 transition-colors"
         >
           <div className="flex items-center justify-between text-xs text-[#94A3B8]">
             <span>متصدر الدوري</span>
@@ -96,7 +97,7 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
         <button
           type="button"
           onClick={() => onNavigate?.('lexicon')}
-          className="text-right bg-[#0B0E14] border border-[#242D3F] hover:border-sky-500/45 rounded-xl p-4 space-y-1.5 transition-colors"
+          className="text-right hover:bg-white/[0.04] p-4 space-y-1 transition-colors"
         >
           <div className="flex items-center justify-between text-xs text-[#94A3B8]">
             <span>أفضل كلمة</span>
@@ -115,7 +116,7 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
         <button
           type="button"
           onClick={() => onNavigate?.('vault')}
-          className="text-right bg-[#0B0E14] border border-[#242D3F] hover:border-emerald-500/45 rounded-xl p-4 space-y-1.5 transition-colors"
+          className="text-right hover:bg-white/[0.04] p-4 space-y-1 transition-colors"
         >
           <div className="flex items-center justify-between text-xs text-[#94A3B8]">
             <span>الرصيد المشترك</span>
@@ -132,7 +133,7 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
         <button
           type="button"
           onClick={() => onNavigate?.('map')}
-          className="text-right bg-[#0B0E14] border border-[#242D3F] hover:border-amber-500/45 rounded-xl p-4 space-y-1.5 transition-colors"
+          className="text-right hover:bg-white/[0.04] p-4 space-y-1 transition-colors"
         >
           <div className="flex items-center justify-between text-xs text-[#94A3B8]">
             <span>أكثر منطقة زرتموها</span>

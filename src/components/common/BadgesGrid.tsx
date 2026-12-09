@@ -59,10 +59,16 @@ const TIER_STYLES: Record<
 interface BadgesGridProps {
   badges: MemberBadge[];
   compact?: boolean;
+  variant?: 'grid' | 'horizontal';
 }
 
-export function BadgesGrid({ badges, compact = false }: BadgesGridProps) {
+export function BadgesGrid({
+  badges,
+  compact = false,
+  variant = 'grid',
+}: BadgesGridProps) {
   const earned = badges.filter((b) => b.earned);
+  const sortedBadges = [...badges].sort((a, b) => Number(b.earned) - Number(a.earned));
 
   if (compact) {
     if (earned.length === 0) {
@@ -93,6 +99,51 @@ export function BadgesGrid({ badges, compact = false }: BadgesGridProps) {
     );
   }
 
+  if (variant === 'horizontal') {
+    return (
+      <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+        {sortedBadges.map((badge) => {
+          const Icon = BADGE_ICONS[badge.id];
+          const tone = TIER_STYLES[badge.tier];
+          return (
+            <div
+              key={badge.id}
+              className={`isolate min-w-[195px] shrink-0 rounded-2xl border p-3 flex items-center gap-2.5 ${
+                badge.earned
+                  ? tone.border
+                  : 'border-white/10 bg-[#0D121D]'
+              }`}
+            >
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  badge.earned ? tone.iconBg : 'bg-[#161E2E]'
+                }`}
+              >
+                <Icon
+                  className={`w-4 h-4 ${
+                    badge.earned ? tone.iconColor : 'text-[#64748B]'
+                  }`}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div
+                  className={`text-xs font-bold whitespace-nowrap ${
+                    badge.earned ? 'text-[#EDF1F7]' : 'text-[#94A3B8]'
+                  }`}
+                >
+                  {badge.title}
+                </div>
+                <div className="text-[10px] font-mono-nums text-[#64748B] whitespace-nowrap mt-0.5">
+                  {badge.metricLabel}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between text-xs text-[#94A3B8]">
@@ -110,10 +161,10 @@ export function BadgesGrid({ badges, compact = false }: BadgesGridProps) {
           return (
             <div
               key={badge.id}
-              className={`rounded-xl border p-3 flex items-start gap-3 transition-opacity ${
+              className={`isolate rounded-xl border p-3 flex items-start gap-3 ${
                 badge.earned
                   ? tone.border
-                  : 'border-[#242D3F] bg-[#0B0E14]/70 opacity-60'
+                  : 'border-[#242D3F] bg-[#0B0E14]'
               }`}
             >
               <div
