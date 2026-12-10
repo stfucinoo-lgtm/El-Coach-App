@@ -193,6 +193,19 @@ export interface PrivatePost {
   createdAtMs?: number;
   acknowledgedBy: MemberId[];
   likes?: MemberId[];
+  dislikes?: MemberId[];
+}
+
+export interface PostComment {
+  id: string;
+  postId: string;
+  authorId: MemberId;
+  text: string;
+  imageUrl?: string;
+  createdAt: string;
+  createdAtMs?: number;
+  likes?: MemberId[];
+  dislikes?: MemberId[];
 }
 
 export interface ScoringRulesConfig {

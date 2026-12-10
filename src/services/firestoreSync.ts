@@ -29,6 +29,7 @@ import type {
   LoreEventMarker,
   Member,
   MemberId,
+  PostComment,
   PresenceCode,
   PrivatePost,
   TradeUpdate,
@@ -135,6 +136,7 @@ export interface LocalClubSeedData {
   messages: ChatMessage[];
   snaps: InstantSnap[];
   posts: PrivatePost[];
+  postComments?: PostComment[];
 }
 
 export interface EnsureMembershipResult {
@@ -160,6 +162,7 @@ async function seedLocalWorkspaceToCloud(uid: string, seed: LocalClubSeedData): 
   seed.messages.slice(0, 25).forEach((msg) => tasks.push(cloudCreateMessage(uid, msg)));
   seed.snaps.slice(0, 25).forEach((sn) => tasks.push(cloudCreateSnap(uid, sn)));
   seed.posts.slice(0, 25).forEach((p) => tasks.push(cloudCreatePost(uid, p)));
+  (seed.postComments ?? []).slice(0, 25).forEach((c) => tasks.push(cloudCreatePostComment(uid, c)));
   if (tasks.length > 0) {
     await Promise.all(tasks);
   }
@@ -325,6 +328,7 @@ export interface CloudSyncCallbacks {
   onMessages: (messages: ChatMessage[]) => void;
   onSnaps: (snaps: InstantSnap[]) => void;
   onPosts: (posts: PrivatePost[]) => void;
+  onPostComments: (comments: PostComment[]) => void;
 }
 
 export function subscribeToClubWorkspace(
@@ -700,7 +704,7 @@ export function subscribeToClubWorkspace(
     )
   );
 
-  // 13. Private Posts (with Likes & Acknowledgements)
+  // 13. Private Posts (with Likes, Dislikes & Acknowledgements)
   const postsPath = `clubs/${CLUB_ID}/posts`;
   unsubscribers.push(
     onSnapshot(
@@ -719,6 +723,7 @@ export function subscribeToClubWorkspace(
             createdAtMs: serverTs,
             acknowledgedBy: Array.isArray(d.acknowledgedBy) ? (d.acknowledgedBy as MemberId[]) : [],
             likes: Array.isArray(d.likes) ? (d.likes as MemberId[]) : [],
+            dislikes: Array.isArray(d.dislikes) ? (d.dislikes as MemberId[]) : [],
             _ts: serverTs,
           };
         });
@@ -726,6 +731,35 @@ export function subscribeToClubWorkspace(
         callbacks.onPosts(list.map(({ _ts: _ignored, ...rest }) => rest));
       },
       (error) => handleFirestoreError(error, OperationType.LIST, postsPath)
+    )
+  );
+
+  // 14. Post Comments (Text + Optional Image + Likes & Dislikes)
+  const postCommentsPath = `clubs/${CLUB_ID}/postComments`;
+  unsubscribers.push(
+    onSnapshot(
+      query(collection(db, 'clubs', CLUB_ID, 'postComments'), where('clubId', '==', CLUB_ID), limit(200)),
+      (snap) => {
+        const list = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const serverTs = tsMillis(d.createdAt);
+          return {
+            id: String(d.id ?? docSnap.id),
+            postId: String(d.postId ?? ''),
+            authorId: d.authorSeatId as MemberId,
+            text: String(d.text ?? ''),
+            imageUrl: d.imageUrl ? String(d.imageUrl) : undefined,
+            createdAt: String(d.createdLabel ?? 'الآن'),
+            createdAtMs: serverTs,
+            likes: Array.isArray(d.likes) ? (d.likes as MemberId[]) : [],
+            dislikes: Array.isArray(d.dislikes) ? (d.dislikes as MemberId[]) : [],
+            _ts: serverTs,
+          };
+        });
+        list.sort((a, b) => a._ts - b._ts || a.id.localeCompare(b.id));
+        callbacks.onPostComments(list.map(({ _ts: _ignored, ...rest }) => rest));
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, postCommentsPath)
     )
   );
 
@@ -1385,6 +1419,7 @@ export async function cloudCreatePost(uid: string, post: PrivatePost): Promise<v
       createdLabel: clampText(post.createdAt, 40, 'الآن'),
       acknowledgedBy: post.acknowledgedBy.slice(0, 3),
       likes: (post.likes ?? []).slice(0, 3),
+      dislikes: (post.dislikes ?? []).slice(0, 3),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1408,14 +1443,61 @@ export async function cloudUpdatePostAck(
   }
 }
 
-export async function cloudUpdatePostLikes(
+export async function cloudUpdatePostReactions(
   postId: string,
-  likes: MemberId[]
+  likes: MemberId[],
+  dislikes: MemberId[]
 ): Promise<void> {
   const path = `clubs/${CLUB_ID}/posts/${postId}`;
   try {
     await updateDoc(doc(db, 'clubs', CLUB_ID, 'posts', postId), {
       likes: likes.slice(0, 3),
+      dislikes: dislikes.slice(0, 3),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudCreatePostComment(
+  uid: string,
+  comment: PostComment
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/postComments/${comment.id}`;
+  const cleanText = clampText(comment.text, 800);
+  const cleanImage = sanitizeImageUrl(comment.imageUrl, '');
+  if (!cleanText && !cleanImage) return;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'postComments', comment.id), {
+      clubId: CLUB_ID,
+      id: comment.id,
+      postId: comment.postId,
+      authorSeatId: comment.authorId,
+      authorId: uid,
+      text: cleanText,
+      imageUrl: cleanImage,
+      createdLabel: clampText(comment.createdAt, 40, 'الآن'),
+      likes: (comment.likes ?? []).slice(0, 3),
+      dislikes: (comment.dislikes ?? []).slice(0, 3),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudUpdatePostCommentReactions(
+  commentId: string,
+  likes: MemberId[],
+  dislikes: MemberId[]
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/postComments/${commentId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'postComments', commentId), {
+      likes: likes.slice(0, 3),
+      dislikes: dislikes.slice(0, 3),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

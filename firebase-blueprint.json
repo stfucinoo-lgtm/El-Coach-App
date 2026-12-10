@@ -351,10 +351,31 @@
         "createdLabel": { "type": "string", "maxLength": 40 },
         "acknowledgedBy": { "type": "array" },
         "likes": { "type": "array" },
+        "dislikes": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["clubId", "id", "authorSeatId", "authorId", "title", "body", "imageUrl", "createdLabel", "acknowledgedBy", "createdAt", "updatedAt"]
+    },
+    "PostCommentDoc": {
+      "title": "PostCommentDoc",
+      "description": "Comment on a private squad board post, supporting text, optional image, and like/dislike reactions.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorSeatId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "maxLength": 800 },
+        "imageUrl": { "type": "string", "maxLength": 240000 },
+        "createdLabel": { "type": "string", "maxLength": 40 },
+        "likes": { "type": "array" },
+        "dislikes": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "postId", "authorSeatId", "authorId", "text", "imageUrl", "createdLabel", "likes", "dislikes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -425,6 +446,10 @@
     "/clubs/{clubId}/posts/{postId}": {
       "schema": { "$ref": "#/entities/PrivatePostDoc" },
       "description": "Squad private board posts."
+    },
+    "/clubs/{clubId}/postComments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostCommentDoc" },
+      "description": "Comments (text + optional image) and like/dislike reactions on squad posts."
     }
   }
 }

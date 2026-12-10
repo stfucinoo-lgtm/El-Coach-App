@@ -25,6 +25,7 @@ import {
   type User,
 } from '../firebase';
 import {
+  applyDoubleTapLike,
   computeLeaderboard,
   computeMemberBadges,
   computeMonthlyWrapped,
@@ -34,6 +35,7 @@ import {
   getMemberMonthlyVetoUsage,
   latLngToMapPercent,
   STORY_TTL_MS,
+  toggleReactionVote,
   type MemberLeagueStanding,
 } from '../logic/tacticalRules';
 import {
@@ -44,6 +46,7 @@ import {
   cloudCreateMarker,
   cloudCreateMessage,
   cloudCreatePost,
+  cloudCreatePostComment,
   cloudCreateResolution,
   cloudCreateSnap,
   cloudCreateTrade,
@@ -64,7 +67,8 @@ import {
   cloudUpdateMarker,
   cloudUpdateMessageReactions,
   cloudUpdatePostAck,
-  cloudUpdatePostLikes,
+  cloudUpdatePostCommentReactions,
+  cloudUpdatePostReactions,
   cloudUpdateSeatBalance,
   cloudUpdateSeatLocation,
   cloudUpdateSeatPresence,
@@ -105,6 +109,7 @@ import type {
   MonthlyWrappedSummary,
   NavSection,
   NotificationPrefs,
+  PostComment,
   PresenceCode,
   PrivatePost,
   ScoringRulesConfig,
@@ -133,6 +138,7 @@ interface PersistedState {
   messages: ChatMessage[];
   snaps: InstantSnap[];
   posts: PrivatePost[];
+  postComments: PostComment[];
   scoringRules: ScoringRulesConfig;
 }
 
@@ -152,6 +158,7 @@ const DEFAULT_STATE: PersistedState = {
   messages: INITIAL_MESSAGES,
   snaps: INITIAL_SNAPS,
   posts: INITIAL_POSTS,
+  postComments: [],
   scoringRules: DEFAULT_SCORING_RULES,
 };
 
@@ -357,7 +364,11 @@ interface ClubContextValue extends PersistedState {
   toggleSnapReaction: (snapId: string) => void;
   addPrivatePost: (input: { title: string; body: string; imageUrl?: string }) => void;
   togglePostAcknowledge: (postId: string) => void;
-  togglePostLike: (postId: string) => void;
+  togglePostLike: (postId: string, options?: { fromDoubleTap?: boolean }) => void;
+  togglePostDislike: (postId: string) => void;
+  addPostComment: (postId: string, input: { text: string; imageUrl?: string }) => void;
+  toggleCommentLike: (commentId: string) => void;
+  toggleCommentDislike: (commentId: string) => void;
   callPeers: CallPeer[];
   callSignals: CallSignal[];
   joinCloudCall: (mode: 'audio' | 'video', micMuted: boolean, camOn: boolean, sessionId: string) => Promise<void>;
@@ -690,6 +701,9 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       },
       onPosts: (posts) => {
         setState((prev) => ({ ...prev, posts }));
+      },
+      onPostComments: (postComments) => {
+        setState((prev) => ({ ...prev, postComments }));
       },
     });
 
@@ -2002,6 +2016,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       createdAtMs: nowMs,
       acknowledgedBy: [activeId],
       likes: [],
+      dislikes: [],
     };
     setState((prev) => ({ ...prev, posts: [post, ...prev.posts] }));
     if (cloudConnected && cloudUid) {
@@ -2029,24 +2044,124 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const togglePostLike = (postId: string) => {
+  const togglePostLike = (postId: string, options?: { fromDoubleTap?: boolean }) => {
     const cur = stateRef.current;
     const target = cur.posts.find((p) => p.id === postId);
     if (!target) return;
-    const currentLikes = target.likes ?? [];
-    const exists = currentLikes.includes(cur.activeMemberId);
-    const nextLikes = exists
-      ? currentLikes.filter((id) => id !== cur.activeMemberId)
-      : [...currentLikes, cur.activeMemberId];
+    const { likes: nextLikes, dislikes: nextDislikes } = options?.fromDoubleTap
+      ? applyDoubleTapLike(target.likes, target.dislikes, cur.activeMemberId)
+      : toggleReactionVote(target.likes, target.dislikes, cur.activeMemberId, 'like');
 
     setState((prev) => ({
       ...prev,
       posts: prev.posts.map((p) =>
-        p.id === postId ? { ...p, likes: nextLikes } : p
+        p.id === postId ? { ...p, likes: nextLikes, dislikes: nextDislikes } : p
       ),
     }));
     if (cloudConnected) {
-      runCloud(cloudUpdatePostLikes(postId, nextLikes));
+      runCloud(cloudUpdatePostReactions(postId, nextLikes, nextDislikes));
+    }
+  };
+
+  const togglePostDislike = (postId: string) => {
+    const cur = stateRef.current;
+    const target = cur.posts.find((p) => p.id === postId);
+    if (!target) return;
+    const { likes: nextLikes, dislikes: nextDislikes } = toggleReactionVote(
+      target.likes,
+      target.dislikes,
+      cur.activeMemberId,
+      'dislike'
+    );
+
+    setState((prev) => ({
+      ...prev,
+      posts: prev.posts.map((p) =>
+        p.id === postId ? { ...p, likes: nextLikes, dislikes: nextDislikes } : p
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdatePostReactions(postId, nextLikes, nextDislikes));
+    }
+  };
+
+  const addPostComment = (
+    postId: string,
+    input: { text: string; imageUrl?: string }
+  ) => {
+    const cur = stateRef.current;
+    const cleanText = input.text.trim().slice(0, 800);
+    const cleanImage = input.imageUrl?.trim() || undefined;
+    if (!cleanText && !cleanImage) return;
+
+    const nowMs = Date.now();
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+
+    const comment: PostComment = {
+      id: `pc_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+      postId,
+      authorId: cur.activeMemberId,
+      text: cleanText,
+      imageUrl: cleanImage,
+      createdAt: `${hh}:${mm}`,
+      createdAtMs: nowMs,
+      likes: [],
+      dislikes: [],
+    };
+
+    setState((prev) => ({
+      ...prev,
+      postComments: [...prev.postComments, comment],
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreatePostComment(cloudUid, comment));
+    }
+  };
+
+  const toggleCommentLike = (commentId: string) => {
+    const cur = stateRef.current;
+    const target = cur.postComments.find((c) => c.id === commentId);
+    if (!target) return;
+    const { likes: nextLikes, dislikes: nextDislikes } = toggleReactionVote(
+      target.likes,
+      target.dislikes,
+      cur.activeMemberId,
+      'like'
+    );
+
+    setState((prev) => ({
+      ...prev,
+      postComments: prev.postComments.map((c) =>
+        c.id === commentId ? { ...c, likes: nextLikes, dislikes: nextDislikes } : c
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdatePostCommentReactions(commentId, nextLikes, nextDislikes));
+    }
+  };
+
+  const toggleCommentDislike = (commentId: string) => {
+    const cur = stateRef.current;
+    const target = cur.postComments.find((c) => c.id === commentId);
+    if (!target) return;
+    const { likes: nextLikes, dislikes: nextDislikes } = toggleReactionVote(
+      target.likes,
+      target.dislikes,
+      cur.activeMemberId,
+      'dislike'
+    );
+
+    setState((prev) => ({
+      ...prev,
+      postComments: prev.postComments.map((c) =>
+        c.id === commentId ? { ...c, likes: nextLikes, dislikes: nextDislikes } : c
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdatePostCommentReactions(commentId, nextLikes, nextDislikes));
     }
   };
 
@@ -2513,6 +2628,10 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         addPrivatePost,
         togglePostAcknowledge,
         togglePostLike,
+        togglePostDislike,
+        addPostComment,
+        toggleCommentLike,
+        toggleCommentDislike,
         callPeers,
         callSignals,
         joinCloudCall,

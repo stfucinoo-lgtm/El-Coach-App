@@ -478,7 +478,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'clubId', 'id', 'authorSeatId', 'authorId', 'title', 'body',
-          'imageUrl', 'createdLabel', 'acknowledgedBy', 'likes', 'createdAt', 'updatedAt'
+          'imageUrl', 'createdLabel', 'acknowledgedBy', 'likes', 'dislikes', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
         data.clubId == clubId &&
@@ -492,6 +492,33 @@ service cloud.firestore {
         data.createdLabel is string && data.createdLabel.size() <= 40 &&
         isValidSmallStringList(data.acknowledgedBy, 3, 16) &&
         (!('likes' in data) || isValidSmallStringList(data.likes, 3, 16)) &&
+        (!('dislikes' in data) || isValidSmallStringList(data.dislikes, 3, 16)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPostComment(data, clubId, commentId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'postId', 'authorSeatId', 'authorId', 'text',
+          'imageUrl', 'createdLabel', 'likes', 'dislikes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'postId', 'authorSeatId', 'authorId', 'text',
+          'imageUrl', 'createdLabel', 'likes', 'dislikes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == commentId &&
+        isValidId(data.postId) &&
+        isValidSeatId(data.authorSeatId) &&
+        isValidId(data.authorId) &&
+        data.text is string && data.text.size() <= 800 &&
+        isValidImageRef(data.imageUrl) &&
+        (data.text.size() >= 1 || data.imageUrl != '') &&
+        data.createdLabel is string && data.createdLabel.size() <= 40 &&
+        isValidSmallStringList(data.likes, 3, 16) &&
+        isValidSmallStringList(data.dislikes, 3, 16) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -911,11 +938,47 @@ service cloud.firestore {
               isClubMember(clubId) &&
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['acknowledgedBy', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['dislikes', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'dislikes', 'updatedAt'])
               )
             )
           );
         allow delete: if isAdmin() && isValidId(clubId) && isValidId(postId);
+      }
+
+      match /postComments/{commentId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(commentId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(commentId) &&
+          isValidPostComment(incoming(), clubId, commentId) &&
+          exists(/databases/$(database)/documents/clubs/$(clubId)/posts/$(incoming().postId)) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(commentId) &&
+          isValidPostComment(incoming(), clubId, commentId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().postId == existing().postId &&
+          incoming().authorId == existing().authorId &&
+          incoming().authorSeatId == existing().authorSeatId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              isClubMember(clubId) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['dislikes', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'dislikes', 'updatedAt'])
+              )
+            )
+          );
+        allow delete: if isVerified() && isValidId(clubId) && isValidId(commentId) &&
+          (isAdmin() || (isClubMember(clubId) && existing().authorId == request.auth.uid));
       }
     }
   }

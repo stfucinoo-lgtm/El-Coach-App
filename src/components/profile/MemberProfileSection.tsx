@@ -24,7 +24,7 @@ import {
   formatRemainingStoryHours,
 } from '../../logic/tacticalRules';
 import { useClub } from '../../store/ClubContext';
-import type { MemberId, PrivatePost } from '../../types/club';
+import type { Member, MemberId } from '../../types/club';
 import { compressPhotoFile } from '../../utils/imageResize';
 import { ActionModal } from '../common/ActionModal';
 import { BadgesGrid } from '../common/BadgesGrid';
@@ -59,14 +59,20 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
     badgesByMember,
     goals,
     posts,
+    postComments,
     snaps,
     words,
     achievements,
     addPrivatePost,
     togglePostAcknowledge,
     togglePostLike,
+    togglePostDislike,
+    addPostComment,
+    toggleCommentLike,
+    toggleCommentDislike,
     toggleSnapReaction,
     setActiveSection,
+    openMemberProfile,
   } = useClub();
 
   const [feedTab, setFeedTab] = useState<ProfileFeedTab>('posts');
@@ -77,7 +83,11 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
   const [postImage, setPostImage] = useState('');
   const [postUploading, setPostUploading] = useState(false);
   const [postUploadError, setPostUploadError] = useState<string | null>(null);
-  const [zoomPostId, setZoomPostId] = useState<string | null>(null);
+  const [zoomTarget, setZoomTarget] = useState<
+    | { kind: 'post'; id: string; author?: Member }
+    | { kind: 'comment'; id: string; author?: Member }
+    | null
+  >(null);
 
   const member =
     members.find((m) => m.id === selectedProfileId) ?? activeMember;
@@ -95,9 +105,14 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
   );
   const memberWords = words.filter((w) => w.authorId === member.id);
   const memberAchievements = achievements.filter((a) => a.authorId === member.id);
-  const zoomedPost: PrivatePost | undefined = zoomPostId
-    ? posts.find((p) => p.id === zoomPostId)
-    : undefined;
+  const zoomedPost =
+    zoomTarget?.kind === 'post'
+      ? posts.find((p) => p.id === zoomTarget.id)
+      : undefined;
+  const zoomedComment =
+    zoomTarget?.kind === 'comment'
+      ? postComments.find((c) => c.id === zoomTarget.id)
+      : undefined;
 
   const totalGoalContribution = goals
     .filter((g) => g.category === 'finance' || g.category === 'trading')
@@ -479,10 +494,22 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
                   key={post.id}
                   post={post}
                   author={member}
+                  members={members}
+                  comments={postComments.filter((c) => c.postId === post.id)}
                   activeMemberId={activeMember.id}
                   onToggleLike={togglePostLike}
+                  onToggleDislike={togglePostDislike}
                   onToggleAck={togglePostAcknowledge}
-                  onOpenZoom={(p) => setZoomPostId(p.id)}
+                  onAddComment={addPostComment}
+                  onToggleCommentLike={toggleCommentLike}
+                  onToggleCommentDislike={toggleCommentDislike}
+                  onOpenAuthorProfile={openMemberProfile}
+                  onOpenZoom={(p, a) =>
+                    setZoomTarget({ kind: 'post', id: p.id, author: a ?? member })
+                  }
+                  onOpenCommentZoom={(c, a) =>
+                    setZoomTarget({ kind: 'comment', id: c.id, author: a })
+                  }
                 />
               ))
             )}
@@ -755,22 +782,66 @@ export function MemberProfileSection({ onOpenSettings }: MemberProfileSectionPro
       </ActionModal>
 
       <ImageLightboxModal
-        open={Boolean(zoomedPost?.imageUrl)}
-        onClose={() => setZoomPostId(null)}
-        imageUrl={zoomedPost?.imageUrl ?? ''}
-        title={zoomedPost?.title ?? ''}
-        subtitle={
-          zoomedPost ? `${member.name} · ${zoomedPost.createdAt}` : undefined
+        open={Boolean(zoomedPost?.imageUrl || zoomedComment?.imageUrl)}
+        onClose={() => setZoomTarget(null)}
+        imageUrl={zoomedPost?.imageUrl ?? zoomedComment?.imageUrl ?? ''}
+        title={
+          zoomedPost
+            ? zoomedPost.title
+            : zoomTarget?.author?.name
+              ? `صورة تعليق ${zoomTarget.author.name}`
+              : 'صورة تعليق'
         }
-        body={zoomedPost?.body}
+        subtitle={
+          zoomedPost
+            ? `${zoomTarget?.author?.name ?? member.name} · ${zoomedPost.createdAt}`
+            : zoomedComment
+              ? `${zoomTarget?.author?.name ?? ''} · ${zoomedComment.createdAt}`
+              : undefined
+        }
+        body={zoomedPost?.body ?? (zoomedComment?.text || undefined)}
         liked={
           zoomedPost
             ? (zoomedPost.likes ?? []).includes(activeMember.id)
-            : false
+            : zoomedComment
+              ? (zoomedComment.likes ?? []).includes(activeMember.id)
+              : false
         }
-        likesCount={zoomedPost?.likes?.length ?? 0}
+        likesCount={
+          zoomedPost
+            ? (zoomedPost.likes?.length ?? 0)
+            : (zoomedComment?.likes?.length ?? 0)
+        }
         onToggleLike={
-          zoomedPost ? () => togglePostLike(zoomedPost.id) : undefined
+          zoomedPost
+            ? () => togglePostLike(zoomedPost.id)
+            : zoomedComment
+              ? () => toggleCommentLike(zoomedComment.id)
+              : undefined
+        }
+        onDoubleTapLike={
+          zoomedPost
+            ? () => togglePostLike(zoomedPost.id, { fromDoubleTap: true })
+            : undefined
+        }
+        disliked={
+          zoomedPost
+            ? (zoomedPost.dislikes ?? []).includes(activeMember.id)
+            : zoomedComment
+              ? (zoomedComment.dislikes ?? []).includes(activeMember.id)
+              : false
+        }
+        dislikesCount={
+          zoomedPost
+            ? (zoomedPost.dislikes?.length ?? 0)
+            : (zoomedComment?.dislikes?.length ?? 0)
+        }
+        onToggleDislike={
+          zoomedPost
+            ? () => togglePostDislike(zoomedPost.id)
+            : zoomedComment
+              ? () => toggleCommentDislike(zoomedComment.id)
+              : undefined
         }
       />
     </div>

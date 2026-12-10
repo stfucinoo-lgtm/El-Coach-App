@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Heart, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Heart, ThumbsDown, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface ImageLightboxModalProps {
   open: boolean;
@@ -12,6 +12,10 @@ interface ImageLightboxModalProps {
   liked?: boolean;
   likesCount?: number;
   onToggleLike?: () => void;
+  onDoubleTapLike?: () => void;
+  disliked?: boolean;
+  dislikesCount?: number;
+  onToggleDislike?: () => void;
 }
 
 export function ImageLightboxModal({
@@ -24,10 +28,15 @@ export function ImageLightboxModal({
   liked = false,
   likesCount = 0,
   onToggleLike,
+  onDoubleTapLike,
+  disliked = false,
+  dislikesCount = 0,
+  onToggleDislike,
 }: ImageLightboxModalProps) {
   const [zoomed, setZoomed] = useState(false);
   const [heartFlash, setHeartFlash] = useState(false);
   const clickTimerRef = useRef<number | null>(null);
+  const lastTouchTapRef = useRef<number>(0);
 
   useEffect(() => {
     if (!open) {
@@ -54,10 +63,32 @@ export function ImageLightboxModal({
     window.setTimeout(() => setHeartFlash(false), 650);
   };
 
+  const applyDoubleTap = () => {
+    if (onDoubleTapLike) {
+      onDoubleTapLike();
+      triggerHeartFlash();
+    } else if (onToggleLike) {
+      if (!liked) {
+        onToggleLike();
+      }
+      triggerHeartFlash();
+    }
+  };
+
   const handleImageSingleClick = () => {
     if (clickTimerRef.current !== null) {
       window.clearTimeout(clickTimerRef.current);
+      clickTimerRef.current = null;
     }
+
+    const now = Date.now();
+    if (now - lastTouchTapRef.current < 260) {
+      lastTouchTapRef.current = 0;
+      applyDoubleTap();
+      return;
+    }
+    lastTouchTapRef.current = now;
+
     clickTimerRef.current = window.setTimeout(() => {
       setZoomed((z) => !z);
       clickTimerRef.current = null;
@@ -69,12 +100,8 @@ export function ImageLightboxModal({
       window.clearTimeout(clickTimerRef.current);
       clickTimerRef.current = null;
     }
-    if (onToggleLike) {
-      if (!liked) {
-        onToggleLike();
-      }
-      triggerHeartFlash();
-    }
+    lastTouchTapRef.current = 0;
+    applyDoubleTap();
   };
 
   return createPortal(
@@ -143,10 +170,10 @@ export function ImageLightboxModal({
         </div>
       </div>
 
-      {/* Bottom Info & Like Bar */}
+      {/* Bottom Info & Reaction Bar */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-w-2xl w-full mx-auto rounded-2xl bg-white/10 backdrop-blur-xl border border-white/15 px-4 py-3 flex items-center justify-between gap-4 text-white"
+        className="max-w-2xl w-full mx-auto rounded-2xl bg-white/10 backdrop-blur-xl border border-white/15 px-4 py-3 flex items-center justify-between gap-3 text-white"
       >
         <div className="min-w-0 flex-1">
           {body ? (
@@ -158,24 +185,42 @@ export function ImageLightboxModal({
           )}
         </div>
 
-        {onToggleLike && (
-          <button
-            type="button"
-            onClick={() => {
-              onToggleLike();
-              if (!liked) triggerHeartFlash();
-            }}
-            aria-label={liked ? 'إلغاء الإعجاب' : 'إعجاب بالمنشور'}
-            className={`min-h-[40px] px-4 rounded-full border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-all ${
-              liked
-                ? 'bg-rose-500 border-rose-400 text-white'
-                : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
-            }`}
-          >
-            <Heart className={`w-4 h-4 ${liked ? 'fill-current' : ''}`} />
-            <span className="font-mono-nums">{likesCount}</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {onToggleLike && (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleLike();
+                if (!liked) triggerHeartFlash();
+              }}
+              aria-label={liked ? 'إلغاء الإعجاب' : 'إعجاب'}
+              className={`min-h-[40px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
+                liked
+                  ? 'bg-rose-500 border-rose-400 text-white'
+                  : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
+              }`}
+            >
+              <Heart className={`w-4 h-4 ${liked ? 'fill-current' : ''}`} />
+              <span className="font-mono-nums">{likesCount}</span>
+            </button>
+          )}
+
+          {onToggleDislike && (
+            <button
+              type="button"
+              onClick={onToggleDislike}
+              aria-label={disliked ? 'إلغاء عدم الإعجاب' : 'عدم إعجاب'}
+              className={`min-h-[40px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
+                disliked
+                  ? 'bg-amber-500 border-amber-300 text-slate-950'
+                  : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
+              }`}
+            >
+              <ThumbsDown className={`w-4 h-4 ${disliked ? 'fill-current' : ''}`} />
+              <span className="font-mono-nums">{dislikesCount}</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>,
     document.body

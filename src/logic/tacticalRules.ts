@@ -812,3 +812,45 @@ export function formatRemainingStoryHours(
   const hours = Math.floor(totalMinutes / 60);
   return `متبقي ${hours} س`;
 }
+
+export function toggleReactionVote(
+  likes: MemberId[] | undefined,
+  dislikes: MemberId[] | undefined,
+  memberId: MemberId,
+  reaction: 'like' | 'dislike'
+): { likes: MemberId[]; dislikes: MemberId[] } {
+  const cleanLikes = Array.from(new Set(likes ?? []));
+  const cleanDislikes = Array.from(new Set(dislikes ?? []));
+
+  if (reaction === 'like') {
+    const alreadyLiked = cleanLikes.includes(memberId);
+    return {
+      likes: alreadyLiked
+        ? cleanLikes.filter((id) => id !== memberId)
+        : [...cleanLikes, memberId],
+      dislikes: cleanDislikes.filter((id) => id !== memberId),
+    };
+  }
+
+  const alreadyDisliked = cleanDislikes.includes(memberId);
+  return {
+    likes: cleanLikes.filter((id) => id !== memberId),
+    dislikes: alreadyDisliked
+      ? cleanDislikes.filter((id) => id !== memberId)
+      : [...cleanDislikes, memberId],
+  };
+}
+
+export function applyDoubleTapLike(
+  likes: MemberId[] | undefined,
+  dislikes: MemberId[] | undefined,
+  memberId: MemberId
+): { likes: MemberId[]; dislikes: MemberId[] } {
+  const cleanLikes = Array.from(new Set(likes ?? []));
+  const cleanDislikes = Array.from(new Set(dislikes ?? []));
+  return {
+    likes: cleanLikes.includes(memberId) ? cleanLikes : [...cleanLikes, memberId],
+    dislikes: cleanDislikes.filter((id) => id !== memberId),
+  };
+}
+

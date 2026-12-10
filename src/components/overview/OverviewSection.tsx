@@ -1,43 +1,30 @@
 import { useEffect, useState } from 'react';
 import {
-  Activity,
   AlertCircle,
   ArrowUpLeft,
   Camera,
   Check,
   Edit3,
-  Feather,
   ImagePlus,
   Moon,
   Plus,
   RotateCcw,
   Sun,
-  Target,
   Trash2,
-  TrendingDown,
-  TrendingUp,
   UserRound,
   Wallet,
 } from 'lucide-react';
 import { PRESENCE_META } from '../../data/seedData';
 import type { AppTheme } from '../../hooks/useTheme';
-import {
-  computeFinancialGoalBreakdown,
-  filterActiveStories,
-} from '../../logic/tacticalRules';
+import { filterActiveStories } from '../../logic/tacticalRules';
 import { useClub } from '../../store/ClubContext';
-import type { Member, MemberId, PresenceCode, PrivatePost } from '../../types/club';
+import type { Member, MemberId, PresenceCode } from '../../types/club';
 import { compressPhotoFile } from '../../utils/imageResize';
 import { ActionModal } from '../common/ActionModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { PostFeedCard } from '../common/PostFeedCard';
 import { StoryViewerModal } from '../common/StoryViewerModal';
-import {
-  ActivityDotMatrix,
-  SparklineCurve,
-  SquadComparisonBars,
-} from '../common/TelemetryCharts';
 import { MonthlyWrappedCard } from './MonthlyWrappedCard';
 
 const PRESENCE_OPTIONS: PresenceCode[] = [
@@ -69,22 +56,18 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
     members,
     activeMember,
     districts,
-    leaderboard,
-    goals,
-    transactions,
-    trades,
-    messages,
     snaps,
     posts,
-    words,
+    postComments,
     monthlyWrapped,
-    sharedWalletBalance,
-    tradingBalance,
-    goldenPenInfo,
     updateMemberPresence,
     addPrivatePost,
     togglePostAcknowledge,
     togglePostLike,
+    togglePostDislike,
+    addPostComment,
+    toggleCommentLike,
+    toggleCommentDislike,
     sendInstantSnap,
     toggleSnapReaction,
     setActiveSection,
@@ -117,9 +100,12 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
   const [snapUploading, setSnapUploading] = useState(false);
   const [snapUploadError, setSnapUploadError] = useState<string | null>(null);
 
-  // Post image zoom lightbox
-  const [zoomPostId, setZoomPostId] = useState<string | null>(null);
-  const [zoomAuthor, setZoomAuthor] = useState<Member | undefined>(undefined);
+  // Post & Comment image zoom lightbox
+  const [zoomTarget, setZoomTarget] = useState<
+    | { kind: 'post'; id: string; author?: Member }
+    | { kind: 'comment'; id: string; author?: Member }
+    | null
+  >(null);
 
   useEffect(() => {
     setDraftPresence(activeMember.presence);
@@ -130,45 +116,6 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
   const orderedPulseMembers = [activeMember, ...otherMembers];
   const activeStories = filterActiveStories(snaps);
 
-  const goldenWinnerName =
-    members.find((m) => m.id === goldenPenInfo.winnerId)?.name ?? 'غير محدد';
-
-  const topFinancialGoal =
-    goals.find((g) => g.category === 'finance' || g.category === 'trading') ??
-    goals[0];
-  const topGoalBreakdown = topFinancialGoal
-    ? computeFinancialGoalBreakdown(topFinancialGoal, members)
-    : null;
-
-  const sharedTxs = transactions.filter((t) => t.walletType === 'shared');
-  const sharedCurve = (() => {
-    if (sharedTxs.length === 0) return [sharedWalletBalance, sharedWalletBalance];
-    const pts: number[] = [sharedWalletBalance];
-    let back = sharedWalletBalance;
-    for (const tx of sharedTxs.slice(0, 8)) {
-      back = Math.max(0, back - (tx.direction === 'in' ? tx.amount : -tx.amount));
-      pts.unshift(back);
-    }
-    return pts;
-  })();
-
-  const netTradesPnl = trades.reduce((sum, t) => sum + t.pnlChange, 0);
-  const latestSharedTx = sharedTxs[0];
-  const vaultTrendingUp = !latestSharedTx || latestSharedTx.direction === 'in';
-  const emeraldHex = theme === 'dark' ? '#10B981' : '#059669';
-
-  const squadEntries = leaderboard.map((s) => {
-    const m = members.find((mem) => mem.id === s.memberId) ?? members[0];
-    return {
-      member: m,
-      value: s.totalPoints,
-      unitLabel: 'ن',
-    };
-  });
-
-  const totalClubActions =
-    messages.length + activeStories.length + trades.length + transactions.length + words.length;
-
   const sortedPosts = [...posts].sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
   const menuMember = menuMemberId ? members.find((m) => m.id === menuMemberId) ?? null : null;
   const menuMemberStories = menuMemberId
@@ -178,9 +125,14 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
   const storyMemberStories = storyMemberId
     ? activeStories.filter((s) => s.senderId === storyMemberId)
     : [];
-  const zoomedPost: PrivatePost | undefined = zoomPostId
-    ? posts.find((p) => p.id === zoomPostId)
-    : undefined;
+  const zoomedPost =
+    zoomTarget?.kind === 'post'
+      ? posts.find((p) => p.id === zoomTarget.id)
+      : undefined;
+  const zoomedComment =
+    zoomTarget?.kind === 'comment'
+      ? postComments.find((c) => c.id === zoomTarget.id)
+      : undefined;
 
   const handleOpenStatusModal = () => {
     setDraftPresence(activeMember.presence);
@@ -374,10 +326,9 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
         </div>
       </section>
 
-      {/* 2. Main Home Workspace: Social Media Posts Feed + Secondary Squad Telemetry */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Primary Column: Social Feed of Posts */}
-        <section aria-label="منشورات الثلاثي" className="lg:col-span-7 space-y-4">
+      {/* 2. Open Instagram / Facebook Style Scrollable Social Feed */}
+      <div className="max-w-2xl mx-auto w-full space-y-4">
+        <section aria-label="منشورات الثلاثي" className="space-y-4">
           {/* Quick Inline Composer Prompt */}
           <div className="clean-card rounded-3xl p-4 flex items-center gap-3">
             <MemberAvatar
@@ -425,19 +376,28 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             <div className="space-y-4">
               {sortedPosts.map((post) => {
                 const author = members.find((m) => m.id === post.authorId);
+                const commentsForPost = postComments.filter((c) => c.postId === post.id);
                 return (
                   <PostFeedCard
                     key={post.id}
                     post={post}
                     author={author}
+                    members={members}
+                    comments={commentsForPost}
                     activeMemberId={activeMember.id}
                     onToggleLike={togglePostLike}
+                    onToggleDislike={togglePostDislike}
                     onToggleAck={togglePostAcknowledge}
+                    onAddComment={addPostComment}
+                    onToggleCommentLike={toggleCommentLike}
+                    onToggleCommentDislike={toggleCommentDislike}
                     onOpenAuthorProfile={openMemberProfile}
-                    onOpenZoom={(p, a) => {
-                      setZoomPostId(p.id);
-                      setZoomAuthor(a);
-                    }}
+                    onOpenZoom={(p, a) =>
+                      setZoomTarget({ kind: 'post', id: p.id, author: a })
+                    }
+                    onOpenCommentZoom={(c, a) =>
+                      setZoomTarget({ kind: 'comment', id: c.id, author: a })
+                    }
                   />
                 );
               })}
@@ -445,138 +405,10 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
           )}
         </section>
 
-        {/* Secondary Column: Shared Vault, Squad Comparison & Monthly Wrapped */}
-        <aside className="lg:col-span-5 flex flex-col gap-4">
-          {/* Telemetry Shared Vault + Trading Card */}
-          <button
-            type="button"
-            onClick={() => setActiveSection('vault')}
-            className="clean-card-interactive text-right rounded-3xl p-5 space-y-4"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] font-medium">
-                  <Wallet className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>صندوق النقد المشترك</span>
-                </div>
-                <p className="mt-1.5 text-2xl sm:text-3xl font-bold font-mono-nums text-[var(--text-primary)] tracking-tight">
-                  {sharedWalletBalance.toLocaleString('en-US')}{' '}
-                  <span className="text-xs font-semibold text-[var(--text-muted)]">DA</span>
-                </p>
-                <div className="mt-1 flex items-center gap-2 text-[11px] font-mono-nums">
-                  <span
-                    className={`inline-flex items-center gap-0.5 font-semibold ${
-                      vaultTrendingUp
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-rose-700 dark:text-rose-400'
-                    }`}
-                  >
-                    {vaultTrendingUp ? (
-                      <TrendingUp className="w-3 h-3" />
-                    ) : (
-                      <TrendingDown className="w-3 h-3" />
-                    )}
-                    <span>
-                      {latestSharedTx
-                        ? `${latestSharedTx.direction === 'in' ? '+' : '-'}${latestSharedTx.amount.toLocaleString('en-US')} DA`
-                        : 'مستقر'}
-                    </span>
-                  </span>
-                  <span className="text-[var(--text-faint)]">·</span>
-                  <span className="text-[var(--accent-secondary)] font-semibold">
-                    تداول: ${tradingBalance.toLocaleString('en-US')}
-                    {netTradesPnl !== 0
-                      ? ` (${netTradesPnl > 0 ? '+' : ''}$${netTradesPnl})`
-                      : ''}
-                  </span>
-                </div>
-              </div>
-
-              <SparklineCurve
-                values={sharedCurve}
-                color={emeraldHex}
-                height={42}
-                className="w-24 sm:w-28 shrink-0"
-              />
-            </div>
-
-            {topFinancialGoal && topGoalBreakdown ? (
-              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[var(--text-secondary)] flex items-center gap-1.5 truncate">
-                    <Target className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                    <span className="truncate">{topFinancialGoal.title}</span>
-                  </span>
-                  <span className="font-mono-nums font-bold text-[var(--accent-primary)] shrink-0">
-                    {topGoalBreakdown.completionPercent}%
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-[var(--bg-chip)] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-l from-emerald-600 to-teal-400 transition-all duration-300"
-                    style={{ width: `${topGoalBreakdown.completionPercent}%` }}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="pt-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-                افتح المحافظ لإضافة هدف مالي مشترك للثلاثي.
-              </div>
-            )}
-          </button>
-
-          {/* Golden Pen + Squad League Card */}
-          <section
-            aria-label="مؤشرات الثلاثي والدوري"
-            className="clean-card rounded-3xl p-5 space-y-4"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                  <Activity className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>ترتيب الدوري ونبض النشاط</span>
-                </div>
-                <p className="mt-1 text-base font-bold font-display text-[var(--text-primary)]">
-                  مقارنة الثلاثي
-                </p>
-              </div>
-              <div className="flex flex-col items-end gap-1 shrink-0">
-                <ActivityDotMatrix
-                  activeCount={Math.min(24, Math.max(4, totalClubActions))}
-                />
-                <span className="text-[10px] font-mono-nums text-[var(--text-muted)]">
-                  {totalClubActions} تفاعل مسجّل
-                </span>
-              </div>
-            </div>
-
-            <SquadComparisonBars entries={squadEntries} />
-
-            <button
-              type="button"
-              onClick={() => setActiveSection('lexicon')}
-              className="w-full pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 text-right hover:opacity-85 transition-opacity"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] flex items-center justify-center shrink-0">
-                  <Feather className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[10px] text-[var(--text-muted)]">حامل القلم الذهبي</div>
-                  <div className="text-sm font-bold font-display text-[var(--text-primary)] truncate">
-                    {goldenWinnerName}
-                  </div>
-                </div>
-              </div>
-              <ArrowUpLeft className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-            </button>
-          </section>
-
-          <MonthlyWrappedCard
-            wrapped={monthlyWrapped}
-            onNavigate={(sec) => setActiveSection(sec)}
-          />
-        </aside>
+        <MonthlyWrappedCard
+          wrapped={monthlyWrapped}
+          onNavigate={(sec) => setActiveSection(sec)}
+        />
       </div>
 
       {/* Modal 1: 2-Option Avatar Menu (Profile vs 24h Instant Story) */}
@@ -665,26 +497,68 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
         onAddStory={() => setShowSnapModal(true)}
       />
 
-      {/* Modal 3: Post Image Zoom Lightbox (Double-tap to Like) */}
+      {/* Modal 3: Post & Comment Image Zoom Lightbox (Double-tap to Like) */}
       <ImageLightboxModal
-        open={Boolean(zoomedPost?.imageUrl)}
-        onClose={() => setZoomPostId(null)}
-        imageUrl={zoomedPost?.imageUrl ?? ''}
-        title={zoomedPost?.title ?? ''}
+        open={Boolean(zoomedPost?.imageUrl || zoomedComment?.imageUrl)}
+        onClose={() => setZoomTarget(null)}
+        imageUrl={zoomedPost?.imageUrl ?? zoomedComment?.imageUrl ?? ''}
+        title={
+          zoomedPost
+            ? zoomedPost.title
+            : zoomTarget?.author?.name
+              ? `صورة تعليق ${zoomTarget.author.name}`
+              : 'صورة تعليق'
+        }
         subtitle={
           zoomedPost
-            ? `${zoomAuthor?.name ?? ''} · ${zoomedPost.createdAt}`
-            : undefined
+            ? `${zoomTarget?.author?.name ?? ''} · ${zoomedPost.createdAt}`
+            : zoomedComment
+              ? `${zoomTarget?.author?.name ?? ''} · ${zoomedComment.createdAt}`
+              : undefined
         }
-        body={zoomedPost?.body}
+        body={zoomedPost?.body ?? (zoomedComment?.text || undefined)}
         liked={
           zoomedPost
             ? (zoomedPost.likes ?? []).includes(activeMember.id)
-            : false
+            : zoomedComment
+              ? (zoomedComment.likes ?? []).includes(activeMember.id)
+              : false
         }
-        likesCount={zoomedPost?.likes?.length ?? 0}
+        likesCount={
+          zoomedPost
+            ? (zoomedPost.likes?.length ?? 0)
+            : (zoomedComment?.likes?.length ?? 0)
+        }
         onToggleLike={
-          zoomedPost ? () => togglePostLike(zoomedPost.id) : undefined
+          zoomedPost
+            ? () => togglePostLike(zoomedPost.id)
+            : zoomedComment
+              ? () => toggleCommentLike(zoomedComment.id)
+              : undefined
+        }
+        onDoubleTapLike={
+          zoomedPost
+            ? () => togglePostLike(zoomedPost.id, { fromDoubleTap: true })
+            : undefined
+        }
+        disliked={
+          zoomedPost
+            ? (zoomedPost.dislikes ?? []).includes(activeMember.id)
+            : zoomedComment
+              ? (zoomedComment.dislikes ?? []).includes(activeMember.id)
+              : false
+        }
+        dislikesCount={
+          zoomedPost
+            ? (zoomedPost.dislikes?.length ?? 0)
+            : (zoomedComment?.dislikes?.length ?? 0)
+        }
+        onToggleDislike={
+          zoomedPost
+            ? () => togglePostDislike(zoomedPost.id)
+            : zoomedComment
+              ? () => toggleCommentDislike(zoomedComment.id)
+              : undefined
         }
       />
 

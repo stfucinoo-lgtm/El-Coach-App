@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyDoubleTapLike,
   calculateAchievementPoints,
   calculateDepositPoints,
   calculateWordRating,
@@ -20,6 +21,7 @@ import {
   latLngToMapPercent,
   mapPercentToLatLng,
   STORY_TTL_MS,
+  toggleReactionVote,
   transformOpenFreeMapToGtaStyle,
 } from './tacticalRules';
 import {
@@ -742,3 +744,31 @@ test('filterActiveStories keeps stories under 24h and removes expired stories cl
   assert.equal(formatRemainingStoryHours(freshSnap, baseNow), 'متبقي 22 س');
   assert.equal(formatRemainingStoryHours(expiredSnap, baseNow), 'منتهية');
 });
+
+test('toggleReactionVote keeps Like and Dislike mutually exclusive per member', () => {
+  // 1. Add Like
+  const step1 = toggleReactionVote(['sultan'], ['fahad'], 'rashid', 'like');
+  assert.deepEqual(step1.likes, ['sultan', 'rashid']);
+  assert.deepEqual(step1.dislikes, ['fahad']);
+
+  // 2. Switch from Like -> Dislike removes Like for rashid while preserving other members
+  const step2 = toggleReactionVote(step1.likes, step1.dislikes, 'rashid', 'dislike');
+  assert.deepEqual(step2.likes, ['sultan']);
+  assert.deepEqual(step2.dislikes, ['fahad', 'rashid']);
+
+  // 3. Double-tap Like switches Dislike -> Like and never unlikes
+  const step3 = applyDoubleTapLike(step2.likes, step2.dislikes, 'rashid');
+  assert.deepEqual(step3.likes, ['sultan', 'rashid']);
+  assert.deepEqual(step3.dislikes, ['fahad']);
+
+  // 4. Repeated double-tap keeps Like intact
+  const step4 = applyDoubleTapLike(step3.likes, step3.dislikes, 'rashid');
+  assert.deepEqual(step4.likes, ['sultan', 'rashid']);
+  assert.deepEqual(step4.dislikes, ['fahad']);
+
+  // 5. Clicking Like again removes Like cleanly
+  const step5 = toggleReactionVote(step4.likes, step4.dislikes, 'rashid', 'like');
+  assert.deepEqual(step5.likes, ['sultan']);
+  assert.deepEqual(step5.dislikes, ['fahad']);
+});
+

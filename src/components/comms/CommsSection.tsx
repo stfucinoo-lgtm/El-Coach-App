@@ -35,7 +35,7 @@ import {
 import { sanitizeAudioDataUrl } from '../../services/firestoreSync';
 import { SquadWebRtcMesh, startMicLevelMonitor } from '../../services/webrtcCall';
 import { useClub } from '../../store/ClubContext';
-import type { Member, MemberId, PrivatePost } from '../../types/club';
+import type { Member, MemberId } from '../../types/club';
 import { compressPhotoFile } from '../../utils/imageResize';
 import { ActionModal } from '../common/ActionModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
@@ -311,6 +311,7 @@ export function CommsSection() {
     messages,
     snaps,
     posts,
+    postComments,
     cloudConnected,
     callPeers,
     callSignals,
@@ -324,6 +325,10 @@ export function CommsSection() {
     addPrivatePost,
     togglePostAcknowledge,
     togglePostLike,
+    togglePostDislike,
+    addPostComment,
+    toggleCommentLike,
+    toggleCommentDislike,
     openMemberProfile,
     joinCloudCall,
     updateCloudCallState,
@@ -373,9 +378,12 @@ export function CommsSection() {
   const meshRef = useRef<SquadWebRtcMesh | null>(null);
   const stopMicMonitorRef = useRef<(() => void) | null>(null);
 
-  // Lightbox Zoom state for posts
-  const [zoomPostId, setZoomPostId] = useState<string | null>(null);
-  const [zoomAuthor, setZoomAuthor] = useState<Member | undefined>(undefined);
+  // Lightbox Zoom state for posts & comments
+  const [zoomTarget, setZoomTarget] = useState<
+    | { kind: 'post'; id: string; author?: Member }
+    | { kind: 'comment'; id: string; author?: Member }
+    | null
+  >(null);
 
   // Instant snap state
   const [showSnapModal, setShowSnapModal] = useState(false);
@@ -825,9 +833,6 @@ export function CommsSection() {
   };
 
   const activeSnaps = filterActiveStories(snaps);
-  const zoomedPost: PrivatePost | undefined = zoomPostId
-    ? posts.find((p) => p.id === zoomPostId)
-    : undefined;
 
   const activeRemotePeersCount = callPeers.filter(
     (p) => p.active && p.id !== activeMember.id
@@ -1475,14 +1480,22 @@ export function CommsSection() {
                     key={post.id}
                     post={post}
                     author={author}
+                    members={members}
+                    comments={postComments.filter((c) => c.postId === post.id)}
                     activeMemberId={activeMember.id}
                     onToggleLike={togglePostLike}
+                    onToggleDislike={togglePostDislike}
                     onToggleAck={togglePostAcknowledge}
+                    onAddComment={addPostComment}
+                    onToggleCommentLike={toggleCommentLike}
+                    onToggleCommentDislike={toggleCommentDislike}
                     onOpenAuthorProfile={openMemberProfile}
-                    onOpenZoom={(p, a) => {
-                      setZoomPostId(p.id);
-                      setZoomAuthor(a);
-                    }}
+                    onOpenZoom={(p, a) =>
+                      setZoomTarget({ kind: 'post', id: p.id, author: a })
+                    }
+                    onOpenCommentZoom={(c, a) =>
+                      setZoomTarget({ kind: 'comment', id: c.id, author: a })
+                    }
                   />
                 );
               })
@@ -1818,24 +1831,103 @@ export function CommsSection() {
       </ActionModal>
 
       <ImageLightboxModal
-        open={Boolean(zoomedPost?.imageUrl)}
-        onClose={() => setZoomPostId(null)}
-        imageUrl={zoomedPost?.imageUrl ?? ''}
-        title={zoomedPost?.title ?? ''}
-        subtitle={
-          zoomedPost
-            ? `${zoomAuthor?.name ?? ''} · ${zoomedPost.createdAt}`
+        open={Boolean(
+          (zoomTarget?.kind === 'post' &&
+            posts.find((p) => p.id === zoomTarget.id)?.imageUrl) ||
+            (zoomTarget?.kind === 'comment' &&
+              postComments.find((c) => c.id === zoomTarget.id)?.imageUrl)
+        )}
+        onClose={() => setZoomTarget(null)}
+        imageUrl={
+          (zoomTarget?.kind === 'post'
+            ? posts.find((p) => p.id === zoomTarget.id)?.imageUrl
+            : zoomTarget?.kind === 'comment'
+              ? postComments.find((c) => c.id === zoomTarget.id)?.imageUrl
+              : '') ?? ''
+        }
+        title={
+          zoomTarget?.kind === 'post'
+            ? posts.find((p) => p.id === zoomTarget.id)?.title ?? ''
+            : zoomTarget?.author?.name
+              ? `صورة تعليق ${zoomTarget.author.name}`
+              : 'صورة تعليق'
+        }
+        subtitle={(() => {
+          if (zoomTarget?.kind === 'post') {
+            const zp = posts.find((p) => p.id === zoomTarget.id);
+            return zp ? `${zoomTarget.author?.name ?? ''} · ${zp.createdAt}` : undefined;
+          }
+          if (zoomTarget?.kind === 'comment') {
+            const zc = postComments.find((c) => c.id === zoomTarget.id);
+            return zc ? `${zoomTarget.author?.name ?? ''} · ${zc.createdAt}` : undefined;
+          }
+          return undefined;
+        })()}
+        body={
+          zoomTarget?.kind === 'post'
+            ? posts.find((p) => p.id === zoomTarget.id)?.body
+            : zoomTarget?.kind === 'comment'
+              ? postComments.find((c) => c.id === zoomTarget.id)?.text || undefined
+              : undefined
+        }
+        liked={(() => {
+          if (zoomTarget?.kind === 'post') {
+            const zp = posts.find((p) => p.id === zoomTarget.id);
+            return Boolean(zp && (zp.likes ?? []).includes(activeMember.id));
+          }
+          if (zoomTarget?.kind === 'comment') {
+            const zc = postComments.find((c) => c.id === zoomTarget.id);
+            return Boolean(zc && (zc.likes ?? []).includes(activeMember.id));
+          }
+          return false;
+        })()}
+        likesCount={(() => {
+          if (zoomTarget?.kind === 'post') {
+            return posts.find((p) => p.id === zoomTarget.id)?.likes?.length ?? 0;
+          }
+          if (zoomTarget?.kind === 'comment') {
+            return postComments.find((c) => c.id === zoomTarget.id)?.likes?.length ?? 0;
+          }
+          return 0;
+        })()}
+        onToggleLike={
+          zoomTarget?.kind === 'post'
+            ? () => togglePostLike(zoomTarget.id)
+            : zoomTarget?.kind === 'comment'
+              ? () => toggleCommentLike(zoomTarget.id)
+              : undefined
+        }
+        onDoubleTapLike={
+          zoomTarget?.kind === 'post'
+            ? () => togglePostLike(zoomTarget.id, { fromDoubleTap: true })
             : undefined
         }
-        body={zoomedPost?.body}
-        liked={
-          zoomedPost
-            ? (zoomedPost.likes ?? []).includes(activeMember.id)
-            : false
-        }
-        likesCount={zoomedPost?.likes?.length ?? 0}
-        onToggleLike={
-          zoomedPost ? () => togglePostLike(zoomedPost.id) : undefined
+        disliked={(() => {
+          if (zoomTarget?.kind === 'post') {
+            const zp = posts.find((p) => p.id === zoomTarget.id);
+            return Boolean(zp && (zp.dislikes ?? []).includes(activeMember.id));
+          }
+          if (zoomTarget?.kind === 'comment') {
+            const zc = postComments.find((c) => c.id === zoomTarget.id);
+            return Boolean(zc && (zc.dislikes ?? []).includes(activeMember.id));
+          }
+          return false;
+        })()}
+        dislikesCount={(() => {
+          if (zoomTarget?.kind === 'post') {
+            return posts.find((p) => p.id === zoomTarget.id)?.dislikes?.length ?? 0;
+          }
+          if (zoomTarget?.kind === 'comment') {
+            return postComments.find((c) => c.id === zoomTarget.id)?.dislikes?.length ?? 0;
+          }
+          return 0;
+        })()}
+        onToggleDislike={
+          zoomTarget?.kind === 'post'
+            ? () => togglePostDislike(zoomTarget.id)
+            : zoomTarget?.kind === 'comment'
+              ? () => toggleCommentDislike(zoomTarget.id)
+              : undefined
         }
       />
     </div>
