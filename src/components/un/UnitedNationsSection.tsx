@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   Check,
-  Filter,
   Gavel,
   Plus,
   Scale,
@@ -16,6 +15,7 @@ import {
 import { useClub } from '../../store/ClubContext';
 import { ActionModal } from '../common/ActionModal';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { EmptyState, PageHeader, SegmentedControl } from '../ui/StudioPrimitives';
 
 type UnFilter = 'all' | 'open' | 'passed' | 'rejected_or_vetoed';
 
@@ -33,7 +33,7 @@ export function UnitedNationsSection() {
   const [showProposalModal, setShowProposalModal] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [confirmVetoId, setConfirmVetoId] = useState<string | null>(null);
+  const [vetoTargetId, setVetoTargetId] = useState<string | null>(null);
 
   const myVetoUsage = getMemberMonthlyVetoUsage(
     resolutions,
@@ -49,6 +49,10 @@ export function UnitedNationsSection() {
     return status === 'rejected' || status === 'vetoed';
   });
 
+  const vetoTargetResolution = vetoTargetId
+    ? resolutions.find((r) => r.id === vetoTargetId) ?? null
+    : null;
+
   const handleProposeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -61,87 +65,85 @@ export function UnitedNationsSection() {
     setShowProposalModal(false);
   };
 
-  const handleConfirmVeto = (resolutionId: string) => {
-    vetoResolution(resolutionId);
-    setConfirmVetoId(null);
+  const handleConfirmVeto = () => {
+    if (!vetoTargetId) return;
+    vetoResolution(vetoTargetId);
+    setVetoTargetId(null);
   };
 
   return (
     <div className="space-y-6">
-      {/* Council Summary & Monthly Veto Ledger (1 Veto / Month / Member) */}
-      <section className="clean-card rounded-3xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs text-[var(--accent-primary)] font-semibold">
-              <Scale className="w-4 h-4" />
-              <span>مجلس الأمم المتحدة · نظام التصويت والفيتو الشهري</span>
-            </div>
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-              يطرح أي عضو قراراً أو اقتراحاً ويُعتمد بأغلبية الأصوات (نعم / لا)، مع حق نقض واحد فقط لكل عضو شهرياً.
-            </p>
-          </div>
-
+      <PageHeader
+        title="مجلس الأمم المتحدة"
+        subtitle="تصويت الثلاثي بالأغلبية مع حق نقض (فيتو) واحد شهرياً لكل عضو"
+        action={
           <button
             type="button"
             onClick={() => setShowProposalModal(true)}
-            className="btn-cta-emerald min-h-[42px] px-4 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+            className="btn-cta-emerald min-h-[44px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>قرار / اقتراح جديد</span>
           </button>
+        }
+      />
+
+      {/* Monthly Veto Ledger (1 Veto / Month / Member) */}
+      <section className="clean-card rounded-[20px] p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+          <span className="flex items-center gap-1.5 font-semibold text-[var(--accent-primary)]">
+            <Scale className="w-4 h-4" />
+            <span>رصيد حق النقض لشهر {ACTIVE_MONTH_KEY}</span>
+          </span>
+          <span className="font-mono-nums text-[var(--text-secondary)]">
+            1 فيتو / عضو شهرياً
+          </span>
         </div>
 
-        <div className="border-t border-[var(--border-subtle)] pt-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-            <span>رصيد حق النقض (الفيتو) لشهر {ACTIVE_MONTH_KEY}</span>
-            <span className="font-mono-nums text-[var(--text-secondary)]">1 فيتو / عضو شهرياً</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {members.map((m) => {
-              const usage = getMemberMonthlyVetoUsage(
-                resolutions,
-                m.id,
-                ACTIVE_MONTH_KEY
-              );
-              const isMe = m.id === activeMember.id;
-              return (
-                <div
-                  key={m.id}
-                  className={`bg-[var(--bg-surface-soft)] border rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 ${
-                    isMe ? 'border-[var(--accent-primary-border)]' : 'border-[var(--border-subtle)]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <MemberAvatar
-                      name={m.name}
-                      avatarUrl={m.avatarUrl}
-                      accentColor={m.accentColor}
-                      size="sm"
-                    />
-                    <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                      {m.name}
-                    </span>
-                  </div>
-                  <span
-                    className={`text-xs font-mono-nums font-bold whitespace-nowrap ${
-                      usage.used
-                        ? 'text-rose-700 dark:text-rose-400'
-                        : 'text-emerald-700 dark:text-emerald-400'
-                    }`}
-                  >
-                    {usage.remaining} / 1 {usage.used ? 'مُستخدم' : 'متاح'}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {members.map((m) => {
+            const usage = getMemberMonthlyVetoUsage(
+              resolutions,
+              m.id,
+              ACTIVE_MONTH_KEY
+            );
+            const isMe = m.id === activeMember.id;
+            return (
+              <div
+                key={m.id}
+                className={`bg-[var(--bg-surface-soft)] border rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                  isMe
+                    ? 'border-[var(--accent-primary-border)]'
+                    : 'border-[var(--border-subtle)]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <MemberAvatar
+                    name={m.name}
+                    avatarUrl={m.avatarUrl}
+                    accentColor={m.accentColor}
+                    size="sm"
+                  />
+                  <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                    {m.name}
                   </span>
                 </div>
-              );
-            })}
-          </div>
+                <span
+                  className={`text-xs font-mono-nums font-bold whitespace-nowrap ${
+                    usage.used ? 'text-[var(--danger)]' : 'text-[var(--success)]'
+                  }`}
+                >
+                  {usage.remaining} / 1 {usage.used ? 'مُستخدم' : 'متاح'}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </section>
 
-      {/* Resolutions History First + Filter Controls */}
+      {/* Resolutions Filter + List */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Gavel className="w-4 h-4 text-[var(--accent-primary)]" />
             <h2 className="text-base font-bold font-display text-[var(--text-primary)]">
@@ -149,39 +151,28 @@ export function UnitedNationsSection() {
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <Filter className="w-3.5 h-3.5 text-[var(--text-muted)] ml-1" />
-            {(
-              [
+          <div className="w-full md:w-auto md:min-w-[360px]">
+            <SegmentedControl
+              ariaLabel="تصفية قرارات المجلس"
+              value={filter}
+              onChange={setFilter}
+              scrollable
+              options={[
                 { id: 'all', label: 'الكل' },
                 { id: 'open', label: 'قيد التصويت' },
                 { id: 'passed', label: 'مُعتمد' },
                 { id: 'rejected_or_vetoed', label: 'مرفوض / فيتو' },
-              ] as { id: UnFilter; label: string }[]
-            ).map((tab) => {
-              const active = filter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setFilter(tab.id)}
-                  className={`min-h-[34px] px-3.5 rounded-full border transition-colors whitespace-nowrap ${
-                    active
-                      ? 'btn-cta-solid border-transparent font-semibold'
-                      : 'btn-surface-pill'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
+              ]}
+            />
           </div>
         </div>
 
         {filteredResolutions.length === 0 ? (
-          <div className="clean-card rounded-2xl p-8 text-center text-xs text-[var(--text-muted)]">
-            لا توجد قرارات ضمن هذا التصنيف حالياً.
-          </div>
+          <EmptyState
+            icon={Gavel}
+            title="لا توجد قرارات ضمن هذا التصنيف"
+            description="يمكنك طرح قرار جديد أو تبديل فلتر العرض لمشاهدة بقية القرارات."
+          />
         ) : (
           <div className="space-y-4">
             {filteredResolutions.map((res) => {
@@ -191,7 +182,6 @@ export function UnitedNationsSection() {
                 : null;
               const evaluation = evaluateUnResolution(res);
               const myVote = res.votes[activeMember.id];
-              const isConfirmingVeto = confirmVetoId === res.id;
 
               const statusText =
                 evaluation.status === 'vetoed'
@@ -204,23 +194,22 @@ export function UnitedNationsSection() {
 
               const statusClass =
                 evaluation.status === 'passed'
-                  ? 'text-emerald-700 dark:text-emerald-400'
+                  ? 'text-[var(--success)]'
                   : evaluation.status === 'vetoed' || evaluation.status === 'rejected'
-                    ? 'text-rose-700 dark:text-rose-400'
+                    ? 'text-[var(--danger)]'
                     : 'text-[var(--accent-primary)]';
 
               return (
                 <article
                   key={res.id}
-                  className={`clean-card-interactive rounded-3xl p-5 space-y-4 ${
+                  className={`clean-card-interactive rounded-[20px] p-5 space-y-4 ${
                     evaluation.status === 'vetoed'
-                      ? 'border-rose-500/40'
+                      ? 'border-[var(--danger-border)]'
                       : evaluation.status === 'passed'
-                        ? 'border-emerald-500/40'
+                        ? 'border-[var(--success-border)]'
                         : ''
                   }`}
                 >
-                  {/* Card Top Metadata */}
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       {author && (
@@ -247,18 +236,19 @@ export function UnitedNationsSection() {
                     </div>
                   </div>
 
-                  {/* Resolution Title & Body */}
                   <div className="space-y-1.5">
-                    <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
+                    <h3 className="text-base sm:text-lg font-bold font-display text-[var(--text-primary)]">
                       {res.title}
                     </h3>
-                    <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-                      {res.description}
-                    </p>
+                    {res.description && (
+                      <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                        {res.description}
+                      </p>
+                    )}
                   </div>
 
-                  {/* 3-Member Stance Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  {/* Hairline Stance Row (no nested cards) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x rtl:sm:divide-x-reverse divide-[var(--border-subtle)] rounded-2xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] overflow-hidden">
                     {members.map((m) => {
                       const isVetoer = res.vetoedBy === m.id;
                       const choice = res.votes[m.id];
@@ -270,17 +260,17 @@ export function UnitedNationsSection() {
                             ? 'صوّت: لا'
                             : 'لم يصوّت بعد';
                       const stanceColor = isVetoer
-                        ? 'text-rose-700 dark:text-rose-400'
+                        ? 'text-[var(--danger)]'
                         : choice === 'yes'
-                          ? 'text-emerald-700 dark:text-emerald-400'
+                          ? 'text-[var(--success)]'
                           : choice === 'no'
-                            ? 'text-rose-600 dark:text-rose-300'
+                            ? 'text-[var(--danger)]'
                             : 'text-[var(--text-faint)]';
 
                       return (
                         <div
                           key={m.id}
-                          className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
                         >
                           <span className="font-medium text-[var(--text-secondary)] truncate">
                             {m.name}
@@ -298,43 +288,44 @@ export function UnitedNationsSection() {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        aria-pressed={myVote === 'yes'}
                         disabled={Boolean(res.vetoedBy)}
                         onClick={() => voteResolution(res.id, 'yes')}
-                        className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                        className={`min-h-[44px] px-4 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                           myVote === 'yes'
-                            ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-700 dark:text-emerald-300'
+                            ? 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
                             : 'btn-surface-pill'
                         }`}
                       >
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-4 h-4" />
                         <span>نعم</span>
-                        <span className="font-mono-nums text-[11px] opacity-80">
+                        <span className="font-mono-nums text-xs opacity-85">
                           ({evaluation.yesCount})
                         </span>
                       </button>
 
                       <button
                         type="button"
+                        aria-pressed={myVote === 'no'}
                         disabled={Boolean(res.vetoedBy)}
                         onClick={() => voteResolution(res.id, 'no')}
-                        className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                        className={`min-h-[44px] px-4 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                           myVote === 'no'
-                            ? 'bg-rose-500/15 border-rose-500/60 text-rose-700 dark:text-rose-300'
+                            ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
                             : 'btn-surface-pill'
                         }`}
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                         <span>لا</span>
-                        <span className="font-mono-nums text-[11px] opacity-80">
+                        <span className="font-mono-nums text-xs opacity-85">
                           ({evaluation.noCount})
                         </span>
                       </button>
                     </div>
 
-                    {/* Veto Action Area (1 per month per member) */}
                     <div className="flex items-center gap-2">
                       {res.vetoedBy ? (
-                        <span className="text-xs text-rose-700 dark:text-rose-400 font-semibold flex items-center gap-1.5">
+                        <span className="text-xs text-[var(--danger)] font-semibold flex items-center gap-1.5">
                           <ShieldAlert className="w-4 h-4" />
                           <span>أُلغي بحق النقض ({vetoMember?.name})</span>
                         </span>
@@ -342,35 +333,18 @@ export function UnitedNationsSection() {
                         <button
                           type="button"
                           disabled
-                          className="min-h-[38px] px-3 rounded-xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] text-xs text-[var(--text-faint)] cursor-not-allowed flex items-center gap-1.5"
+                          className="min-h-[44px] px-3.5 rounded-xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] text-xs text-[var(--text-faint)] cursor-not-allowed flex items-center gap-1.5"
                         >
-                          <ShieldAlert className="w-3.5 h-3.5" />
+                          <ShieldAlert className="w-4 h-4" />
                           <span>استُنفد الفيتو الشهري</span>
                         </button>
-                      ) : isConfirmingVeto ? (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleConfirmVeto(res.id)}
-                            className="min-h-[38px] px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-colors whitespace-nowrap"
-                          >
-                            تأكيد الفيتو الشهري
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmVetoId(null)}
-                            className="btn-surface-pill min-h-[38px] px-3 rounded-xl text-xs font-semibold"
-                          >
-                            تراجع
-                          </button>
-                        </div>
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setConfirmVetoId(res.id)}
-                          className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/10 border border-rose-500/40 hover:bg-rose-500/20 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                          onClick={() => setVetoTargetId(res.id)}
+                          className="min-h-[44px] px-4 rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] hover:opacity-90 text-xs font-semibold text-[var(--danger)] flex items-center gap-1.5 transition-colors whitespace-nowrap"
                         >
-                          <ShieldAlert className="w-3.5 h-3.5" />
+                          <ShieldAlert className="w-4 h-4" />
                           <span>حق النقض (فيتو)</span>
                         </button>
                       )}
@@ -383,6 +357,38 @@ export function UnitedNationsSection() {
         )}
       </section>
 
+      {/* Modal: Confirm Monthly Veto */}
+      <ActionModal
+        open={Boolean(vetoTargetResolution)}
+        onClose={() => setVetoTargetId(null)}
+        title="تأكيد استخدام حق النقض (الفيتو)"
+        subtitle={`لديك فيتو واحد فقط خلال شهر ${ACTIVE_MONTH_KEY}`}
+      >
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-[var(--danger-soft)] border border-[var(--danger-border)] p-4 text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed">
+            سيتم رفض القرار <strong className="font-bold">«{vetoTargetResolution?.title}»</strong> فوراً وإلغاء نتيجة التصويت، ولن تتمكن من استخدام الفيتو مجدداً حتى الشهر القادم.
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleConfirmVeto}
+              className="flex-1 min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold flex items-center justify-center gap-2"
+            >
+              <ShieldAlert className="w-4 h-4" />
+              <span>تأكيد الفيتو الشهري</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setVetoTargetId(null)}
+              className="btn-surface-pill min-h-[44px] px-4 rounded-xl text-xs font-semibold"
+            >
+              تراجع
+            </button>
+          </div>
+        </div>
+      </ActionModal>
+
       {/* Pop-up Modal: Propose New Resolution */}
       <ActionModal
         open={showProposalModal}
@@ -390,9 +396,12 @@ export function UnitedNationsSection() {
         title="طرح قرار أو اقتراح جديد في الأمم المتحدة"
         subtitle={`مقدّم الاقتراح: ${activeMember.name} · يُسجّل تصويتك المبدئي تلقائياً بـ (نعم)`}
       >
-        <form onSubmit={handleProposeSubmit} className="space-y-3.5">
+        <form onSubmit={handleProposeSubmit} className="space-y-4">
           <div>
-            <label htmlFor="un-title" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="un-title"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+            >
               عنوان القرار أو الاقتراح
             </label>
             <input
@@ -403,12 +412,15 @@ export function UnitedNationsSection() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="مثال: تحديد موعد اجتماع التداول الأسبوعي..."
-              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="un-desc" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="un-desc"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+            >
               التفاصيل وبنود الاقتراح
             </label>
             <textarea
@@ -417,21 +429,21 @@ export function UnitedNationsSection() {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="اشرح تفاصيل القرار ليصوّت عليه البقية بـ نعم أو لا..."
-              className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg p-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
+              className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl p-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
             />
           </div>
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="btn-cta-emerald flex-1 min-h-[42px] rounded-lg text-sm font-bold"
+              className="btn-cta-emerald flex-1 min-h-[44px] rounded-xl text-sm font-bold"
             >
               طرح القرار للتصويت
             </button>
             <button
               type="button"
               onClick={() => setShowProposalModal(false)}
-              className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
+              className="btn-surface-pill min-h-[44px] px-4 rounded-xl text-xs font-semibold"
             >
               إلغاء
             </button>

@@ -43,7 +43,10 @@ export function MarkerGlyph({
         <svg {...common}>
           <path d="M4 10h12v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-5z" />
           <path d="M16 11h2a2 2 0 0 1 0 4h-2" />
-          <path d="M8 6.5c0-1 1-1.5 1-2.5M12 6.5c0-1 1-1.5 1-2.5" strokeWidth={1.7} />
+          <path
+            d="M8 6.5c0-1 1-1.5 1-2.5M12 6.5c0-1 1-1.5 1-2.5"
+            strokeWidth={1.7}
+          />
         </svg>
       );
     case 'shop':
@@ -134,7 +137,9 @@ export function MarkerCategoryPicker({
         role="radiogroup"
         aria-label="نوع الأيقونة أو المؤشر"
         className={`grid ${
-          compact ? 'grid-cols-4 sm:grid-cols-6 gap-1.5' : 'grid-cols-3 sm:grid-cols-4 gap-1.5'
+          compact
+            ? 'grid-cols-3 sm:grid-cols-6 gap-1.5'
+            : 'grid-cols-3 sm:grid-cols-4 gap-1.5'
         }`}
       >
         {SELECTABLE_MARKER_CATEGORIES.map((cat) => {
@@ -170,7 +175,7 @@ export function MarkerCategoryPicker({
                 color={activeOwnerColor}
                 className="w-4 h-4 shrink-0"
               />
-              <span className="text-[10px] font-semibold leading-tight text-center whitespace-nowrap">
+              <span className="text-xs font-semibold leading-tight text-center whitespace-nowrap">
                 {cat.label}
               </span>
             </button>
@@ -179,8 +184,8 @@ export function MarkerCategoryPicker({
       </div>
 
       {value === 'home' && (
-        <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl p-2 space-y-1.5">
-          <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">
+        <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl p-2.5 space-y-2">
+          <span className="block text-xs font-semibold text-[var(--text-secondary)]">
             صاحب المنزل:
           </span>
           <div className="grid grid-cols-3 gap-1.5">
@@ -192,19 +197,17 @@ export function MarkerCategoryPicker({
                   key={member.id}
                   type="button"
                   onClick={() => onOwnerChange(member.id)}
-                  className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  className={`min-h-[44px] px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                     selected
                       ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
                       : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                   style={
-                    selected
-                      ? { borderColor: member.accentColor }
-                      : undefined
+                    selected ? { borderColor: member.accentColor } : undefined
                   }
                 >
                   <span
-                    className="w-2 h-2 rounded-full shrink-0"
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: member.accentColor }}
                   />
                   <span>{shortName}</span>

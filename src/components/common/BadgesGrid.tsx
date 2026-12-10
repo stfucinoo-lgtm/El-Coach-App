@@ -1,9 +1,11 @@
 import {
   Award,
+  Check,
   Compass,
   Feather,
   Flame,
   Landmark,
+  Lock,
   ShieldAlert,
   Target,
   Trophy,
@@ -25,34 +27,34 @@ const TIER_STYLES: Record<
   { border: string; iconBg: string; iconColor: string; accentText: string }
 > = {
   gold: {
-    border: 'border-amber-500/40 bg-amber-500/10',
-    iconBg: 'bg-amber-500/15',
-    iconColor: 'text-amber-700 dark:text-amber-400',
-    accentText: 'text-amber-700 dark:text-amber-300',
+    border: 'border-[var(--gold-border)] bg-[var(--gold-soft)]',
+    iconBg: 'bg-[var(--gold-soft)]',
+    iconColor: 'text-[var(--gold)]',
+    accentText: 'text-[var(--gold)]',
   },
   emerald: {
-    border: 'border-emerald-500/40 bg-emerald-500/10',
-    iconBg: 'bg-emerald-500/15',
-    iconColor: 'text-emerald-700 dark:text-emerald-400',
-    accentText: 'text-emerald-700 dark:text-emerald-300',
+    border: 'border-[var(--success-border)] bg-[var(--success-soft)]',
+    iconBg: 'bg-[var(--success-soft)]',
+    iconColor: 'text-[var(--success)]',
+    accentText: 'text-[var(--success)]',
   },
   sky: {
-    border: 'border-sky-500/40 bg-sky-500/10',
-    iconBg: 'bg-sky-500/15',
-    iconColor: 'text-sky-700 dark:text-sky-400',
-    accentText: 'text-sky-700 dark:text-sky-300',
+    border: 'border-[var(--info-border)] bg-[var(--info-soft)]',
+    iconBg: 'bg-[var(--info-soft)]',
+    iconColor: 'text-[var(--info)]',
+    accentText: 'text-[var(--info)]',
   },
   amber: {
-    border: 'border-amber-500/40 bg-amber-500/10',
-    iconBg: 'bg-amber-500/15',
-    iconColor: 'text-amber-700 dark:text-amber-400',
-    accentText: 'text-amber-700 dark:text-amber-300',
+    border: 'border-[var(--warning-border)] bg-[var(--warning-soft)]',
+    iconBg: 'bg-[var(--warning-soft)]',
+    iconColor: 'text-[var(--warning)]',
+    accentText: 'text-[var(--warning)]',
   },
   violet: {
-    border: 'border-indigo-500/40 bg-indigo-500/10',
-    iconBg: 'bg-indigo-500/15',
-    iconColor: 'text-indigo-700 dark:text-indigo-400',
-    accentText: 'text-indigo-700 dark:text-indigo-300',
+    border: 'border-[var(--info-border)] bg-[var(--info-soft)]',
+    iconBg: 'bg-[var(--info-soft)]',
+    iconColor: 'text-[var(--info)]',
+    accentText: 'text-[var(--info)]',
   },
 };
 
@@ -73,7 +75,7 @@ export function BadgesGrid({
   if (compact) {
     if (earned.length === 0) {
       return (
-        <div className="text-[11px] text-[var(--text-faint)] flex items-center gap-1.5">
+        <div className="text-xs text-[var(--text-faint)] flex items-center gap-1.5">
           <Award className="w-3.5 h-3.5 text-[var(--text-faint)] shrink-0" />
           <span>لم تُفتح أوسمة بعد</span>
         </div>
@@ -88,9 +90,9 @@ export function BadgesGrid({
             <span
               key={badge.id}
               title={badge.subtitle}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${tone.border} ${tone.accentText}`}
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-xs font-semibold ${tone.border} ${tone.accentText}`}
             >
-              <Icon className={`w-3 h-3 shrink-0 ${tone.iconColor}`} />
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${tone.iconColor}`} />
               <span>{badge.title}</span>
             </span>
           );
@@ -108,32 +110,32 @@ export function BadgesGrid({
           return (
             <div
               key={badge.id}
-              className={`isolate min-w-[195px] shrink-0 rounded-2xl border p-3 flex items-center gap-2.5 transition-colors ${
+              className={`isolate min-w-[210px] shrink-0 rounded-[16px] border p-3 flex items-center gap-3 transition-colors ${
                 badge.earned
                   ? tone.border
                   : 'border-[var(--border-subtle)] bg-[var(--bg-surface-soft)]'
               }`}
             >
               <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
                   badge.earned ? tone.iconBg : 'bg-[var(--bg-chip)]'
                 }`}
               >
-                <Icon
-                  className={`w-4 h-4 ${
-                    badge.earned ? tone.iconColor : 'text-[var(--text-faint)]'
-                  }`}
-                />
+                {badge.earned ? (
+                  <Icon className={`w-4 h-4 ${tone.iconColor}`} />
+                ) : (
+                  <Lock className="w-4 h-4 text-[var(--text-faint)]" />
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <div
-                  className={`text-xs font-bold whitespace-nowrap ${
+                  className={`text-xs font-bold whitespace-nowrap truncate ${
                     badge.earned ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   {badge.title}
                 </div>
-                <div className="text-[10px] font-mono-nums text-[var(--text-faint)] whitespace-nowrap mt-0.5">
+                <div className="text-xs font-mono-nums text-[var(--text-faint)] whitespace-nowrap mt-0.5">
                   {badge.metricLabel}
                 </div>
               </div>
@@ -153,7 +155,7 @@ export function BadgesGrid({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
         {badges.map((badge) => {
           const Icon = BADGE_ICONS[badge.id];
           const tone = TIER_STYLES[badge.tier];
@@ -161,14 +163,14 @@ export function BadgesGrid({
           return (
             <div
               key={badge.id}
-              className={`isolate rounded-2xl border p-3 flex items-start gap-3 ${
+              className={`isolate rounded-[16px] border p-3 flex items-start gap-3 ${
                 badge.earned
                   ? tone.border
                   : 'border-[var(--border-subtle)] bg-[var(--bg-surface-soft)]'
               }`}
             >
               <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
                   badge.earned ? tone.iconBg : 'bg-[var(--bg-chip)]'
                 }`}
               >
@@ -178,7 +180,7 @@ export function BadgesGrid({
                   }`}
                 />
               </div>
-              <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <h4
                     className={`text-xs font-bold truncate ${
@@ -188,17 +190,27 @@ export function BadgesGrid({
                     {badge.title}
                   </h4>
                   <span
-                    className={`text-[10px] font-semibold shrink-0 ${
+                    className={`inline-flex items-center gap-1 text-xs font-semibold shrink-0 ${
                       badge.earned ? tone.accentText : 'text-[var(--text-faint)]'
                     }`}
                   >
-                    {badge.earned ? 'مكتسب' : 'مقفل'}
+                    {badge.earned ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>مكتسب</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-3 h-3" />
+                        <span>مقفل</span>
+                      </>
+                    )}
                   </span>
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+                <p className="text-xs text-[var(--text-muted)] leading-snug">
                   {badge.subtitle}
                 </p>
-                <div className="text-[11px] font-mono-nums text-[var(--text-secondary)] pt-0.5">
+                <div className="text-xs font-mono-nums text-[var(--text-secondary)]">
                   {badge.metricLabel}
                 </div>
               </div>

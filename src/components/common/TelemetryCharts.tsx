@@ -7,6 +7,7 @@ interface SparklineCurveProps {
   color: string;
   height?: number;
   className?: string;
+  caption?: string;
 }
 
 export function SparklineCurve({
@@ -14,6 +15,7 @@ export function SparklineCurve({
   color,
   height = 42,
   className = '',
+  caption,
 }: SparklineCurveProps) {
   const gradId = useId();
   const safeValues =
@@ -52,43 +54,53 @@ export function SparklineCurve({
   const lastTopPct = (lastPt.y / height) * 100;
 
   return (
-    <div
-      dir="ltr"
-      aria-hidden="true"
-      className={`relative select-none ${className}`}
-      style={{ height }}
-    >
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        className="w-full h-full overflow-visible block"
+    <div className="space-y-1.5">
+      <div
+        dir="ltr"
+        aria-hidden="true"
+        className={`relative select-none ${className}`}
+        style={{ height }}
       >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.26" />
-            <stop offset="100%" stopColor={color} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <path d={areaPath} fill={`url(#${gradId})`} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={color}
-          strokeWidth="2.2"
-          vectorEffect="non-scaling-stroke"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="none"
+          className="w-full h-full overflow-visible block"
+        >
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity="0.24" />
+              <stop offset="100%" stopColor={color} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={areaPath} fill={`url(#${gradId})`} />
+          <path
+            d={linePath}
+            fill="none"
+            stroke={color}
+            strokeWidth="2.2"
+            vectorEffect="non-scaling-stroke"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <span
+          className="absolute w-2 h-2 rounded-full -translate-x-1/2 -translate-y-1/2 shadow-sm"
+          style={{
+            left: '100%',
+            top: `${lastTopPct}%`,
+            backgroundColor: color,
+            boxShadow: `0 0 8px ${color}88`,
+          }}
         />
-      </svg>
-      <span
-        className="absolute w-2 h-2 rounded-full -translate-x-1/2 -translate-y-1/2 shadow-sm"
-        style={{
-          left: '100%',
-          top: `${lastTopPct}%`,
-          backgroundColor: color,
-          boxShadow: `0 0 8px ${color}88`,
-        }}
-      />
+      </div>
+      {caption && (
+        <div className="flex items-center justify-between text-xs text-[var(--text-faint)] font-mono-nums">
+          <span>{caption}</span>
+          <span>
+            {min.toLocaleString('en-US')} – {max.toLocaleString('en-US')}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -112,7 +124,7 @@ export function SquadComparisonBars({ entries }: SquadComparisonBarsProps) {
         const pct = value > 0 ? Math.max(18, Math.round((value / maxVal) * 100)) : 14;
         return (
           <div key={member.id} className="group flex flex-col items-center gap-2">
-            <span className="text-[11px] font-bold font-mono-nums text-[var(--text-primary)]">
+            <span className="text-xs font-bold font-mono-nums tabular-nums text-[var(--text-primary)]">
               {value.toLocaleString('en-US')} {unitLabel}
             </span>
             <div className="w-full max-w-[44px] h-20 rounded-full bg-[var(--bg-chip)] border border-[var(--border-subtle)] p-1 flex flex-col justify-end overflow-hidden transition-transform duration-200 group-hover:scale-[1.04]">
@@ -132,7 +144,7 @@ export function SquadComparisonBars({ entries }: SquadComparisonBarsProps) {
                 size="sm"
                 rounded="full"
               />
-              <span className="text-[11px] font-semibold text-[var(--text-secondary)] truncate">
+              <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
                 {member.name.split(' ')[0]}
               </span>
             </div>
@@ -156,10 +168,7 @@ export function ActivityDotMatrix({
 }: ActivityDotMatrixProps) {
   const clampedActive = Math.max(0, Math.min(totalDots, activeCount));
   return (
-    <div
-      aria-hidden="true"
-      className="grid grid-cols-8 gap-1.5"
-    >
+    <div aria-hidden="true" className="grid grid-cols-8 gap-1.5">
       {Array.from({ length: totalDots }).map((_, idx) => {
         const lit = idx < clampedActive;
         const secondary = !lit && idx < clampedActive + 4 && activeCount > 0;

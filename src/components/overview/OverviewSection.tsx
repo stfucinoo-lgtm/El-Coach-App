@@ -6,10 +6,9 @@ import {
   Check,
   Edit3,
   ImagePlus,
-  Moon,
+  MoreHorizontal,
   Plus,
   RotateCcw,
-  Sun,
   Trash2,
   UserRound,
   Wallet,
@@ -25,6 +24,7 @@ import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { PostFeedCard } from '../common/PostFeedCard';
 import { StoryViewerModal } from '../common/StoryViewerModal';
+import { EmptyState } from '../ui/StudioPrimitives';
 import { MonthlyWrappedCard } from './MonthlyWrappedCard';
 
 const PRESENCE_OPTIONS: PresenceCode[] = [
@@ -47,11 +47,11 @@ const PRESET_MEDIA_IMAGES = [
 ];
 
 interface OverviewSectionProps {
-  theme: AppTheme;
-  onToggleTheme: () => void;
+  theme?: AppTheme;
+  onToggleTheme?: () => void;
 }
 
-export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) {
+export function OverviewSection(_props: OverviewSectionProps) {
   const {
     members,
     activeMember,
@@ -75,16 +75,14 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
     resetDemoData,
   } = useClub();
 
-  // Status modal state
+  const [showMoreActions, setShowMoreActions] = useState(false);
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [draftPresence, setDraftPresence] = useState<PresenceCode>(activeMember.presence);
   const [customInput, setCustomInput] = useState(activeMember.customStatus);
 
-  // 2-option avatar menu (Profile vs Instant Story)
   const [menuMemberId, setMenuMemberId] = useState<MemberId | null>(null);
   const [storyMemberId, setStoryMemberId] = useState<MemberId | null>(null);
 
-  // Feed post composer modal
   const [showPostModal, setShowPostModal] = useState(false);
   const [postTitle, setPostTitle] = useState('');
   const [postBody, setPostBody] = useState('');
@@ -92,7 +90,6 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
   const [postUploading, setPostUploading] = useState(false);
   const [postUploadError, setPostUploadError] = useState<string | null>(null);
 
-  // 24h Story (Instant Snap) composer modal
   const [showSnapModal, setShowSnapModal] = useState(false);
   const [snapCaption, setSnapCaption] = useState('');
   const [snapDistrict, setSnapDistrict] = useState(districts[0]?.loreName ?? 'ولاية وهران');
@@ -100,7 +97,6 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
   const [snapUploading, setSnapUploading] = useState(false);
   const [snapUploadError, setSnapUploadError] = useState<string | null>(null);
 
-  // Post & Comment image zoom lightbox
   const [zoomTarget, setZoomTarget] = useState<
     | { kind: 'post'; id: string; author?: Member }
     | { kind: 'comment'; id: string; author?: Member }
@@ -135,6 +131,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
       : undefined;
 
   const handleOpenStatusModal = () => {
+    setShowMoreActions(false);
     setDraftPresence(activeMember.presence);
     setCustomInput(activeMember.customStatus);
     setShowStatusModal(true);
@@ -212,12 +209,12 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
 
   return (
     <div className="space-y-5">
-      {/* 1. Top Member Bar: Live Status (Messenger Dot) + Personal Wallet Balance (DA) */}
+      {/* 1. Calm Studio Pulse Strip: 48px Avatars + 12px Status + Secondary Balance + 1 Primary CTA + Overflow */}
       <section
         aria-label="حالة الثلاثي ومحافظهم الشخصية"
-        className="clean-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        className="clean-card rounded-[20px] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
       >
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-5 flex-1">
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-4 flex-1">
           {orderedPulseMembers.map((m) => {
             const isSelf = m.id === activeMember.id;
             const pMeta = PRESENCE_META[m.presence];
@@ -231,13 +228,9 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                 type="button"
                 onClick={() => setMenuMemberId(m.id)}
                 aria-label={`خيارات ${firstName}: الملف الشخصي أو اللحظة الفورية`}
-                className="group rounded-2xl bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary-border)] px-2.5 py-3 flex flex-col items-center gap-1.5 text-center transition-all"
+                className="group rounded-[16px] bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary-border)] px-2.5 py-3 flex flex-col items-center gap-2 text-center transition-all"
               >
-                <span className="max-w-full truncate rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-                  {noteText}
-                </span>
-
-                <div className="relative transition-transform duration-150 group-hover:scale-105 my-0.5">
+                <div className="relative transition-transform duration-150 group-hover:scale-105">
                   <MemberAvatar
                     name={m.name}
                     avatarUrl={m.avatarUrl}
@@ -256,17 +249,15 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                   )}
                 </div>
 
-                <div className="space-y-0.5 min-w-0 w-full">
-                  <div className="text-xs font-bold text-[var(--text-primary)] truncate">
+                <div className="space-y-1 min-w-0 w-full">
+                  <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
                     {isSelf ? `أنت (${firstName})` : firstName}
                   </div>
-                  <div className={`text-[10px] font-semibold truncate ${pMeta.colorClass}`}>
-                    {pMeta.label}
+                  <div className="max-w-full truncate text-xs text-[var(--text-secondary)]">
+                    {noteText}
                   </div>
-                  <div className="inline-flex items-center justify-center gap-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] font-bold font-mono-nums text-[var(--text-primary)] mt-0.5">
-                    <Wallet className="w-2.5 h-2.5 text-[var(--accent-primary)] shrink-0" />
-                    <span>{m.personalBalance.toLocaleString('en-US')}</span>
-                    <span className="text-[9px] font-normal text-[var(--text-muted)]">DA</span>
+                  <div className="text-xs font-mono-nums text-[var(--text-faint)] truncate">
+                    {m.personalBalance.toLocaleString('en-US')} DA
                   </div>
                 </div>
               </button>
@@ -274,68 +265,89 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
           })}
         </div>
 
-        {/* Quick Controls */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0 border-t lg:border-t-0 lg:border-r border-[var(--border-subtle)] pt-3 lg:pt-0 lg:pr-4">
+        {/* Single Primary Action + Secondary Overflow Menu */}
+        <div className="relative flex items-center justify-end gap-2 shrink-0 border-t lg:border-t-0 lg:border-r border-[var(--border-subtle)] pt-3 lg:pt-0 lg:pr-4">
           <button
             type="button"
-            onClick={onToggleTheme}
-            aria-label={theme === 'light' ? 'التبديل للوضع الداكن' : 'التبديل للوضع الفاتح'}
-            className="min-h-[40px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            onClick={() => setShowPostModal(true)}
+            className="flex-1 lg:flex-initial min-h-[44px] lg:min-h-[38px] px-4 rounded-full btn-cta-emerald text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
-            {theme === 'light' ? (
-              <>
-                <Moon className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                <span>ليلي</span>
-              </>
-            ) : (
-              <>
-                <Sun className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                <span>نهاري</span>
-              </>
-            )}
+            <Plus className="w-4 h-4" />
+            <span>منشور جديد</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setShowSnapModal(true)}
-            className="min-h-[40px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            onClick={() => setShowMoreActions((prev) => !prev)}
+            aria-label="خيارات إضافية"
+            aria-expanded={showMoreActions}
+            className="w-11 h-11 lg:w-10 lg:h-10 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
           >
-            <Camera className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-            <span>لحظة (24س)</span>
+            <MoreHorizontal className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={handleOpenStatusModal}
-            className="min-h-[40px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            <span>تحديث حالتي</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={resetDemoData}
-            aria-label="إعادة ضبط"
-            title="إعادة ضبط البيانات"
-            className="min-h-[40px] px-3 rounded-full text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1 whitespace-nowrap"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>إعادة ضبط</span>
-          </button>
+          {showMoreActions && (
+            <>
+              <div
+                aria-hidden="true"
+                onClick={() => setShowMoreActions(false)}
+                className="fixed inset-0 z-20"
+              />
+              <div
+                role="menu"
+                aria-label="إجراءات سريعة"
+                className="animate-sheet-up absolute top-full left-0 mt-2 w-52 z-30 liquid-glass rounded-[16px] p-1.5 space-y-1"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleOpenStatusModal}
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                >
+                  <Edit3 className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <span>تحديث حالتي</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreActions(false);
+                    setShowSnapModal(true);
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                >
+                  <Camera className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <span>لحظة فورية (24س)</span>
+                </button>
+                <div className="border-t border-[var(--border-subtle)] my-1" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreActions(false);
+                    resetDemoData();
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                >
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span>إعادة ضبط</span>
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </section>
 
-      {/* 2. Open Instagram / Facebook Style Scrollable Social Feed */}
+      {/* 2. Clean Scrollable Social Feed */}
       <div className="max-w-2xl mx-auto w-full space-y-4">
         <section aria-label="منشورات الثلاثي" className="space-y-4">
-          {/* Quick Inline Composer Prompt */}
-          <div className="clean-card rounded-3xl p-4 flex items-center gap-3">
+          {/* Slim Composer Row (Avatar + Input Trigger + Photo Icon) */}
+          <div className="clean-card rounded-[20px] p-3.5 sm:p-4 flex items-center gap-3">
             <MemberAvatar
               name={activeMember.name}
               avatarUrl={activeMember.avatarUrl}
               accentColor={activeMember.accentColor}
-              size="md"
+              size="sm"
               rounded="full"
               presence={activeMember.presence}
             />
@@ -344,34 +356,34 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
               onClick={() => setShowPostModal(true)}
               className="flex-1 min-h-[44px] rounded-full bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] px-4 text-right text-xs sm:text-sm text-[var(--text-muted)] transition-colors"
             >
-              ماذا تريد أن تشارك مع الثلاثي يا {activeMember.name.split(' ')[0]}؟
+              ماذا تريد أن تشارك يا {activeMember.name.split(' ')[0]}؟
             </button>
             <button
               type="button"
               onClick={() => setShowPostModal(true)}
-              className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              aria-label="إضافة صورة ومنشور"
+              className="w-11 h-11 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
             >
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">منشور جديد</span>
-              <span className="sm:hidden">نشر</span>
+              <ImagePlus className="w-4 h-4 text-[var(--accent-primary)]" />
             </button>
           </div>
 
-          {/* Feed Cards */}
           {sortedPosts.length === 0 ? (
-            <div className="clean-card border-dashed rounded-3xl p-8 text-center space-y-3">
-              <p className="text-xs text-[var(--text-muted)]">
-                لا توجد منشورات بعد — شارك أول منشور أو صورة في الصفحة الرئيسية.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowPostModal(true)}
-                className="min-h-[40px] px-4 rounded-full btn-cta-emerald text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" />
-                <span>نشر أول منشور</span>
-              </button>
-            </div>
+            <EmptyState
+              icon={Plus}
+              title="لا توجد منشورات بعد"
+              description="شارك أول منشور أو صورة في الصفحة الرئيسية ليظهر للثلاثي."
+              action={
+                <button
+                  type="button"
+                  onClick={() => setShowPostModal(true)}
+                  className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>نشر أول منشور</span>
+                </button>
+              }
+            />
           ) : (
             <div className="space-y-4">
               {sortedPosts.map((post) => {
@@ -411,7 +423,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
         />
       </div>
 
-      {/* Modal 1: 2-Option Avatar Menu (Profile vs 24h Instant Story) */}
+      {/* Modal 1: 2-Option Avatar Menu */}
       <ActionModal
         open={Boolean(menuMember)}
         onClose={() => setMenuMemberId(null)}
@@ -436,19 +448,19 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                   setStoryMemberId(targetId);
                 }
               }}
-              className="w-full min-h-[54px] px-4 py-3 rounded-2xl btn-cta-emerald flex items-center justify-between gap-3 text-right"
+              className="w-full min-h-[56px] px-4 py-3 rounded-[16px] btn-cta-emerald flex items-center justify-between gap-3 text-right"
             >
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-black/15 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-[12px] bg-black/15 flex items-center justify-center shrink-0">
                   <Camera className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="text-sm font-bold">
                     {menuMember.id === activeMember.id && menuMemberStories.length === 0
-                      ? 'إضافة لحظة فورية (Instant · 24 ساعة)'
+                      ? 'إضافة لحظة فورية (24 ساعة)'
                       : 'عرض اللحظة الفورية (Instant)'}
                   </div>
-                  <div className="text-[11px] opacity-85">
+                  <div className="text-xs opacity-90">
                     {menuMemberStories.length > 0
                       ? `${menuMemberStories.length} قصة متاحة خلال آخر 24 ساعة`
                       : 'تختفي تلقائياً بعد 24 ساعة'}
@@ -465,17 +477,17 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                 setMenuMemberId(null);
                 openMemberProfile(targetId);
               }}
-              className="w-full min-h-[54px] px-4 py-3 rounded-2xl btn-surface-pill flex items-center justify-between gap-3 text-right"
+              className="w-full min-h-[56px] px-4 py-3 rounded-[16px] btn-surface-pill flex items-center justify-between gap-3 text-right"
             >
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[var(--bg-chip)] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-[12px] bg-[var(--bg-chip)] flex items-center justify-center shrink-0">
                   <UserRound className="w-4 h-4 text-[var(--accent-primary)]" />
                 </div>
                 <div>
                   <div className="text-sm font-bold text-[var(--text-primary)]">
                     دخول الملف الشخصي
                   </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
+                  <div className="text-xs text-[var(--text-muted)]">
                     عرض منشورات {menuMember.name.split(' ')[0]} وأوسمته ومعلوماته
                   </div>
                 </div>
@@ -497,7 +509,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
         onAddStory={() => setShowSnapModal(true)}
       />
 
-      {/* Modal 3: Post & Comment Image Zoom Lightbox (Double-tap to Like) */}
+      {/* Modal 3: Post & Comment Image Zoom Lightbox */}
       <ImageLightboxModal
         open={Boolean(zoomedPost?.imageUrl || zoomedComment?.imageUrl)}
         onClose={() => setZoomTarget(null)}
@@ -562,7 +574,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
         }
       />
 
-      {/* Modal 4: Create New Post Directly on Home */}
+      {/* Modal 4: Create New Post */}
       <ActionModal
         open={showPostModal}
         onClose={() => setShowPostModal(false)}
@@ -578,7 +590,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             value={postTitle}
             onChange={(e) => setPostTitle(e.target.value)}
             placeholder="عنوان المنشور أو اليومية"
-            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] outline-none"
+            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-[12px] px-3.5 text-sm text-[var(--text-primary)] outline-none"
           />
           <textarea
             required
@@ -587,7 +599,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             value={postBody}
             onChange={(e) => setPostBody(e.target.value)}
             placeholder="اكتب التفاصيل التي تظهر في الصفحة الرئيسية للثلاثي..."
-            className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl p-3.5 text-sm text-[var(--text-primary)] outline-none"
+            className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-[12px] p-3.5 text-sm text-[var(--text-primary)] outline-none"
           />
 
           <div className="space-y-2.5">
@@ -596,7 +608,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                 إرفاق صورة (اختياري)
               </span>
               <div className="flex items-center gap-2">
-                <label className="btn-surface-pill min-h-[36px] px-3 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+                <label className="btn-surface-pill min-h-[40px] px-3 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer">
                   <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>{postUploading ? 'جاري المعالجة...' : 'رفع صورة'}</span>
                   <input
@@ -614,7 +626,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                       setPostImage('');
                       setPostUploadError(null);
                     }}
-                    className="min-h-[36px] px-3 rounded-full bg-rose-500/12 border border-rose-500/35 text-xs text-rose-600 dark:text-rose-300 flex items-center gap-1"
+                    className="min-h-[40px] px-3 rounded-full bg-[var(--danger-soft)] border border-[var(--danger-border)] text-xs text-[var(--danger)] flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>إزالة</span>
@@ -624,10 +636,11 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             </div>
 
             {postImage && (
-              <div className="aspect-[16/9] rounded-xl overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]">
+              <div className="aspect-[16/10] rounded-[12px] overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]">
                 <img
                   src={postImage}
                   alt="معاينة صورة المنشور"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -643,7 +656,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                     setPostImage(img.url);
                     setPostUploadError(null);
                   }}
-                  className={`px-3 py-1 rounded-full border text-[11px] font-medium ${
+                  className={`min-h-[36px] px-3 py-1 rounded-full border text-xs font-medium ${
                     postImage === img.url
                       ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
                       : 'btn-surface-pill'
@@ -657,7 +670,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             {postUploadError && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+                className="flex items-center gap-2 rounded-[12px] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)]"
               >
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{postUploadError}</span>
@@ -669,7 +682,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             <button
               type="submit"
               disabled={postUploading}
-              className="btn-cta-emerald flex-1 min-h-[44px] rounded-xl disabled:opacity-60 text-sm font-bold flex items-center justify-center gap-1.5"
+              className="btn-cta-emerald flex-1 min-h-[44px] rounded-[12px] disabled:opacity-60 text-sm font-bold flex items-center justify-center gap-1.5"
             >
               <Check className="w-4 h-4" />
               <span>نشر في الرئيسية</span>
@@ -677,7 +690,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             <button
               type="button"
               onClick={() => setShowPostModal(false)}
-              className="btn-surface-pill min-h-[44px] px-4 rounded-xl text-xs font-semibold"
+              className="btn-surface-pill min-h-[44px] px-4 rounded-[12px] text-xs font-semibold"
             >
               إلغاء
             </button>
@@ -685,7 +698,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
         </form>
       </ActionModal>
 
-      {/* Modal 5: Create 24h Ephemeral Story (Instant Snap) */}
+      {/* Modal 5: Create 24h Ephemeral Story */}
       <ActionModal
         open={showSnapModal}
         onClose={() => setShowSnapModal(false)}
@@ -693,10 +706,11 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
         subtitle={`باسم: ${activeMember.name}`}
       >
         <form onSubmit={handleSendSnap} className="space-y-3.5">
-          <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-[var(--bg-input)] border border-[var(--border-subtle)]">
+          <div className="aspect-[16/10] rounded-[16px] overflow-hidden bg-[var(--bg-input)] border border-[var(--border-subtle)]">
             <img
               src={snapImage}
               alt="معاينة القصة"
+              decoding="async"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
@@ -711,7 +725,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                   setSnapImage(preset.url);
                   setSnapUploadError(null);
                 }}
-                className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium ${
+                className={`min-h-[38px] px-3 py-1.5 rounded-[12px] border text-xs font-medium ${
                   snapImage === preset.url
                     ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
                     : 'btn-surface-pill'
@@ -720,7 +734,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                 {preset.label}
               </button>
             ))}
-            <label className="px-2.5 py-1.5 rounded-xl btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+            <label className="min-h-[38px] px-3 py-1.5 rounded-[12px] btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
               <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>{snapUploading ? 'جاري الضغط...' : 'رفع صورة'}</span>
               <input
@@ -736,7 +750,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
           {snapUploadError && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+              className="flex items-center gap-2 rounded-[12px] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)]"
             >
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{snapUploadError}</span>
@@ -747,7 +761,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             aria-label="المنطقة"
             value={snapDistrict}
             onChange={(e) => setSnapDistrict(e.target.value)}
-            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
+            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-[12px] px-3 text-sm text-[var(--text-primary)] outline-none"
           >
             {districts.length === 0 ? (
               <option value="ولاية وهران">ولاية وهران</option>
@@ -768,21 +782,21 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             value={snapCaption}
             onChange={(e) => setSnapCaption(e.target.value)}
             placeholder="تعليق سريع يظهر على قصتك..."
-            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
+            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-[12px] px-3 text-sm text-[var(--text-primary)] outline-none"
           />
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
               disabled={snapUploading}
-              className="flex-1 min-h-[42px] rounded-xl btn-cta-emerald disabled:opacity-60 text-sm font-bold"
+              className="flex-1 min-h-[44px] rounded-[12px] btn-cta-emerald disabled:opacity-60 text-sm font-bold"
             >
               نشر القصة (24 ساعة)
             </button>
             <button
               type="button"
               onClick={() => setShowSnapModal(false)}
-              className="min-h-[42px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
+              className="min-h-[44px] px-4 rounded-[12px] btn-surface-pill text-xs font-medium"
             >
               إلغاء
             </button>
@@ -790,7 +804,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
         </form>
       </ActionModal>
 
-      {/* Modal 6: Update Own Presence & Short Note */}
+      {/* Modal 6: Update Own Presence */}
       <ActionModal
         open={showStatusModal}
         onClose={() => setShowStatusModal(false)}
@@ -809,14 +823,14 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
                     key={code}
                     type="button"
                     onClick={() => setDraftPresence(code)}
-                    className={`min-h-[42px] px-3.5 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-2 whitespace-nowrap ${
+                    className={`min-h-[44px] px-3.5 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-2 whitespace-nowrap ${
                       isSelected
                         ? `${meta.badgeBg} ${meta.colorClass}`
                         : 'bg-[var(--bg-input)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <span
-                      className="w-2 h-2 rounded-full shrink-0"
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: meta.dotColor }}
                       aria-hidden="true"
                     />
@@ -828,7 +842,10 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
           </div>
 
           <div>
-            <label htmlFor="custom-status-input" className="block text-xs text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="custom-status-input"
+              className="block text-xs text-[var(--text-secondary)] mb-1"
+            >
               رسالة حالة قصيرة
             </label>
             <input
@@ -840,14 +857,14 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
               value={customInput}
               onChange={(e) => setCustomInput(e.target.value)}
               placeholder="أضف ملاحظة قصيرة لحالتك..."
-              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-2xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[12px] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
             />
           </div>
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[44px] px-4 rounded-2xl btn-cta-emerald text-sm font-bold flex items-center justify-center gap-1.5"
+              className="flex-1 min-h-[44px] px-4 rounded-[12px] btn-cta-emerald text-sm font-bold flex items-center justify-center gap-1.5"
             >
               <Check className="w-4 h-4" />
               <span>حفظ الحالة</span>
@@ -855,7 +872,7 @@ export function OverviewSection({ theme, onToggleTheme }: OverviewSectionProps) 
             <button
               type="button"
               onClick={() => setShowStatusModal(false)}
-              className="min-h-[44px] px-4 rounded-2xl btn-surface-pill text-xs font-semibold"
+              className="min-h-[44px] px-4 rounded-[12px] btn-surface-pill text-xs font-semibold"
             >
               إلغاء
             </button>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Compass,
@@ -38,29 +38,89 @@ export function LiquidGlassDesktopNav({
   activeSection,
   onSelect,
 }: LiquidGlassDesktopNavProps) {
+  const navRef = useRef<HTMLElement | null>(null);
+  const btnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [indicator, setIndicator] = useState<{
+    left: number;
+    width: number;
+    ready: boolean;
+  }>({ left: 0, width: 0, ready: false });
+
+  useLayoutEffect(() => {
+    const updateIndicator = () => {
+      const container = navRef.current;
+      const activeEl = btnRefs.current[activeSection];
+      if (!container || !activeEl) return;
+      const cRect = container.getBoundingClientRect();
+      const bRect = activeEl.getBoundingClientRect();
+      setIndicator({
+        left: bRect.left - cRect.left,
+        width: bRect.width,
+        ready: true,
+      });
+    };
+
+    updateIndicator();
+    if (typeof ResizeObserver === 'undefined' || !navRef.current) return;
+    const ro = new ResizeObserver(updateIndicator);
+    ro.observe(navRef.current);
+    return () => ro.disconnect();
+  }, [activeSection, items]);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const el = navRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--glass-mx', `${e.clientX - rect.left}px`);
+    el.style.setProperty('--glass-my', `${e.clientY - rect.top}px`);
+  };
+
   return (
     <nav
+      ref={navRef}
+      onPointerMove={handlePointerMove}
       aria-label="التنقل الرئيسي"
-      className="hidden lg:flex items-center gap-1 rounded-full bg-[var(--bg-glass)] backdrop-blur-2xl backdrop-saturate-150 border border-[var(--border-subtle)] shadow-[var(--glass-shadow)] p-1"
+      className="hidden lg:flex relative items-center gap-0.5 rounded-full liquid-glass liquid-glass-sheen p-1"
     >
+      {/* Interactive Sliding Liquid Pill */}
+      {indicator.ready && (
+        <span
+          aria-hidden="true"
+          style={{
+            width: `${indicator.width}px`,
+            transform: `translate3d(${indicator.left}px, 0, 0)`,
+            left: 0,
+            transition:
+              'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+          className="pointer-events-none absolute top-1 bottom-1 z-0 rounded-full bg-[var(--cta-solid-bg)] shadow-sm"
+        />
+      )}
+
       {items.map((item) => {
         const Icon = item.icon;
         const active = activeSection === item.id;
         return (
           <button
             key={item.id}
+            ref={(node) => {
+              btnRefs.current[item.id] = node;
+            }}
             type="button"
             onClick={() => onSelect(item.id)}
             aria-current={active ? 'page' : undefined}
-            className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+            className={`group relative z-10 min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               active
-                ? 'btn-cta-solid shadow-sm'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                ? `${!indicator.ready ? 'bg-[var(--cta-solid-bg)]' : ''} text-[var(--cta-solid-fg)]`
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
             <Icon
-              className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
-                active ? 'text-[var(--accent-primary)] dark:text-[#04130D] scale-105' : 'text-current'
+              strokeWidth={1.85}
+              className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                active
+                  ? 'text-[var(--accent-primary)] dark:text-[#04130D] scale-105'
+                  : 'text-current group-hover:-translate-y-0.5'
               }`}
             />
             <span>{item.shortLabel}</span>
@@ -74,6 +134,7 @@ export function LiquidGlassDesktopNav({
 interface LiquidGlassMobileDockProps {
   activeSection: NavSection;
   activeMember: Member;
+  unreadCommsCount?: number;
   onSelect: (section: NavSection) => void;
   onOpenOwnProfile: () => void;
   onOpenSettings: () => void;
@@ -82,17 +143,41 @@ interface LiquidGlassMobileDockProps {
 const MORE_MENU_ITEMS: {
   id: NavSection;
   label: string;
+  subtitle: string;
   icon: typeof Trophy;
 }[] = [
-  { id: 'league', label: 'الدوري والأهداف', icon: Trophy },
-  { id: 'vault', label: 'المحافظ والتداول', icon: Wallet },
-  { id: 'un', label: 'الأمم المتحدة', icon: Scale },
-  { id: 'lexicon', label: 'المعجم والقلم', icon: BookOpen },
+  {
+    id: 'league',
+    label: 'الدوري والأهداف',
+    subtitle: 'النقاط، الإنجازات وتصويت الثلاثي',
+    icon: Trophy,
+  },
+  {
+    id: 'vault',
+    label: 'المحافظ والتداول',
+    subtitle: 'الأرصدة، الصندوق وحساب التداول',
+    icon: Wallet,
+  },
+  {
+    id: 'un',
+    label: 'الأمم المتحدة',
+    subtitle: 'القرارات المشتركة وحق الفيتو',
+    icon: Scale,
+  },
+  {
+    id: 'lexicon',
+    label: 'المعجم والقلم',
+    subtitle: 'مصطلحات الثلاثي والقلم الذهبي',
+    icon: BookOpen,
+  },
 ];
+
+type MobileSlotKey = 'overview' | 'map' | 'more' | 'comms' | 'profile';
 
 export function LiquidGlassMobileDock({
   activeSection,
   activeMember,
+  unreadCommsCount = 0,
   onSelect,
   onOpenOwnProfile,
   onOpenSettings,
@@ -101,7 +186,52 @@ export function LiquidGlassMobileDock({
   const [showInstallModal, setShowInstallModal] = useState(false);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
+  const dockRef = useRef<HTMLElement | null>(null);
+  const slotRefs = useRef<Record<MobileSlotKey, HTMLButtonElement | null>>({
+    overview: null,
+    map: null,
+    more: null,
+    comms: null,
+    profile: null,
+  });
+  const [pillStyle, setPillStyle] = useState<{
+    left: number;
+    width: number;
+    ready: boolean;
+  }>({ left: 0, width: 0, ready: false });
+
   const isMoreSectionActive = MORE_MENU_ITEMS.some((m) => m.id === activeSection);
+
+  const activeSlot: MobileSlotKey = moreOpen || isMoreSectionActive
+    ? 'more'
+    : activeSection === 'map'
+      ? 'map'
+      : activeSection === 'comms'
+        ? 'comms'
+        : activeSection === 'profile'
+          ? 'profile'
+          : 'overview';
+
+  useLayoutEffect(() => {
+    const syncSlot = () => {
+      const dock = dockRef.current;
+      const el = slotRefs.current[activeSlot];
+      if (!dock || !el) return;
+      const dRect = dock.getBoundingClientRect();
+      const sRect = el.getBoundingClientRect();
+      setPillStyle({
+        left: sRect.left - dRect.left,
+        width: sRect.width,
+        ready: true,
+      });
+    };
+
+    syncSlot();
+    if (typeof ResizeObserver === 'undefined' || !dockRef.current) return;
+    const ro = new ResizeObserver(syncSlot);
+    ro.observe(dockRef.current);
+    return () => ro.disconnect();
+  }, [activeSlot]);
 
   const handleSelectSection = (section: NavSection) => {
     setMoreOpen(false);
@@ -117,38 +247,50 @@ export function LiquidGlassMobileDock({
     setShowInstallModal(true);
   };
 
+  const handleDockPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const el = dockRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--glass-mx', `${e.clientX - rect.left}px`);
+    el.style.setProperty('--glass-my', `${e.clientY - rect.top}px`);
+  };
+
   return (
     <>
       {moreOpen && (
         <div
           aria-hidden="true"
           onClick={() => setMoreOpen(false)}
-          className="lg:hidden fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px]"
+          className="lg:hidden fixed inset-0 z-30 bg-slate-950/35 backdrop-blur-[3px]"
         />
       )}
 
-      <div className="lg:hidden fixed bottom-[max(0.85rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-[390px] z-40">
+      <div className="lg:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-[calc(100%-1.25rem)] max-w-[420px] z-40">
         {moreOpen && (
           <div
             role="dialog"
             aria-label="الأقسام الإضافية"
-            className="animate-sheet-up mb-3 rounded-[26px] bg-[var(--bg-glass-strong)] backdrop-blur-2xl backdrop-saturate-150 border border-[var(--border-strong)] shadow-[var(--glass-shadow)] p-3.5 space-y-3"
+            className="animate-sheet-up mb-3 rounded-[28px] liquid-glass p-4 space-y-3"
           >
+            <div
+              aria-hidden="true"
+              className="w-10 h-1 rounded-full bg-[var(--border-strong)] mx-auto -mt-1"
+            />
             <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-bold font-display text-[var(--text-primary)]">
+              <span className="text-sm font-bold font-display text-[var(--text-primary)]">
                 باقي الأقسام
               </span>
               <button
                 type="button"
                 onClick={() => setMoreOpen(false)}
                 aria-label="إغلاق قائمة الأقسام"
-                className="w-8 h-8 rounded-full btn-surface-pill flex items-center justify-center"
+                className="w-10 h-10 rounded-full btn-surface-pill flex items-center justify-center"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.85} />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               {MORE_MENU_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeSection === item.id;
@@ -157,31 +299,37 @@ export function LiquidGlassMobileDock({
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectSection(item.id)}
-                    className={`min-h-[48px] px-3 py-2 rounded-2xl border text-right flex items-center gap-2.5 ${
+                    className={`min-h-[68px] p-3 rounded-[16px] border text-right flex flex-col justify-between gap-1.5 transition-all ${
                       active
-                        ? 'btn-cta-solid border-transparent'
+                        ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--text-primary)] shadow-xs'
                         : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-chip)]'
                     }`}
                   >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-[var(--accent-primary)] dark:text-[#04130D]' : 'text-[var(--text-muted)]'
-                      }`}
-                    />
-                    <span className="text-xs font-bold truncate">{item.label}</span>
+                    <div className="flex items-center gap-2">
+                      <Icon
+                        strokeWidth={1.8}
+                        className={`w-4 h-4 shrink-0 ${
+                          active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                        }`}
+                      />
+                      <span className="text-xs font-bold truncate">{item.label}</span>
+                    </div>
+                    <span className="text-xs text-[var(--text-muted)] line-clamp-1">
+                      {item.subtitle}
+                    </span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="flex items-center gap-2 pt-1 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
               <button
                 type="button"
                 onClick={() => {
                   setMoreOpen(false);
                   onOpenSettings();
                 }}
-                className="flex-1 min-h-[44px] px-3 rounded-2xl btn-surface-pill text-xs font-semibold text-[var(--text-primary)] flex items-center justify-center gap-2"
+                className="flex-1 min-h-[44px] px-3 rounded-[12px] btn-surface-pill text-xs font-semibold text-[var(--text-primary)] flex items-center justify-center gap-2"
               >
                 <Settings2 className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
                 <span className="truncate">الإعدادات والمزامنة</span>
@@ -191,7 +339,7 @@ export function LiquidGlassMobileDock({
                 <button
                   type="button"
                   onClick={handleInstallClick}
-                  className="min-h-[44px] px-3.5 rounded-2xl btn-cta-emerald text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-4 rounded-[12px] btn-cta-emerald text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span>تثبيت</span>
@@ -201,101 +349,144 @@ export function LiquidGlassMobileDock({
           </div>
         )}
 
-        {/* Floating Liquid Glass Capsule Dock */}
+        {/* Interactive Floating Liquid Glass Mobile Capsule Dock */}
         <nav
+          ref={dockRef}
+          onPointerMove={handleDockPointerMove}
           aria-label="شريط التنقل السريع"
-          className="relative h-[58px] rounded-full bg-[var(--bg-glass)] backdrop-blur-2xl backdrop-saturate-150 border border-[var(--border-strong)] shadow-[var(--glass-shadow)] p-1 grid grid-cols-5 items-center gap-1 overflow-hidden"
+          className="relative h-[64px] rounded-full liquid-glass liquid-glass-sheen p-1.5 grid grid-cols-5 items-center gap-1"
         >
-          {/* Slot 1: Home / Overview */}
+          {/* Animated Sliding Liquid Pill Highlight */}
+          {pillStyle.ready && (
+            <span
+              aria-hidden="true"
+              style={{
+                width: `${pillStyle.width}px`,
+                transform: `translate3d(${pillStyle.left}px, 0, 0)`,
+                left: 0,
+                transition:
+                  'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+              className="pointer-events-none absolute top-1.5 bottom-1.5 z-0 rounded-full bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] shadow-xs"
+            />
+          )}
+
+          {/* Slot 1: Home */}
           <button
+            ref={(el) => {
+              slotRefs.current.overview = el;
+            }}
             type="button"
             onClick={() => handleSelectSection('overview')}
             aria-label="الرئيسية"
-            aria-current={activeSection === 'overview' ? 'page' : undefined}
-            className={`relative z-10 h-full rounded-full flex items-center justify-center ${
+            aria-current={activeSection === 'overview' && !moreOpen ? 'page' : undefined}
+            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
               activeSection === 'overview' && !moreOpen
-                ? 'btn-cta-solid shadow-sm'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                ? 'text-[var(--accent-primary)] font-bold'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Home className="w-[21px] h-[21px]" strokeWidth={2.1} />
+            <Home className="w-[19px] h-[19px]" strokeWidth={1.9} />
+            <span className="text-[12px] leading-none whitespace-nowrap">الرئيسية</span>
           </button>
 
           {/* Slot 2: Oran Map */}
           <button
+            ref={(el) => {
+              slotRefs.current.map = el;
+            }}
             type="button"
             onClick={() => handleSelectSection('map')}
-            aria-label="خريطة وهران"
-            aria-current={activeSection === 'map' ? 'page' : undefined}
-            className={`relative z-10 h-full rounded-full flex items-center justify-center ${
+            aria-label="وهران"
+            aria-current={activeSection === 'map' && !moreOpen ? 'page' : undefined}
+            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
               activeSection === 'map' && !moreOpen
-                ? 'btn-cta-solid shadow-sm'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                ? 'text-[var(--accent-primary)] font-bold'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Compass className="w-[21px] h-[21px]" strokeWidth={2.1} />
+            <Compass className="w-[19px] h-[19px]" strokeWidth={1.9} />
+            <span className="text-[12px] leading-none whitespace-nowrap">وهران</span>
           </button>
 
-          {/* Slot 3: Plus Menu (More Sections) */}
+          {/* Slot 3: More Drawer (+) */}
           <button
+            ref={(el) => {
+              slotRefs.current.more = el;
+            }}
             type="button"
             onClick={() => setMoreOpen((prev) => !prev)}
-            aria-label="باقي الأقسام"
+            aria-label="المزيد"
             aria-expanded={moreOpen}
-            className={`relative z-10 h-full rounded-full flex items-center justify-center ${
+            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
               moreOpen || isMoreSectionActive
-                ? 'btn-cta-solid shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                ? 'text-[var(--accent-primary)] font-bold'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <span className="w-8 h-8 rounded-full border-[1.75px] border-current flex items-center justify-center">
-              <Plus
-                className={`w-[18px] h-[18px] transition-transform duration-200 ${
-                  moreOpen ? 'rotate-45' : ''
-                }`}
-                strokeWidth={2.3}
-              />
-            </span>
+            <Plus
+              className={`w-[20px] h-[20px] transition-transform duration-200 ${
+                moreOpen ? 'rotate-45' : ''
+              }`}
+              strokeWidth={2}
+            />
+            <span className="text-[12px] leading-none whitespace-nowrap">المزيد</span>
           </button>
 
           {/* Slot 4: Comms */}
           <button
+            ref={(el) => {
+              slotRefs.current.comms = el;
+            }}
             type="button"
             onClick={() => handleSelectSection('comms')}
-            aria-label="التواصل والدردشة"
-            aria-current={activeSection === 'comms' ? 'page' : undefined}
-            className={`relative z-10 h-full rounded-full flex items-center justify-center ${
+            aria-label="التواصل"
+            aria-current={activeSection === 'comms' && !moreOpen ? 'page' : undefined}
+            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
               activeSection === 'comms' && !moreOpen
-                ? 'btn-cta-solid shadow-sm'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                ? 'text-[var(--accent-primary)] font-bold'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <MessageSquare className="w-[20px] h-[20px]" strokeWidth={2.1} />
+            <span className="relative inline-flex">
+              <MessageSquare className="w-[19px] h-[19px]" strokeWidth={1.9} />
+              {unreadCommsCount > 0 && (
+                <span
+                  aria-label="تنبيهات جديدة"
+                  className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[var(--accent-primary)] ring-2 ring-[var(--bg-surface)]"
+                />
+              )}
+            </span>
+            <span className="text-[12px] leading-none whitespace-nowrap">التواصل</span>
           </button>
 
-          {/* Slot 5: Circular Member Avatar -> Full Profile Page */}
+          {/* Slot 5: Profile */}
           <button
+            ref={(el) => {
+              slotRefs.current.profile = el;
+            }}
             type="button"
             onClick={() => {
               setMoreOpen(false);
               onOpenOwnProfile();
             }}
-            aria-label="الملف الشخصي"
-            aria-current={activeSection === 'profile' ? 'page' : undefined}
-            className={`relative z-10 h-full rounded-full flex items-center justify-center ${
+            aria-label="أنا"
+            aria-current={activeSection === 'profile' && !moreOpen ? 'page' : undefined}
+            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
               activeSection === 'profile' && !moreOpen
-                ? 'bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)]'
-                : 'hover:bg-[var(--bg-hover)]'
+                ? 'text-[var(--accent-primary)] font-bold'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <MemberAvatar
               name={activeMember.name}
               avatarUrl={activeMember.avatarUrl}
               accentColor={activeMember.accentColor}
-              size="sm"
+              size="xs"
               rounded="full"
               presence={activeMember.presence}
             />
+            <span className="text-[12px] leading-none whitespace-nowrap">أنا</span>
           </button>
         </nav>
       </div>
@@ -309,7 +500,7 @@ export function LiquidGlassMobileDock({
       >
         <div className="space-y-4">
           {isIOS ? (
-            <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-2xl p-4 space-y-2 text-xs text-[var(--text-secondary)] leading-relaxed">
+            <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[16px] p-4 space-y-2 text-xs text-[var(--text-secondary)] leading-relaxed">
               <div className="font-bold text-[var(--accent-primary)] flex items-center gap-1.5">
                 <Share className="w-4 h-4" />
                 <span>لأجهزة الآيفون (Safari)</span>
@@ -318,7 +509,7 @@ export function LiquidGlassMobileDock({
               <p>2. اضغط على زر <strong>المشاركة (Share)</strong> ثم <strong>إضافة إلى الشاشة الرئيسية</strong>.</p>
             </div>
           ) : (
-            <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-2xl p-4 space-y-2 text-xs text-[var(--text-secondary)] leading-relaxed">
+            <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[16px] p-4 space-y-2 text-xs text-[var(--text-secondary)] leading-relaxed">
               <div className="font-bold text-[var(--accent-primary)] flex items-center gap-1.5">
                 <Smartphone className="w-4 h-4" />
                 <span>لأجهزة الأندرويد والكمبيوتر</span>
@@ -330,7 +521,7 @@ export function LiquidGlassMobileDock({
           <button
             type="button"
             onClick={() => setShowInstallModal(false)}
-            className="w-full min-h-[44px] rounded-xl btn-cta-emerald text-xs font-bold"
+            className="w-full min-h-[44px] rounded-[12px] btn-cta-emerald text-xs font-bold"
           >
             فهمت
           </button>

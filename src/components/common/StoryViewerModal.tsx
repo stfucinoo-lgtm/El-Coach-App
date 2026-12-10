@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, ChevronLeft, ChevronRight, Clock, Heart, Plus, X } from 'lucide-react';
+import {
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Heart,
+  Plus,
+  X,
+} from 'lucide-react';
 import { formatRemainingStoryHours } from '../../logic/tacticalRules';
 import type { InstantSnap, Member, MemberId } from '../../types/club';
 import { MemberAvatar } from './MemberAvatar';
@@ -34,7 +42,8 @@ export function StoryViewerModal({
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowLeft') setIndex((i) => Math.min(stories.length - 1, i + 1));
+      if (e.key === 'ArrowLeft')
+        setIndex((i) => Math.min(stories.length - 1, i + 1));
       if (e.key === 'ArrowRight') setIndex((i) => Math.max(0, i - 1));
     };
     window.addEventListener('keydown', handleKey);
@@ -97,9 +106,11 @@ export function StoryViewerModal({
                     presence={member.presence}
                   />
                   <div className="min-w-0">
-                    <div className="text-xs font-bold truncate">{member.name}</div>
-                    <div className="flex items-center gap-1.5 text-[10px] text-white/75 font-mono-nums">
-                      <Clock className="w-3 h-3 shrink-0" />
+                    <div className="text-xs font-bold truncate">
+                      {member.name}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs text-white/80 font-mono-nums">
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
                       <span>{formatRemainingStoryHours(current)}</span>
                       <span>· {current.districtName}</span>
                     </div>
@@ -114,9 +125,9 @@ export function StoryViewerModal({
                         onClose();
                         onAddStory();
                       }}
-                      className="min-h-[34px] px-3 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-bold flex items-center gap-1"
+                      className="min-h-[44px] px-3.5 rounded-full bg-emerald-500 text-slate-950 text-xs font-bold flex items-center gap-1"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-4 h-4" />
                       <span>جديد</span>
                     </button>
                   )}
@@ -124,7 +135,7 @@ export function StoryViewerModal({
                     type="button"
                     onClick={onClose}
                     aria-label="إغلاق القصة"
-                    className="w-9 h-9 rounded-full bg-black/45 border border-white/20 text-white flex items-center justify-center"
+                    className="w-11 h-11 rounded-full bg-black/50 border border-white/20 text-white flex items-center justify-center"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -140,18 +151,20 @@ export function StoryViewerModal({
                   onClick={() => setIndex((i) => Math.max(0, i - 1))}
                   disabled={safeIdx === 0}
                   aria-label="القصة السابقة"
-                  className="w-9 h-9 rounded-full bg-black/45 border border-white/20 text-white disabled:opacity-30 flex items-center justify-center"
+                  className="w-11 h-11 rounded-full bg-black/50 border border-white/20 text-white disabled:opacity-30 flex items-center justify-center"
                 >
-                  <ChevronRight className="w-4 h-4" />
+                  <ChevronRight className="w-5 h-5" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIndex((i) => Math.min(stories.length - 1, i + 1))}
+                  onClick={() =>
+                    setIndex((i) => Math.min(stories.length - 1, i + 1))
+                  }
                   disabled={safeIdx === stories.length - 1}
                   aria-label="القصة التالية"
-                  className="w-9 h-9 rounded-full bg-black/45 border border-white/20 text-white disabled:opacity-30 flex items-center justify-center"
+                  className="w-11 h-11 rounded-full bg-black/50 border border-white/20 text-white disabled:opacity-30 flex items-center justify-center"
                 >
-                  <ChevronLeft className="w-4 h-4" />
+                  <ChevronLeft className="w-5 h-5" />
                 </button>
               </div>
             )}
@@ -159,8 +172,10 @@ export function StoryViewerModal({
             {/* Bottom Caption + Reaction */}
             <div className="relative z-10 p-4 flex items-end justify-between gap-3 text-white">
               <div className="min-w-0 space-y-1">
-                <p className="text-sm font-semibold leading-relaxed">{current.caption}</p>
-                <span className="block text-[11px] text-white/70 font-mono-nums">
+                <p className="text-sm font-semibold leading-relaxed">
+                  {current.caption}
+                </p>
+                <span className="block text-xs text-white/75 font-mono-nums">
                   {current.createdAt}
                 </span>
               </div>
@@ -169,7 +184,7 @@ export function StoryViewerModal({
                 type="button"
                 onClick={() => onToggleReaction(current.id)}
                 aria-label="إعجاب باللحظة الفورية"
-                className={`min-h-[40px] px-3.5 rounded-full backdrop-blur-md border text-xs font-bold flex items-center gap-1.5 shrink-0 ${
+                className={`min-h-[44px] px-3.5 rounded-full backdrop-blur-md border text-xs font-bold flex items-center gap-1.5 shrink-0 ${
                   current.reactions.includes(activeMemberId)
                     ? 'bg-rose-500 border-rose-300 text-white'
                     : 'bg-black/50 border-white/25 text-white hover:bg-black/70'
@@ -177,10 +192,14 @@ export function StoryViewerModal({
               >
                 <Heart
                   className={`w-4 h-4 ${
-                    current.reactions.includes(activeMemberId) ? 'fill-current' : ''
+                    current.reactions.includes(activeMemberId)
+                      ? 'fill-current'
+                      : ''
                   }`}
                 />
-                <span className="font-mono-nums">{current.reactions.length}</span>
+                <span className="font-mono-nums">
+                  {current.reactions.length}
+                </span>
               </button>
             </div>
           </>
@@ -190,7 +209,7 @@ export function StoryViewerModal({
               type="button"
               onClick={onClose}
               aria-label="إغلاق القصة"
-              className="absolute top-4 left-4 w-9 h-9 rounded-full bg-white/15 border border-white/20 text-white flex items-center justify-center hover:bg-white/25"
+              className="absolute top-4 left-4 w-11 h-11 rounded-full bg-white/15 border border-white/20 text-white flex items-center justify-center hover:bg-white/25"
             >
               <X className="w-4 h-4" />
             </button>
@@ -201,7 +220,7 @@ export function StoryViewerModal({
               <h3 className="text-base font-bold font-display">
                 لا توجد لحظة فورية لـ {member.name.split(' ')[0]}
               </h3>
-              <p className="text-xs text-white/70 leading-relaxed">
+              <p className="text-xs text-white/75 leading-relaxed">
                 تختفي اللحظات الفورية تلقائياً بعد 24 ساعة من نشرها.
               </p>
             </div>
@@ -213,7 +232,7 @@ export function StoryViewerModal({
                     onClose();
                     onAddStory();
                   }}
-                  className="min-h-[42px] px-5 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
+                  className="min-h-[44px] px-5 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
                 >
                   <Plus className="w-4 h-4" />
                   <span>إضافة لحظة (24 ساعة)</span>
@@ -222,7 +241,7 @@ export function StoryViewerModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[42px] px-4 rounded-full bg-white/15 border border-white/20 text-xs font-semibold"
+                className="min-h-[44px] px-4 rounded-full bg-white/15 border border-white/20 text-xs font-semibold"
               >
                 إغلاق
               </button>

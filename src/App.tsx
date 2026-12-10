@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   Bell,
   BookOpen,
   Compass,
   LayoutDashboard,
   MessageSquare,
+  Moon,
   Scale,
+  Sun,
   Trophy,
   UserCog,
   UserRound,
@@ -22,18 +24,46 @@ import {
 import { MemberAvatar } from './components/common/MemberAvatar';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { PWAInstallButton } from './components/common/PWAInstallButton';
-import { CommsSection } from './components/comms/CommsSection';
-import { LeagueGoalsSection } from './components/league/LeagueGoalsSection';
-import { LexiconSection } from './components/lexicon/LexiconSection';
-import { LoreMapSection } from './components/map/LoreMapSection';
 import { OverviewSection } from './components/overview/OverviewSection';
-import { MemberProfileSection } from './components/profile/MemberProfileSection';
 import { ProfileModal } from './components/profile/ProfileModal';
-import { UnitedNationsSection } from './components/un/UnitedNationsSection';
-import { VaultTradingSection } from './components/vault/VaultTradingSection';
+import { SectionSkeleton } from './components/ui/StudioPrimitives';
 import { useTheme, type AppTheme } from './hooks/useTheme';
 import { ClubProvider, useClub } from './store/ClubContext';
 import type { MemberId, NavSection } from './types/club';
+
+const LoreMapSection = lazy(() =>
+  import('./components/map/LoreMapSection').then((m) => ({ default: m.LoreMapSection }))
+);
+const LeagueGoalsSection = lazy(() =>
+  import('./components/league/LeagueGoalsSection').then((m) => ({
+    default: m.LeagueGoalsSection,
+  }))
+);
+const VaultTradingSection = lazy(() =>
+  import('./components/vault/VaultTradingSection').then((m) => ({
+    default: m.VaultTradingSection,
+  }))
+);
+const UnitedNationsSection = lazy(() =>
+  import('./components/un/UnitedNationsSection').then((m) => ({
+    default: m.UnitedNationsSection,
+  }))
+);
+const LexiconSection = lazy(() =>
+  import('./components/lexicon/LexiconSection').then((m) => ({
+    default: m.LexiconSection,
+  }))
+);
+const CommsSection = lazy(() =>
+  import('./components/comms/CommsSection').then((m) => ({
+    default: m.CommsSection,
+  }))
+);
+const MemberProfileSection = lazy(() =>
+  import('./components/profile/MemberProfileSection').then((m) => ({
+    default: m.MemberProfileSection,
+  }))
+);
 
 const COACH_LOGO_URL = '/src/assets/images/el_coach_sunglasses_1796474667002.jpg';
 
@@ -42,56 +72,56 @@ const NAV_ITEMS: NavItemDescriptor[] = [
     id: 'overview',
     shortLabel: 'الرئيسية',
     fullLabel: 'الرئيسية',
-    subtitle: 'نظرة سريعة وبسيطة على حالة الأعضاء الثلاثة ومواقعهم',
+    subtitle: 'نبض الثلاثي والمنشورات السريعة',
     icon: LayoutDashboard,
   },
   {
     id: 'map',
     shortLabel: 'وهران',
-    fullLabel: 'خريطة ولاية وهران الكاملة (GTA)',
-    subtitle: 'تكبير حتى مستوى الشوارع، رسم وتعديل ومسح المناطق، وإضافة محلات وفعاليات بحجم مرن',
+    fullLabel: 'خريطة ولاية وهران (GTA)',
+    subtitle: 'تكبير حتى الشوارع، رسم المناطق وإضافة المعالم',
     icon: Compass,
   },
   {
     id: 'league',
     shortLabel: 'الدوري',
     fullLabel: 'الدوري والأهداف',
-    subtitle: 'تصويت الثلاثة على الإنجازات، ترتيب النقاط، والأهداف المشتركة',
+    subtitle: 'تصويت الثلاثة على الإنجازات وترتيب النقاط',
     icon: Trophy,
   },
   {
     id: 'vault',
     shortLabel: 'المحافظ',
     fullLabel: 'المحافظ والتداول',
-    subtitle: 'المحافظ الفردية الثلاث، صندوق النقد الدولي، وغرفة التداول',
+    subtitle: 'المحافظ الفردية، صندوق النقد وغرفة التداول',
     icon: Wallet,
   },
   {
     id: 'un',
     shortLabel: 'الأمم',
     fullLabel: 'الأمم المتحدة',
-    subtitle: 'طرح القرارات والاقتراحات، التصويت بـ نعم أو لا، وحق النقض الشهري (1 فيتو/شهر)',
+    subtitle: 'القرارات والاقتراحات وحق الفيتو الشهري',
     icon: Scale,
   },
   {
     id: 'lexicon',
     shortLabel: 'المعجم',
     fullLabel: 'المعجم والقلم الذهبي',
-    subtitle: 'الكلمات المنشأة، التقييم من 100، ومكافأة القلم الذهبي الشهرية',
+    subtitle: 'الكلمات المنشأة، التقييم من 100 ومكافأة القلم الذهبي',
     icon: BookOpen,
   },
   {
     id: 'comms',
     shortLabel: 'التواصل',
     fullLabel: 'التواصل واللحظات',
-    subtitle: 'الدردشة المشفرة، الاتصال الآمن، الصور الفورية، والمنشورات الخاصة',
+    subtitle: 'الدردشة المشفرة، المكالمات واللحظات الفورية',
     icon: MessageSquare,
   },
   {
     id: 'profile',
     shortLabel: 'الملفات',
-    fullLabel: 'الملفات الشخصية والمنشورات',
-    subtitle: 'معلومات الأعضاء الثلاثة، الأوسمة والإنجازات، والمنشورات الخاصة بكل عضو',
+    fullLabel: 'الملفات الشخصية',
+    subtitle: 'معلومات الأعضاء الثلاثة والأوسمة والمنشورات',
     icon: UserRound,
   },
 ];
@@ -138,27 +168,26 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
     NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
 
   const isMapView = activeSection === 'map';
-  const showCompactHeading =
-    activeSection !== 'overview' &&
-    activeSection !== 'profile' &&
-    activeSection !== 'map';
+  const showCompactHeading = activeSection === 'comms';
+
+  const commsUnread = activeToasts.filter((t) => t.section === 'comms').length;
 
   return (
     <div className="relative min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col overflow-x-clip">
       {/* Subtle Clean Ambient Aura */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[360px] opacity-25 dark:opacity-20 blur-3xl transition-colors duration-500"
+        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[340px] opacity-20 dark:opacity-15 blur-3xl transition-colors duration-500"
         style={{
           background: `radial-gradient(ellipse 72% 56% at 50% -12%, ${
-            theme === 'dark' ? '#10B98144' : '#05966926'
+            theme === 'dark' ? '#10B98133' : '#0478571E'
           }, transparent 72%)`,
         }}
       />
 
-      {/* Clean 3-Zone Top Header */}
-      <header className="relative lg:sticky lg:top-0 z-40 min-h-14 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass-strong)] backdrop-blur-2xl border-b border-[var(--border-subtle)] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
-        {/* Zone 1: Clean Brand Wordmark */}
+      {/* Clean Liquid Glass Top Header */}
+      <header className="sticky top-0 z-40 h-14 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass-strong)] backdrop-blur-2xl border-b border-[var(--border-subtle)] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        {/* Zone 1: Brand Wordmark (+ Mobile Section Indicator) */}
         <a
           href="#top"
           onClick={(e) => {
@@ -170,34 +199,55 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
           <img
             src={COACH_LOGO_URL}
             alt="شعار El Coach"
+            width={32}
+            height={32}
+            decoding="async"
             referrerPolicy="no-referrer"
-            className="w-8 h-8 rounded-xl object-cover border border-[var(--border-subtle)] shadow-sm transition-transform duration-200 group-hover:scale-105 shrink-0"
+            className="w-8 h-8 rounded-full object-cover border border-[var(--border-subtle)] shadow-xs transition-transform duration-200 group-hover:scale-105 shrink-0"
           />
           <span
             dir="ltr"
-            className="text-sm sm:text-base font-bold font-display tracking-tight text-[var(--text-primary)] whitespace-nowrap"
+            className="text-sm sm:text-base font-bold font-display text-[var(--text-primary)] whitespace-nowrap"
           >
             El Coach
           </span>
+          <span className="lg:hidden text-xs font-medium text-[var(--text-muted)]">
+            · {currentMeta.shortLabel}
+          </span>
         </a>
 
-        {/* Zone 2: Desktop Liquid Glass Navigation Pill Bar */}
+        {/* Zone 2: Desktop Interactive Liquid Glass Navigation Pill Bar */}
         <LiquidGlassDesktopNav
           items={NAV_ITEMS}
           activeSection={activeSection}
           onSelect={setActiveSection}
         />
 
-        {/* Zone 3: Install PWA + Active Account Settings Pill */}
-        <div className="flex items-center gap-2 shrink-0 min-w-0">
-          <div className="hidden sm:flex items-center">
+        {/* Zone 3: Theme Toggle + Install PWA + Active Account Pill */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
+          <div className="hidden xl:flex items-center">
             <PWAInstallButton compact />
           </div>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={theme === 'light' ? 'التبديل للوضع الداكن' : 'التبديل للوضع الفاتح'}
+            title={theme === 'light' ? 'الوضع الداكن' : 'الوضع الفاتح'}
+            className="w-10 h-10 lg:w-9 lg:h-9 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
+          >
+            {theme === 'light' ? (
+              <Moon className="w-4 h-4 text-[var(--text-secondary)]" />
+            ) : (
+              <Sun className="w-4 h-4 text-[var(--gold)]" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => openSettingsModal(activeMember.id)}
             aria-label="إعدادات الحساب الشخصي"
-            className="min-h-[38px] max-w-[170px] sm:max-w-[220px] btn-surface-pill rounded-full px-2.5 py-1 flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0"
+            className="min-h-[40px] lg:min-h-[38px] max-w-[160px] sm:max-w-[210px] btn-surface-pill rounded-full px-2 sm:px-2.5 py-1 flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0"
           >
             <MemberAvatar
               name={activeMember.name}
@@ -208,7 +258,7 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
               presence={activeMember.presence}
             />
             <span className="truncate text-[var(--text-primary)]">{activeMember.name}</span>
-            <UserCog className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+            <UserCog className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0 hidden sm:block" />
           </button>
         </div>
       </header>
@@ -223,39 +273,46 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
           key={activeSection}
           className={`animate-section-in flex-1 min-w-0 ${
             isMapView
-              ? 'p-2.5 sm:p-4 pb-24 lg:pb-6'
-              : 'p-4 sm:p-6 pb-28 lg:pb-10 space-y-5'
+              ? 'p-0 sm:p-4 pb-[5.5rem] lg:pb-6'
+              : 'p-4 sm:p-6 pb-32 lg:pb-10 space-y-5'
           }`}
         >
           {showCompactHeading && (
-            <div className="flex items-center justify-between gap-3">
+            <div className="space-y-1">
               <h1 className="text-xl sm:text-2xl font-bold font-display text-[var(--text-primary)]">
                 {currentMeta.fullLabel}
               </h1>
+              <p className="text-xs sm:text-[13px] text-[var(--text-muted)]">
+                {currentMeta.subtitle}
+              </p>
             </div>
           )}
 
           {activeSection === 'overview' && (
             <OverviewSection theme={theme} onToggleTheme={onToggleTheme} />
           )}
-          {activeSection === 'map' && <LoreMapSection />}
-          {activeSection === 'league' && <LeagueGoalsSection />}
-          {activeSection === 'vault' && <VaultTradingSection />}
-          {activeSection === 'un' && <UnitedNationsSection />}
-          {activeSection === 'lexicon' && <LexiconSection />}
-          {activeSection === 'comms' && <CommsSection />}
-          {activeSection === 'profile' && (
-            <MemberProfileSection
-              onOpenSettings={(memberId) => openSettingsModal(memberId)}
-            />
-          )}
+
+          <Suspense fallback={<SectionSkeleton />}>
+            {activeSection === 'map' && <LoreMapSection />}
+            {activeSection === 'league' && <LeagueGoalsSection />}
+            {activeSection === 'vault' && <VaultTradingSection />}
+            {activeSection === 'un' && <UnitedNationsSection />}
+            {activeSection === 'lexicon' && <LexiconSection />}
+            {activeSection === 'comms' && <CommsSection />}
+            {activeSection === 'profile' && (
+              <MemberProfileSection
+                onOpenSettings={(memberId) => openSettingsModal(memberId)}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
 
-      {/* Mobile Floating Liquid Glass Navigation Dock */}
+      {/* Mobile Floating Interactive Liquid Glass Navigation Dock */}
       <LiquidGlassMobileDock
         activeSection={activeSection}
         activeMember={activeMember}
+        unreadCommsCount={commsUnread}
         onSelect={setActiveSection}
         onOpenOwnProfile={() => openMemberProfile(activeMember.id)}
         onOpenSettings={() => openSettingsModal(activeMember.id)}
@@ -270,7 +327,7 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
           {activeToasts.map((toast) => (
             <div
               key={toast.id}
-              className="pointer-events-auto clean-card rounded-2xl p-3 border-[var(--accent-primary-border)] flex items-start gap-2.5 animate-sheet-up"
+              className="pointer-events-auto liquid-glass rounded-[16px] p-3 border-[var(--accent-primary-border)] flex items-start gap-2.5 animate-sheet-up"
             >
               <button
                 type="button"
@@ -280,14 +337,14 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
                 }}
                 className="flex-1 min-w-0 text-right flex items-start gap-2.5"
               >
-                <div className="w-8 h-8 rounded-xl bg-[var(--accent-primary-soft)] flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-[12px] bg-[var(--accent-primary-soft)] flex items-center justify-center shrink-0 mt-0.5">
                   <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
                 </div>
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="text-xs font-bold text-[var(--text-primary)] truncate">
                     {toast.title}
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2 leading-snug">
+                  <p className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-snug">
                     {toast.body}
                   </p>
                 </div>
@@ -296,7 +353,7 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
                 type="button"
                 onClick={() => dismissToast(toast.id)}
                 aria-label="إغلاق التنبيه"
-                className="w-7 h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -322,14 +379,25 @@ function AppGate({ theme, onToggleTheme }: ThemeBridgeProps) {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col items-center justify-center gap-3 p-4">
-        <img
-          src={COACH_LOGO_URL}
-          alt="شعار El Coach"
-          referrerPolicy="no-referrer"
-          className="w-14 h-14 rounded-2xl object-cover border border-[var(--border-subtle)] shadow-sm"
-        />
-        <p className="text-xs text-[var(--text-muted)]">جاري التحقق من الجلسة...</p>
+      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6 max-w-4xl mx-auto flex flex-col justify-center gap-6">
+        <div className="flex items-center gap-3">
+          <img
+            src={COACH_LOGO_URL}
+            alt="شعار El Coach"
+            width={48}
+            height={48}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className="w-12 h-12 rounded-full object-cover border border-[var(--border-subtle)] shadow-xs"
+          />
+          <div className="space-y-1">
+            <div dir="ltr" className="text-base font-bold font-display">
+              El Coach
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">جاري التحقق من الجلسة...</p>
+          </div>
+        </div>
+        <SectionSkeleton />
       </div>
     );
   }

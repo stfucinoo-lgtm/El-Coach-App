@@ -118,8 +118,12 @@ export function ImageLightboxModal({
         className="flex items-center justify-between gap-3 text-white z-10"
       >
         <div className="min-w-0">
-          <h3 className="text-sm sm:text-base font-bold font-display truncate">{title}</h3>
-          {subtitle && <p className="text-xs text-white/70 truncate">{subtitle}</p>}
+          <h3 className="text-sm sm:text-base font-bold font-display truncate">
+            {title}
+          </h3>
+          {subtitle && (
+            <p className="text-xs text-white/75 truncate">{subtitle}</p>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -127,15 +131,19 @@ export function ImageLightboxModal({
             type="button"
             onClick={() => setZoomed((z) => !z)}
             aria-label={zoomed ? 'تصغير الصورة' : 'تكبير الصورة'}
-            className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors"
+            className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors"
           >
-            {zoomed ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
+            {zoomed ? (
+              <ZoomOut className="w-4 h-4" />
+            ) : (
+              <ZoomIn className="w-4 h-4" />
+            )}
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="إغلاق العرض المكبر"
-            className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors"
+            className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -173,7 +181,7 @@ export function ImageLightboxModal({
       {/* Bottom Info & Reaction Bar */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-w-2xl w-full mx-auto rounded-2xl bg-white/10 backdrop-blur-xl border border-white/15 px-4 py-3 flex items-center justify-between gap-3 text-white"
+        className="max-w-2xl w-full mx-auto rounded-[20px] bg-white/10 backdrop-blur-xl border border-white/15 px-4 py-3 flex items-center justify-between gap-3 text-white"
       >
         <div className="min-w-0 flex-1">
           {body ? (
@@ -181,7 +189,9 @@ export function ImageLightboxModal({
               {body}
             </p>
           ) : (
-            <p className="text-xs text-white/70">اضغط مرتين على الصورة للإعجاب أو مرة واحدة للتكبير</p>
+            <p className="text-xs text-white/75">
+              اضغط مرتين على الصورة للإعجاب أو مرة واحدة للتكبير
+            </p>
           )}
         </div>
 
@@ -194,7 +204,7 @@ export function ImageLightboxModal({
                 if (!liked) triggerHeartFlash();
               }}
               aria-label={liked ? 'إلغاء الإعجاب' : 'إعجاب'}
-              className={`min-h-[40px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
+              className={`min-h-[44px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
                 liked
                   ? 'bg-rose-500 border-rose-400 text-white'
                   : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
@@ -210,13 +220,15 @@ export function ImageLightboxModal({
               type="button"
               onClick={onToggleDislike}
               aria-label={disliked ? 'إلغاء عدم الإعجاب' : 'عدم إعجاب'}
-              className={`min-h-[40px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
+              className={`min-h-[44px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
                 disliked
                   ? 'bg-amber-500 border-amber-300 text-slate-950'
                   : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
               }`}
             >
-              <ThumbsDown className={`w-4 h-4 ${disliked ? 'fill-current' : ''}`} />
+              <ThumbsDown
+                className={`w-4 h-4 ${disliked ? 'fill-current' : ''}`}
+              />
               <span className="font-mono-nums">{dislikesCount}</span>
             </button>
           )}

@@ -41,6 +41,7 @@ import { ActionModal } from '../common/ActionModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { PostFeedCard } from '../common/PostFeedCard';
+import { EmptyState, SegmentedControl } from '../ui/StudioPrimitives';
 
 type CommsTab = 'chat' | 'call' | 'instant' | 'posts';
 
@@ -85,7 +86,10 @@ const CALL_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
   height: { ideal: 480 },
 };
 
-function createCrispVoiceRecorder(stream: MediaStream, mimeType: string): MediaRecorder {
+function createCrispVoiceRecorder(
+  stream: MediaStream,
+  mimeType: string
+): MediaRecorder {
   const attempts: MediaRecorderOptions[] = mimeType
     ? [
         { mimeType, audioBitsPerSecond: 128_000 },
@@ -108,7 +112,8 @@ function unlockIosAudioSession(): void {
   if (typeof window === 'undefined') return;
   const AudioCtx =
     window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
   if (!AudioCtx) return;
   try {
     const ctx = new AudioCtx();
@@ -190,10 +195,12 @@ function VoiceMessageBubble({
   };
 
   const progress =
-    totalDuration > 0 ? Math.min(100, Math.round((currentTime / totalDuration) * 100)) : 0;
+    totalDuration > 0
+      ? Math.min(100, Math.round((currentTime / totalDuration) * 100))
+      : 0;
 
   return (
-    <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl px-3 py-2 flex items-center gap-2.5 min-w-[210px] shadow-xs">
+    <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl px-3 py-2 flex items-center gap-2.5 min-w-[215px]">
       <audio
         ref={audioRef}
         src={audioUrl}
@@ -218,7 +225,7 @@ function VoiceMessageBubble({
         type="button"
         onClick={() => void togglePlay()}
         aria-label={playing ? 'إيقاف المقطع الصوتي' : 'تشغيل المقطع الصوتي'}
-        className="w-9 h-9 rounded-xl btn-cta-emerald flex items-center justify-center shrink-0"
+        className="w-10 h-10 rounded-xl btn-cta-emerald flex items-center justify-center shrink-0"
       >
         {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
       </button>
@@ -230,9 +237,9 @@ function VoiceMessageBubble({
             style={{ width: `${progress}%` }}
           />
         </div>
-        <div className="flex items-center justify-between text-[10px] font-mono-nums text-[var(--text-muted)]">
+        <div className="flex items-center justify-between text-xs font-mono-nums text-[var(--text-muted)]">
           <span>{formatSeconds(playing ? currentTime : totalDuration)}</span>
-          <span>رسالة صوتية</span>
+          <span>صوتية</span>
         </div>
       </div>
 
@@ -240,7 +247,7 @@ function VoiceMessageBubble({
         type="button"
         onClick={cycleSpeed}
         aria-label="تغيير سرعة التشغيل"
-        className="min-w-[38px] min-h-[30px] px-1.5 rounded-lg btn-surface-pill text-[11px] font-bold font-mono-nums text-[var(--accent-primary)] shrink-0"
+        className="min-w-[40px] min-h-[34px] px-2 rounded-lg btn-surface-pill text-xs font-bold font-mono-nums text-[var(--accent-primary)] shrink-0"
       >
         x{speed}
       </button>
@@ -278,7 +285,12 @@ function RemoteStreamAudioVideo({
       aEl.muted = muted;
       if (!muted) {
         void aEl.play().catch((err) => {
-          if (err && typeof err === 'object' && 'name' in err && err.name === 'NotAllowedError') {
+          if (
+            err &&
+            typeof err === 'object' &&
+            'name' in err &&
+            err.name === 'NotAllowedError'
+          ) {
             onAudioBlocked();
           }
         });
@@ -296,7 +308,7 @@ function RemoteStreamAudioVideo({
           playsInline
           muted
           aria-label={`بث فيديو ${memberName}`}
-          className="w-full h-40 rounded-2xl object-cover bg-slate-950 border border-[var(--border-subtle)]"
+          className="w-full h-40 rounded-2xl object-cover bg-slate-950 border border-white/15"
         />
       )}
     </>
@@ -341,6 +353,7 @@ export function CommsSection() {
 
   // Chat state
   const [msgText, setMsgText] = useState('');
+  const [showComposerMenu, setShowComposerMenu] = useState(false);
   const [voiceRecording, setVoiceRecording] = useState(false);
   const [voiceSeconds, setVoiceSeconds] = useState(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -350,6 +363,8 @@ export function CommsSection() {
   const voiceTimerRef = useRef<number | null>(null);
   const voiceSecondsRef = useRef(0);
   const discardVoiceRef = useRef(false);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const composerMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Quick Poll modal state
   const [showPollModal, setShowPollModal] = useState(false);
@@ -367,7 +382,9 @@ export function CommsSection() {
   const [localStreamVersion, setLocalStreamVersion] = useState(0);
   const [callError, setCallError] = useState<string | null>(null);
   const [micLevel, setMicLevel] = useState(0);
-  const [remoteStreams, setRemoteStreams] = useState<Partial<Record<MemberId, MediaStream>>>({});
+  const [remoteStreams, setRemoteStreams] = useState<
+    Partial<Record<MemberId, MediaStream>>
+  >({});
   const [peerConnStates, setPeerConnStates] = useState<
     Partial<Record<MemberId, RTCPeerConnectionState>>
   >({});
@@ -388,7 +405,9 @@ export function CommsSection() {
   // Instant snap state
   const [showSnapModal, setShowSnapModal] = useState(false);
   const [snapCaption, setSnapCaption] = useState('');
-  const [snapDistrict, setSnapDistrict] = useState(districts[0]?.loreName ?? 'ولاية وهران');
+  const [snapDistrict, setSnapDistrict] = useState(
+    districts[0]?.loreName ?? 'ولاية وهران'
+  );
   const [snapImage, setSnapImage] = useState(PRESET_SNAP_IMAGES[0].url);
   const [snapUploading, setSnapUploading] = useState(false);
   const [snapUploadError, setSnapUploadError] = useState<string | null>(null);
@@ -401,13 +420,37 @@ export function CommsSection() {
   const [postUploading, setPostUploading] = useState(false);
   const [postUploadError, setPostUploadError] = useState<string | null>(null);
 
-  // Clean up voice timer & recorder on unmount
+  useEffect(() => {
+    if (!showComposerMenu) return;
+    const onOutside = (e: MouseEvent) => {
+      if (
+        composerMenuRef.current &&
+        !composerMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowComposerMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [showComposerMenu]);
+
+  useEffect(() => {
+    if (tab !== 'chat') return;
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [tab, messages.length]);
+
   useEffect(() => {
     return () => {
       if (voiceTimerRef.current !== null) {
         window.clearInterval(voiceTimerRef.current);
       }
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      if (
+        mediaRecorderRef.current &&
+        mediaRecorderRef.current.state !== 'inactive'
+      ) {
         discardVoiceRef.current = true;
         mediaRecorderRef.current.stop();
       }
@@ -425,7 +468,9 @@ export function CommsSection() {
       }
       if (meshRef.current) {
         const activeOtherSeats = notifyRemote
-          ? callPeers.filter((p) => p.active && p.id !== activeMember.id).map((p) => p.id)
+          ? callPeers
+              .filter((p) => p.active && p.id !== activeMember.id)
+              .map((p) => p.id)
           : [];
         meshRef.current.destroy(activeOtherSeats);
         meshRef.current = null;
@@ -445,7 +490,6 @@ export function CommsSection() {
     [activeMember.id, callPeers]
   );
 
-  // Clean up WebRTC call on unmount
   useEffect(() => {
     return () => {
       if (inCall) {
@@ -456,7 +500,6 @@ export function CommsSection() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync local video preview element whenever stream or camera state changes
   useEffect(() => {
     const el = localVideoRef.current;
     if (el && localStreamRef.current && !camOff) {
@@ -465,15 +508,19 @@ export function CommsSection() {
     }
   }, [inCall, camOff, localStreamVersion]);
 
-  // Sync WebRTC peers when Firestore callPeers update
   useEffect(() => {
     if (!inCall || !cloudConnected || !meshRef.current) return;
     void meshRef.current.syncPeers(callPeers);
   }, [inCall, cloudConnected, callPeers]);
 
-  // Handle incoming WebRTC signaling packets from Firestore
   useEffect(() => {
-    if (!inCall || !cloudConnected || !meshRef.current || callSignals.length === 0) return;
+    if (
+      !inCall ||
+      !cloudConnected ||
+      !meshRef.current ||
+      callSignals.length === 0
+    )
+      return;
     void meshRef.current.handleSignals(callSignals);
   }, [inCall, cloudConnected, callSignals]);
 
@@ -500,7 +547,11 @@ export function CommsSection() {
 
   const startVoiceRecording = async () => {
     setVoiceError(null);
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
       setVoiceError('المتصفح الحالي لا يدعم تسجيل الرسائل الصوتية.');
       return;
     }
@@ -508,7 +559,9 @@ export function CommsSection() {
     try {
       let stream: MediaStream;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: VOICE_AUDIO_CONSTRAINTS });
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: VOICE_AUDIO_CONSTRAINTS,
+        });
       } catch {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       }
@@ -553,7 +606,9 @@ export function CommsSection() {
           const rawUrl = typeof reader.result === 'string' ? reader.result : '';
           const cleanUrl = sanitizeAudioDataUrl(rawUrl);
           if (!cleanUrl) {
-            setVoiceError('حجم المقطع الصوتي كبير للحفظ — سجل رسالة أقصر (حتى 32 ثانية).');
+            setVoiceError(
+              'حجم المقطع الصوتي كبير للحفظ — سجل رسالة أقصر (حتى 32 ثانية).'
+            );
             return;
           }
           sendVoiceMessage(cleanUrl, duration);
@@ -594,7 +649,6 @@ export function CommsSection() {
       return;
     }
 
-    // Unlock iOS Safari audio playback inside direct user tap gesture
     unlockIosAudioSession();
 
     let stream: MediaStream;
@@ -613,15 +667,22 @@ export function CommsSection() {
     } catch {
       if (mode === 'video') {
         try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video: true,
+          });
         } catch {
           try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: crispAudio });
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: crispAudio,
+            });
             actualMode = 'audio';
             setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
           } catch {
             try {
-              stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              stream = await navigator.mediaDevices.getUserMedia({
+                audio: true,
+              });
               actualMode = 'audio';
               setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
             } catch {
@@ -727,9 +788,13 @@ export function CommsSection() {
         });
       } catch {
         try {
-          videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+          videoStream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+          });
         } catch {
-          setCallError('تعذر تشغيل الكاميرا على هذا الجهاز — تحقق من إذن الكاميرا.');
+          setCallError(
+            'تعذر تشغيل الكاميرا على هذا الجهاز — تحقق من إذن الكاميرا.'
+          );
           return;
         }
       }
@@ -768,7 +833,9 @@ export function CommsSection() {
     }
   };
 
-  const handleSnapFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSnapFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -786,7 +853,9 @@ export function CommsSection() {
     }
   };
 
-  const handlePostFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePostFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -833,82 +902,88 @@ export function CommsSection() {
   };
 
   const activeSnaps = filterActiveStories(snaps);
-
   const activeRemotePeersCount = callPeers.filter(
     (p) => p.active && p.id !== activeMember.id
   ).length;
+  const hasDraftText = msgText.trim().length > 0;
 
   return (
-    <div className="space-y-5">
-      {/* Comms Sub-navigation Capsule Tabs */}
-      <div className="clean-card rounded-full p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
-        {[
+    <div className="space-y-4">
+      {/* Comms Interactive Liquid Glass Segmented Tabs */}
+      <SegmentedControl
+        ariaLabel="أقسام التواصل"
+        value={tab}
+        onChange={setTab}
+        scrollable
+        options={[
           { id: 'chat', label: 'الدردشة', icon: MessageSquare },
           {
             id: 'call',
             label: activeRemotePeersCount > 0 ? 'مكالمة جارية' : 'الاتصال',
             icon: Phone,
+            badge: activeRemotePeersCount > 0 ? activeRemotePeersCount : undefined,
           },
           { id: 'instant', label: 'لحظات فورية', icon: Camera },
           { id: 'posts', label: 'المنشورات', icon: FileText },
-        ].map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id as CommsTab)}
-              className={`flex-1 min-h-[42px] px-4 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
-                active
-                  ? 'btn-cta-solid shadow-sm'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </div>
+        ]}
+      />
 
-      {/* 1. Private 3-Member Encrypted Chat (Text + Voice Notes + Quick Polls) */}
+      {/* 1. Private 3-Member Encrypted Chat (Single Scroll Container + Clean Bubbles + Slim 1-Row Composer) */}
       {tab === 'chat' && (
-        <section className="clean-card rounded-3xl overflow-hidden flex flex-col min-h-[500px]">
-          <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface-soft)]">
+        <section className="clean-card rounded-[24px] overflow-hidden flex flex-col h-[calc(100dvh-15.5rem)] sm:h-[620px] min-h-[430px]">
+          <div className="px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface-soft)] shrink-0">
             <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-[var(--accent-primary)]" />
+              <Lock className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
               <h2 className="text-base font-bold font-display text-[var(--text-primary)]">
                 غرفة الثلاثي الخاصة
               </h2>
+              <span className="text-xs text-[var(--text-faint)] hidden sm:inline">
+                · مشفرة للثلاثي
+              </span>
             </div>
-            <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
+            <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)]">
               {members.map((m) => (
-                <span key={m.id} className={PRESENCE_META[m.presence].colorClass}>
-                  {m.name.split(' ')[0]} · {PRESENCE_META[m.presence].label}
+                <span key={m.id} className="flex items-center gap-1">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: PRESENCE_META[m.presence].dotColor }}
+                    aria-hidden="true"
+                  />
+                  <span>{m.name.split(' ')[0]}</span>
                 </span>
               ))}
             </div>
           </div>
 
-          <div className="flex-1 p-4 sm:p-5 space-y-3.5 overflow-y-auto max-h-[480px]">
+          <div
+            ref={chatScrollRef}
+            className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto overscroll-contain"
+          >
             {messages.length === 0 ? (
-              <div className="h-full min-h-[260px] flex items-center justify-center text-center text-xs text-[var(--text-faint)]">
-                لا توجد رسائل بعد — ابدأ المحادثة الأولى للثلاثي.
+              <div className="h-full flex items-center justify-center">
+                <EmptyState
+                  icon={MessageSquare}
+                  title="لا توجد رسائل بعد"
+                  description="ابدأ المحادثة الأولى للثلاثي برسالة نصية أو صوتية أو استطلاع سريع."
+                />
               </div>
             ) : (
               messages.map((msg) => {
                 const sender = members.find((m) => m.id === msg.senderId);
                 const isMine = msg.senderId === activeMember.id;
-                const pMeta = sender ? PRESENCE_META[sender.presence] : null;
                 const pollTotalVotes = msg.poll
-                  ? msg.poll.options.reduce((sum, opt) => sum + opt.votes.length, 0)
+                  ? msg.poll.options.reduce(
+                      (sum, opt) => sum + opt.votes.length,
+                      0
+                    )
                   : 0;
 
                 return (
                   <div
                     key={msg.id}
-                    className={`flex gap-3 ${isMine ? 'flex-row-reverse' : ''}`}
+                    className={`flex items-end gap-2.5 ${
+                      isMine ? 'flex-row-reverse' : ''
+                    }`}
                   >
                     {sender && (
                       <MemberAvatar
@@ -920,18 +995,18 @@ export function CommsSection() {
                         presence={sender.presence}
                       />
                     )}
+
                     <div
-                      className={`max-w-[85%] sm:max-w-[70%] rounded-3xl px-4 py-3 border space-y-2 ${
+                      className={`max-w-[78%] rounded-[20px] px-4 py-3 border space-y-2 ${
                         isMine
-                          ? 'rounded-tl-md bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)]'
-                          : 'rounded-tr-md bg-[var(--bg-surface-soft)] border-[var(--border-subtle)]'
+                          ? 'rounded-bl-md bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)]'
+                          : 'rounded-br-md bg-[var(--bg-surface-soft)] border-[var(--border-subtle)]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-4 text-[11px] text-[var(--text-muted)]">
-                        <span>
-                          <strong className="text-[var(--text-primary)]">{sender?.name}</strong> ·{' '}
-                          <span className={pMeta?.colorClass}>{pMeta?.label}</span>
-                        </span>
+                      <div className="flex items-center justify-between gap-4 text-xs text-[var(--text-muted)]">
+                        <strong className="text-[var(--text-primary)] font-semibold">
+                          {sender?.name}
+                        </strong>
                         <span className="font-mono-nums">{msg.createdAt}</span>
                       </div>
 
@@ -951,10 +1026,17 @@ export function CommsSection() {
                               const voted = opt.votes.includes(activeMember.id);
                               const pct =
                                 pollTotalVotes > 0
-                                  ? Math.round((opt.votes.length / pollTotalVotes) * 100)
+                                  ? Math.round(
+                                      (opt.votes.length / pollTotalVotes) * 100
+                                    )
                                   : 0;
                               const voterNames = opt.votes
-                                .map((vid) => members.find((m) => m.id === vid)?.name.split(' ')[0])
+                                .map(
+                                  (vid) =>
+                                    members
+                                      .find((m) => m.id === vid)
+                                      ?.name.split(' ')[0]
+                                )
                                 .filter(Boolean);
 
                               return (
@@ -962,7 +1044,7 @@ export function CommsSection() {
                                   key={opt.id}
                                   type="button"
                                   onClick={() => voteChatPoll(msg.id, opt.id)}
-                                  className={`w-full rounded-2xl border px-3 py-2 text-right relative overflow-hidden ${
+                                  className={`w-full min-h-[44px] rounded-xl border px-3 py-2 text-right relative overflow-hidden ${
                                     voted
                                       ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
                                       : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
@@ -974,15 +1056,17 @@ export function CommsSection() {
                                   />
                                   <div className="relative flex items-center justify-between gap-2 text-xs">
                                     <span className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                                      {voted && <Check className="w-3.5 h-3.5 text-[var(--accent-primary)]" />}
+                                      {voted && (
+                                        <Check className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                                      )}
                                       <span>{opt.text}</span>
                                     </span>
-                                    <span className="font-mono-nums text-[11px] font-bold text-[var(--accent-primary)]">
+                                    <span className="font-mono-nums text-xs font-bold text-[var(--accent-primary)]">
                                       {opt.votes.length} ({pct}%)
                                     </span>
                                   </div>
                                   {voterNames.length > 0 && (
-                                    <div className="relative text-[10px] text-[var(--text-muted)] mt-0.5">
+                                    <div className="relative text-xs text-[var(--text-muted)] mt-0.5">
                                       {voterNames.join('، ')}
                                     </div>
                                   )}
@@ -992,22 +1076,26 @@ export function CommsSection() {
                           </div>
                         </div>
                       ) : (
-                        <p className="text-sm text-[var(--text-primary)] leading-relaxed">{msg.text}</p>
+                        <p className="text-sm sm:text-[15px] text-[var(--text-primary)] leading-relaxed">
+                          {msg.text}
+                        </p>
                       )}
 
-                      <div className="flex items-center justify-between gap-3 pt-1 text-[11px] text-[var(--text-faint)]">
-                        <span>{msg.encryptedTag}</span>
+                      <div className="flex items-center justify-end pt-0.5">
                         <button
                           type="button"
+                          aria-pressed={msg.reactions.includes(activeMember.id)}
                           onClick={() => toggleMessageReaction(msg.id)}
-                          className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
+                          className={`min-h-[32px] flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-xs ${
                             msg.reactions.includes(activeMember.id)
-                              ? 'bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                              ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
                               : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                           }`}
                         >
-                          <Heart className="w-3 h-3" />
-                          <span className="font-mono-nums">{msg.reactions.length}</span>
+                          <Heart className="w-3.5 h-3.5" />
+                          <span className="font-mono-nums">
+                            {msg.reactions.length}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -1020,7 +1108,7 @@ export function CommsSection() {
           {voiceError && (
             <div
               role="alert"
-              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)] shrink-0"
             >
               <span className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1029,20 +1117,21 @@ export function CommsSection() {
               <button
                 type="button"
                 onClick={() => setVoiceError(null)}
-                className="text-rose-700 dark:text-rose-200 hover:opacity-75"
+                aria-label="إغلاق تنبيه الصوت"
+                className="p-1 hover:opacity-75"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           )}
 
-          {/* Chat Composer Bar */}
-          <div className="p-3.5 sm:p-4 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] space-y-2">
+          {/* Slim 1-Row Chat Composer Bar */}
+          <div className="p-3 sm:p-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] shrink-0">
             {voiceRecording ? (
-              <div className="flex items-center justify-between gap-3 bg-[var(--bg-surface)] border border-rose-500/45 rounded-full px-4 py-2">
-                <div className="flex items-center gap-2.5 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+              <div className="flex items-center justify-between gap-3 bg-[var(--bg-surface)] border border-[var(--danger-border)] rounded-full px-4 py-1.5 min-h-[48px]">
+                <div className="flex items-center gap-2.5 text-xs text-[var(--danger)] font-semibold">
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-                  <span>جاري التسجيل الصوتي...</span>
+                  <span>جاري التسجيل...</span>
                   <span className="font-mono-nums text-[var(--text-primary)]">
                     {formatSeconds(voiceSeconds)} / {formatSeconds(MAX_VOICE_SECONDS)}
                   </span>
@@ -1051,14 +1140,14 @@ export function CommsSection() {
                   <button
                     type="button"
                     onClick={() => stopVoiceRecording(true)}
-                    className="min-h-[36px] px-3 rounded-full btn-surface-pill text-xs font-medium"
+                    className="min-h-[40px] px-3.5 rounded-full btn-surface-pill text-xs font-medium"
                   >
                     إلغاء
                   </button>
                   <button
                     type="button"
                     onClick={() => stopVoiceRecording(false)}
-                    className="min-h-[36px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
+                    className="min-h-[40px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
                   >
                     <Square className="w-3.5 h-3.5" />
                     <span>إرسال</span>
@@ -1066,105 +1155,142 @@ export function CommsSection() {
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleSendMsg} className="flex flex-wrap sm:flex-nowrap gap-2">
+              <form
+                onSubmit={handleSendMsg}
+                className="flex items-center gap-2 relative"
+              >
+                <div ref={composerMenuRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    aria-label="خيارات الرسالة السريعة"
+                    aria-expanded={showComposerMenu}
+                    onClick={() => setShowComposerMenu((v) => !v)}
+                    className="w-11 h-11 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
+                  >
+                    <Plus className="w-4 h-4 text-[var(--accent-primary)]" />
+                  </button>
+
+                  {showComposerMenu && (
+                    <div className="animate-sheet-up absolute bottom-14 right-0 w-48 rounded-[20px] liquid-glass p-1.5 z-30">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowComposerMenu(false);
+                          setShowPollModal(true);
+                        }}
+                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        <BarChart2 className="w-4 h-4 text-[var(--accent-primary)]" />
+                        <span>إنشاء استطلاع سريع</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowComposerMenu(false);
+                          void startVoiceRecording();
+                        }}
+                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        <Mic className="w-4 h-4 text-[var(--accent-primary)]" />
+                        <span>تسجيل رسالة صوتية</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <input
                   type="text"
                   aria-label="نص الرسالة الخاصة"
                   value={msgText}
                   onChange={(e) => setMsgText(e.target.value)}
                   placeholder={`اكتب رسالة باسم ${activeMember.name}...`}
-                  className="flex-1 min-w-[180px] min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-full px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
+                  className="flex-1 min-w-0 min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-full px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
                 />
-                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+
+                {hasDraftText ? (
+                  <button
+                    type="submit"
+                    aria-label="إرسال"
+                    className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span className="hidden sm:inline">إرسال</span>
+                  </button>
+                ) : (
                   <button
                     type="button"
                     onClick={() => void startVoiceRecording()}
-                    title="إرسال رسالة صوتية"
                     aria-label="تسجيل رسالة صوتية"
-                    className="min-h-[44px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-1.5"
+                    className="w-11 h-11 sm:w-auto sm:px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center justify-center gap-1.5 shrink-0"
                   >
-                    <Mic className="w-4 h-4 text-[var(--accent-primary)]" />
+                    <Mic className="w-4 h-4" />
                     <span className="hidden sm:inline">صوت</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowPollModal(true)}
-                    title="إنشاء استطلاع سريع"
-                    aria-label="إنشاء استطلاع سريع"
-                    className="min-h-[44px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-1.5"
-                  >
-                    <BarChart2 className="w-4 h-4 text-[var(--accent-primary)]" />
-                    <span>استطلاع</span>
-                  </button>
-                  <button
-                    type="submit"
-                    className="min-h-[44px] px-5 rounded-full btn-cta-emerald text-sm font-bold flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>إرسال</span>
-                  </button>
-                </div>
+                )}
               </form>
             )}
           </div>
         </section>
       )}
 
-      {/* 2. Real WebRTC Audio/Video Call Room */}
+      {/* 2. Real WebRTC Audio/Video Call Room (Full Dark Stage when Active + 64px Controls) */}
       {tab === 'call' && (
-        <section className="clean-card rounded-3xl p-5 sm:p-6 space-y-5">
+        <section
+          className={`rounded-[24px] p-5 sm:p-6 space-y-6 transition-colors ${
+            inCall
+              ? 'bg-[#0B0E14] text-white border border-white/15 shadow-2xl'
+              : 'clean-card'
+          }`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+              <div
+                className={`flex items-center gap-2 text-xs font-semibold ${
+                  inCall ? 'text-emerald-400' : 'text-[var(--accent-primary)]'
+                }`}
+              >
                 <Shield className="w-4 h-4" />
                 <span>اتصال مشفر WebRTC مباشر</span>
               </div>
-              <h2 className="text-lg font-bold font-display text-[var(--text-primary)] mt-1">
+              <h2
+                className={`text-lg sm:text-xl font-bold font-display mt-1 ${
+                  inCall ? 'text-white' : 'text-[var(--text-primary)]'
+                }`}
+              >
                 {inCall
                   ? `مكالمة ${callMode === 'video' ? 'مرئية' : 'صوتية'} نشطة للثلاثي`
                   : 'غرفة الاتصال الآمن للثلاثي'}
               </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {!inCall ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void handleStartCall('audio')}
-                    className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-2"
-                  >
-                    <Phone className="w-4 h-4" />
-                    <span>
-                      {activeRemotePeersCount > 0 ? 'انضمام للمكالمة' : 'اتصال صوتي'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleStartCall('video')}
-                    className="min-h-[44px] px-4 rounded-full btn-cta-solid text-xs font-bold flex items-center gap-2"
-                  >
-                    <Video className="w-4 h-4" />
-                    <span>اتصال مرئي</span>
-                  </button>
-                </>
-              ) : (
+            {!inCall && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleHangUp()}
-                  className="min-h-[44px] px-4 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-2"
+                  onClick={() => void handleStartCall('audio')}
+                  className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-2"
                 >
-                  <PhoneOff className="w-4 h-4" />
-                  <span>إنهاء المكالمة</span>
+                  <Phone className="w-4 h-4" />
+                  <span>
+                    {activeRemotePeersCount > 0 ? 'انضمام للمكالمة' : 'اتصال صوتي'}
+                  </span>
                 </button>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => void handleStartCall('video')}
+                  className="min-h-[44px] px-4 rounded-full btn-cta-solid text-xs font-bold flex items-center gap-2"
+                >
+                  <Video className="w-4 h-4" />
+                  <span>اتصال مرئي</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {callError && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-2xl bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+              className="flex items-center gap-2 rounded-2xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
             >
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{callError}</span>
@@ -1172,14 +1298,20 @@ export function CommsSection() {
           )}
 
           {!cloudConnected && (
-            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+            <div
+              className={`rounded-2xl px-4 py-3 text-xs leading-relaxed ${
+                inCall
+                  ? 'bg-amber-500/15 border border-amber-400/35 text-amber-200'
+                  : 'bg-[var(--warning-soft)] border border-[var(--warning-border)] text-[var(--warning)]'
+              }`}
+            >
               تعمل المكالمات الصوتية الحقيقية بين الهواتف عبر المزامنة السحابية (Google). حالياً يمكنك تجربة الميكروفون والكاميرا محلياً، وعند ربط Google من الملف الشخصي سيتصل الثلاثي مباشرة.
             </div>
           )}
 
           {inCall && audioBlocked && (
-            <div className="rounded-2xl bg-emerald-500/12 border border-emerald-500/35 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-[var(--text-primary)]">
+            <div className="rounded-2xl bg-emerald-500/15 border border-emerald-400/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-white">
+              <span className="font-semibold">
                 متصفح الآيفون حجب تشغيل الصوت التلقائي — اضغط للتفعيل الآن:
               </span>
               <button
@@ -1189,7 +1321,7 @@ export function CommsSection() {
                   setAudioBlocked(false);
                   setAudioResumeTick((t) => t + 1);
                 }}
-                className="min-h-[38px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
+                className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
               >
                 <Volume2 className="w-4 h-4" />
                 <span>تفعيل سماعة الهاتف</span>
@@ -1203,9 +1335,13 @@ export function CommsSection() {
               const cloudPeer = callPeers.find((p) => p.id === m.id && p.active);
               const remoteStream = remoteStreams[m.id];
               const connState = peerConnStates[m.id];
-              const isPeerInCall = isMe ? inCall : Boolean(cloudPeer || remoteStream);
+              const isPeerInCall = isMe
+                ? inCall
+                : Boolean(cloudPeer || remoteStream);
               const hasRemoteVideoTrack = Boolean(
-                remoteStream?.getVideoTracks().some((t) => t.enabled && t.readyState === 'live')
+                remoteStream
+                  ?.getVideoTracks()
+                  .some((t) => t.enabled && t.readyState === 'live')
               );
               const showRemoteVideo = Boolean(
                 remoteStream && (cloudPeer?.camOn || hasRemoteVideoTrack)
@@ -1216,7 +1352,9 @@ export function CommsSection() {
                 statusText = micMuted ? 'الميكروفون مكتوم' : 'صوتك متصل الآن';
               } else if (!isMe && cloudPeer) {
                 if (connState === 'connected') {
-                  statusText = cloudPeer.micMuted ? 'متصل (صامت)' : 'متصل بالبث الصوتي المباشر';
+                  statusText = cloudPeer.micMuted
+                    ? 'متصل (صامت)'
+                    : 'متصل بالبث الصوتي المباشر';
                 } else if (connState === 'connecting' || connState === 'new') {
                   statusText = 'جاري تأسيس اتصال WebRTC...';
                 } else if (connState === 'failed') {
@@ -1231,8 +1369,14 @@ export function CommsSection() {
               return (
                 <div
                   key={m.id}
-                  className={`bg-[var(--bg-surface-soft)] border rounded-3xl p-5 flex flex-col items-center text-center gap-3 transition-colors ${
-                    isPeerInCall ? 'border-[var(--accent-primary-border)]' : 'border-[var(--border-subtle)]'
+                  className={`border rounded-[20px] p-5 flex flex-col items-center text-center gap-3 transition-colors ${
+                    inCall
+                      ? isPeerInCall
+                        ? 'bg-white/[0.06] border-emerald-400/50'
+                        : 'bg-white/[0.03] border-white/10'
+                      : isPeerInCall
+                        ? 'bg-[var(--bg-surface-soft)] border-[var(--accent-primary-border)]'
+                        : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)]'
                   }`}
                 >
                   {isMe && inCall && !camOff ? (
@@ -1242,7 +1386,7 @@ export function CommsSection() {
                       muted
                       playsInline
                       aria-label="معاينة الكاميرا المحلية"
-                      className="w-full h-40 rounded-2xl object-cover bg-slate-950 border border-[var(--border-subtle)] -scale-x-100"
+                      className="w-full h-40 rounded-2xl object-cover bg-slate-950 border border-white/15 -scale-x-100"
                     />
                   ) : !isMe && remoteStream ? (
                     <>
@@ -1277,30 +1421,50 @@ export function CommsSection() {
                   )}
 
                   <div>
-                    <div className="text-base font-bold text-[var(--text-primary)]">{m.name}</div>
-                    <div className="text-xs text-[var(--text-muted)] mt-0.5">{m.deviceLabel}</div>
+                    <div
+                      className={`text-base font-bold ${
+                        inCall ? 'text-white' : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {m.name}
+                    </div>
+                    <div
+                      className={`text-xs mt-0.5 ${
+                        inCall ? 'text-slate-300' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {m.deviceLabel}
+                    </div>
                   </div>
 
                   {isMe && inCall && (
-                    <div className="w-full max-w-[180px] space-y-1">
-                      <div className="h-1.5 rounded-full bg-[var(--bg-chip)] overflow-hidden">
+                    <div className="w-full max-w-[180px] space-y-1.5">
+                      <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
                         <div
                           className={`h-full transition-all ${
-                            micMuted ? 'bg-rose-500' : 'bg-[var(--accent-primary)]'
+                            micMuted ? 'bg-rose-500' : 'bg-emerald-400'
                           }`}
-                          style={{ width: `${micMuted ? 0 : Math.max(6, micLevel)}%` }}
+                          style={{
+                            width: `${micMuted ? 0 : Math.max(6, micLevel)}%`,
+                          }}
                         />
                       </div>
-                      <div className="text-[10px] text-[var(--text-faint)] flex items-center justify-center gap-1">
-                        <Radio className="w-3 h-3 text-[var(--accent-primary)]" />
-                        <span>مستوى الميكروفون المباشر</span>
+                      <div className="text-xs text-slate-300 flex items-center justify-center gap-1">
+                        <Radio className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>مستوى الميكروفون</span>
                       </div>
                     </div>
                   )}
 
                   <div
                     className={`text-xs font-semibold ${
-                      isPeerInCall ? 'text-emerald-700 dark:text-emerald-300' : 'text-[var(--text-muted)]'
+                      isPeerInCall
+                        ? inCall
+                          ? 'text-emerald-300'
+                          : 'text-[var(--success)]'
+                        : inCall
+                          ? 'text-slate-400'
+                          : 'text-[var(--text-muted)]'
                     }`}
                   >
                     {statusText}
@@ -1311,45 +1475,80 @@ export function CommsSection() {
           </div>
 
           {inCall && (
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={handleToggleMicMute}
-                className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold flex items-center gap-2 ${
-                  micMuted
-                    ? 'bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300'
-                    : 'btn-surface-pill'
-                }`}
-              >
-                {micMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                <span>{micMuted ? 'إلغاء الكتم' : 'كتم الصوت'}</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleToggleMicMute}
+                  aria-label={micMuted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
+                  className={`w-16 h-16 rounded-full border flex items-center justify-center transition-colors ${
+                    micMuted
+                      ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                      : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+                  }`}
+                >
+                  {micMuted ? (
+                    <MicOff className="w-6 h-6" />
+                  ) : (
+                    <Mic className="w-6 h-6" />
+                  )}
+                </button>
+                <span className="text-xs text-slate-300">
+                  {micMuted ? 'مكتوم' : 'الميكروفون'}
+                </span>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => void handleToggleCamera()}
-                className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold flex items-center gap-2 ${
-                  camOff
-                    ? 'btn-surface-pill'
-                    : 'bg-sky-500/12 border-sky-500/35 text-sky-700 dark:text-sky-300'
-                }`}
-              >
-                {camOff ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
-                <span>{camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا'}</span>
-              </button>
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleToggleCamera()}
+                  aria-label={camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا'}
+                  className={`w-16 h-16 rounded-full border flex items-center justify-center transition-colors ${
+                    camOff
+                      ? 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+                      : 'bg-sky-500/25 border-sky-400 text-sky-200'
+                  }`}
+                >
+                  {camOff ? (
+                    <VideoOff className="w-6 h-6" />
+                  ) : (
+                    <Video className="w-6 h-6" />
+                  )}
+                </button>
+                <span className="text-xs text-slate-300">
+                  {camOff ? 'الكاميرا' : 'إيقاف'}
+                </span>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setSpeakerOn((v) => !v)}
-                className="min-h-[44px] px-4 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-2"
-              >
-                {speakerOn ? (
-                  <Volume2 className="w-4 h-4 text-[var(--accent-primary)]" />
-                ) : (
-                  <VolumeX className="w-4 h-4 text-rose-600 dark:text-rose-300" />
-                )}
-                <span>{speakerOn ? 'السماعة: تعمل' : 'السماعة مكتومة'}</span>
-              </button>
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSpeakerOn((v) => !v)}
+                  aria-label={speakerOn ? 'كتم السماعة' : 'تشغيل السماعة'}
+                  className="w-16 h-16 rounded-full bg-white/10 border border-white/20 text-white hover:bg-white/20 flex items-center justify-center transition-colors"
+                >
+                  {speakerOn ? (
+                    <Volume2 className="w-6 h-6 text-emerald-400" />
+                  ) : (
+                    <VolumeX className="w-6 h-6 text-rose-300" />
+                  )}
+                </button>
+                <span className="text-xs text-slate-300">
+                  {speakerOn ? 'السماعة' : 'صامت'}
+                </span>
+              </div>
+
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleHangUp()}
+                  aria-label="إنهاء المكالمة"
+                  className="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg transition-colors"
+                >
+                  <PhoneOff className="w-6 h-6" />
+                </button>
+                <span className="text-xs text-rose-300 font-semibold">إنهاء</span>
+              </div>
             </div>
           )}
         </section>
@@ -1358,7 +1557,7 @@ export function CommsSection() {
       {/* 3. Instant Photo Snaps (24-Hour Ephemeral Stories) */}
       {tab === 'instant' && (
         <section className="space-y-4">
-          <div className="clean-card rounded-3xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="clean-card rounded-[20px] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Camera className="w-5 h-5 text-[var(--accent-primary)]" />
               <div>
@@ -1373,61 +1572,75 @@ export function CommsSection() {
             <button
               type="button"
               onClick={() => setShowSnapModal(true)}
-              className="min-h-[42px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>إرسال لحظة</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {activeSnaps.length === 0 ? (
-              <div className="col-span-2 lg:col-span-3 clean-card border-dashed rounded-3xl p-8 text-center text-xs text-[var(--text-muted)]">
-                لا توجد لحظات نشطة خلال آخر 24 ساعة — التقط أول لحظة ميدانية.
-              </div>
-            ) : (
-              activeSnaps.map((snap) => {
+          {activeSnaps.length === 0 ? (
+            <EmptyState
+              icon={Camera}
+              title="لا توجد لحظات نشطة خلال 24 ساعة"
+              description="التقط أول لحظة ميدانية ليراها الثلاثي في شريط القصص العلوي."
+              action={
+                <button
+                  type="button"
+                  onClick={() => setShowSnapModal(true)}
+                  className="min-h-[44px] px-5 rounded-full btn-cta-emerald text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إرسال لحظة الآن</span>
+                </button>
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {activeSnaps.map((snap) => {
                 const sender = members.find((m) => m.id === snap.senderId);
                 const reacted = snap.reactions.includes(activeMember.id);
                 return (
                   <article
                     key={snap.id}
-                    className="clean-card-interactive aspect-[3/4] rounded-3xl overflow-hidden relative bg-[#0B0E14] group"
+                    className="clean-card-interactive aspect-[3/4] rounded-[24px] overflow-hidden relative bg-[#0B0E14] group"
                   >
                     <img
                       src={snap.imageUrl}
                       alt={snap.caption}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/30 pointer-events-none" />
 
-                    {/* Top Row: Sender + Reaction */}
                     <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
-                      <span className="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white truncate max-w-[68%]">
+                      <span className="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-bold text-white truncate max-w-[68%]">
                         {sender?.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => toggleSnapReaction(snap.id)}
                         aria-label={`تفاعل على صورة ${sender?.name ?? ''}`}
-                        className={`min-h-[32px] px-2.5 rounded-full backdrop-blur-md border text-[11px] font-semibold flex items-center gap-1 ${
+                        className={`min-h-[36px] px-2.5 rounded-full backdrop-blur-md border text-xs font-semibold flex items-center gap-1 ${
                           reacted
                             ? 'bg-rose-500/85 border-rose-300/60 text-white'
                             : 'bg-black/45 border-white/15 text-white/90 hover:bg-black/65'
                         }`}
                       >
-                        <Heart className="w-3 h-3" />
-                        <span className="font-mono-nums">{snap.reactions.length}</span>
+                        <Heart className="w-3.5 h-3.5" />
+                        <span className="font-mono-nums">
+                          {snap.reactions.length}
+                        </span>
                       </button>
                     </div>
 
-                    {/* Bottom Info Scrim */}
                     <div className="absolute bottom-3.5 inset-x-3.5 space-y-1">
                       <p className="text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
                         {snap.caption}
                       </p>
-                      <div className="flex items-center justify-between text-[10px] text-white/80">
+                      <div className="flex items-center justify-between text-xs text-white/85">
                         <span className="truncate">{snap.districtName}</span>
                         <span className="shrink-0 font-mono-nums">
                           {formatRemainingStoryHours(snap)}
@@ -1436,16 +1649,16 @@ export function CommsSection() {
                     </div>
                   </article>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
         </section>
       )}
 
-      {/* 4. Private 3-Member Posts & Diaries (Click image to zoom, double-tap to Like) */}
+      {/* 4. Private 3-Member Posts & Diaries */}
       {tab === 'posts' && (
         <section className="space-y-4">
-          <div className="clean-card rounded-3xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="clean-card rounded-[20px] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <FileText className="w-5 h-5 text-[var(--accent-primary)]" />
               <div>
@@ -1453,27 +1666,39 @@ export function CommsSection() {
                   المنشورات واليوميات الخاصة ({posts.length})
                 </h3>
                 <p className="text-xs text-[var(--text-muted)]">
-                  اضغط على الصورة للتكبير أو اضغط مرتين للإعجاب
+                  اضغط على الصورة للتكبير أو مرتين للإعجاب
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setShowPostModal(true)}
-              className="min-h-[42px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>منشور جديد</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {posts.length === 0 ? (
-              <div className="lg:col-span-2 clean-card border-dashed rounded-3xl p-8 text-center text-xs text-[var(--text-muted)]">
-                لا توجد منشورات خاصة بعد — أضف أول منشور للثلاثي.
-              </div>
-            ) : (
-              posts.map((post) => {
+          {posts.length === 0 ? (
+            <EmptyState
+              icon={FileText}
+              title="لا توجد منشورات خاصة بعد"
+              description="شارك أول منشور أو يومية مصورة مع الثلاثي."
+              action={
+                <button
+                  type="button"
+                  onClick={() => setShowPostModal(true)}
+                  className="min-h-[44px] px-5 rounded-full btn-cta-emerald text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>نشر منشور</span>
+                </button>
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {posts.map((post) => {
                 const author = members.find((m) => m.id === post.authorId);
                 return (
                   <PostFeedCard
@@ -1498,9 +1723,9 @@ export function CommsSection() {
                     }
                   />
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
         </section>
       )}
 
@@ -1511,7 +1736,7 @@ export function CommsSection() {
         title="إنشاء استطلاع سريع"
         subtitle="تصويت بضغطة واحدة داخل غرفة الدردشة"
       >
-        <form onSubmit={handleSubmitPoll} className="space-y-3.5">
+        <form onSubmit={handleSubmitPoll} className="space-y-4">
           <div className="flex flex-wrap items-center gap-1.5">
             {QUICK_POLL_TEMPLATES.map((tpl) => (
               <button
@@ -1521,7 +1746,7 @@ export function CommsSection() {
                   setPollQuestion(tpl.question);
                   setPollOptions(tpl.options);
                 }}
-                className="px-2.5 py-1 rounded-xl btn-surface-pill text-[11px] font-medium"
+                className="min-h-[36px] px-3 py-1 rounded-xl btn-surface-pill text-xs font-medium"
               >
                 قالب: {tpl.label}
               </button>
@@ -1537,7 +1762,7 @@ export function CommsSection() {
             value={pollQuestion}
             onChange={(e) => setPollQuestion(e.target.value)}
             placeholder="مثال: قهوة الليلة؟ أو أين نجتمع؟"
-            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
+            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] outline-none"
           />
 
           <div className="space-y-2">
@@ -1555,18 +1780,20 @@ export function CommsSection() {
                     setPollOptions(next);
                   }}
                   placeholder={`الخيار ${idx + 1}`}
-                  className="flex-1 min-h-[40px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-xs text-[var(--text-primary)] outline-none"
+                  className="flex-1 min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-xs text-[var(--text-primary)] outline-none"
                 />
                 {pollOptions.length > 2 && (
                   <button
                     type="button"
                     onClick={() =>
-                      setPollOptions(pollOptions.filter((_, itemIdx) => itemIdx !== idx))
+                      setPollOptions(
+                        pollOptions.filter((_, itemIdx) => itemIdx !== idx)
+                      )
                     }
                     aria-label={`حذف الخيار ${idx + 1}`}
-                    className="min-w-[38px] min-h-[40px] rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 flex items-center justify-center"
+                    className="min-w-[44px] min-h-[44px] rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] text-[var(--danger)] flex items-center justify-center"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 )}
               </div>
@@ -1576,9 +1803,9 @@ export function CommsSection() {
               <button
                 type="button"
                 onClick={() => setPollOptions([...pollOptions, ''])}
-                className="text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-1 pt-1"
+                className="min-h-[36px] text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-1 pt-1"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
                 <span>إضافة خيار</span>
               </button>
             )}
@@ -1587,14 +1814,14 @@ export function CommsSection() {
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[42px] rounded-xl btn-cta-emerald text-sm font-bold"
+              className="flex-1 min-h-[44px] rounded-xl btn-cta-emerald text-sm font-bold"
             >
               نشر الاستطلاع في الدردشة
             </button>
             <button
               type="button"
               onClick={() => setShowPollModal(false)}
-              className="min-h-[42px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
+              className="min-h-[44px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
             >
               إلغاء
             </button>
@@ -1609,7 +1836,7 @@ export function CommsSection() {
         title="إرسال صورة فورية (لحظة حية)"
         subtitle={`باسم: ${activeMember.name}`}
       >
-        <form onSubmit={handleSendSnap} className="space-y-3.5">
+        <form onSubmit={handleSendSnap} className="space-y-4">
           <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-[var(--bg-input)] border border-[var(--border-subtle)]">
             <img
               src={snapImage}
@@ -1628,7 +1855,7 @@ export function CommsSection() {
                   setSnapImage(preset.url);
                   setSnapUploadError(null);
                 }}
-                className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium ${
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium ${
                   snapImage === preset.url
                     ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
                     : 'btn-surface-pill'
@@ -1637,8 +1864,8 @@ export function CommsSection() {
                 {preset.label}
               </button>
             ))}
-            <label className="px-2.5 py-1.5 rounded-xl btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
-              <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+            <label className="min-h-[38px] px-3 py-1.5 rounded-xl btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+              <ImagePlus className="w-4 h-4 text-[var(--accent-primary)]" />
               <span>{snapUploading ? 'جاري ضغط الصورة...' : 'رفع من الجهاز'}</span>
               <input
                 type="file"
@@ -1653,7 +1880,7 @@ export function CommsSection() {
           {snapUploadError && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+              className="flex items-center gap-2 rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)]"
             >
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{snapUploadError}</span>
@@ -1664,7 +1891,7 @@ export function CommsSection() {
             aria-label="المنطقة"
             value={snapDistrict}
             onChange={(e) => setSnapDistrict(e.target.value)}
-            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
+            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] outline-none"
           >
             {districts.length === 0 ? (
               <option value="ولاية وهران">ولاية وهران</option>
@@ -1685,21 +1912,21 @@ export function CommsSection() {
             value={snapCaption}
             onChange={(e) => setSnapCaption(e.target.value)}
             placeholder="ماذا يحدث الآن في هذه اللحظة؟"
-            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
+            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] outline-none"
           />
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
               disabled={snapUploading}
-              className="flex-1 min-h-[42px] rounded-xl btn-cta-emerald disabled:opacity-60 text-sm font-bold"
+              className="flex-1 min-h-[44px] rounded-xl btn-cta-emerald disabled:opacity-60 text-sm font-bold"
             >
               بث اللحظة للثلاثي
             </button>
             <button
               type="button"
               onClick={() => setShowSnapModal(false)}
-              className="min-h-[42px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
+              className="min-h-[44px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
             >
               إلغاء
             </button>
@@ -1714,7 +1941,7 @@ export function CommsSection() {
         title="نشر يومية أو ملاحظة خاصة"
         subtitle={`باسم: ${activeMember.name}`}
       >
-        <form onSubmit={handleCreatePost} className="space-y-3.5">
+        <form onSubmit={handleCreatePost} className="space-y-4">
           <input
             type="text"
             required
@@ -1723,7 +1950,7 @@ export function CommsSection() {
             value={postTitle}
             onChange={(e) => setPostTitle(e.target.value)}
             placeholder="عنوان الملاحظة أو اليومية"
-            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
+            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] outline-none"
           />
           <textarea
             required
@@ -1732,7 +1959,7 @@ export function CommsSection() {
             value={postBody}
             onChange={(e) => setPostBody(e.target.value)}
             placeholder="اكتب التفاصيل التي لا يراها أحد غير الثلاثي..."
-            className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl p-3 text-sm text-[var(--text-primary)] outline-none"
+            className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl p-3.5 text-sm text-[var(--text-primary)] outline-none"
           />
 
           <div className="space-y-2.5">
@@ -1741,8 +1968,8 @@ export function CommsSection() {
                 إرفاق صورة (اختياري)
               </span>
               <div className="flex items-center gap-2">
-                <label className="min-h-[34px] px-3 rounded-xl btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
-                  <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <label className="min-h-[40px] px-3 rounded-xl btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+                  <ImagePlus className="w-4 h-4 text-[var(--accent-primary)]" />
                   <span>{postUploading ? 'جاري المعالجة...' : 'رفع صورة من الجهاز'}</span>
                   <input
                     id="post-image-upload"
@@ -1760,7 +1987,7 @@ export function CommsSection() {
                       setPostImage('');
                       setPostUploadError(null);
                     }}
-                    className="min-h-[34px] px-2.5 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-1"
+                    className="min-h-[40px] px-3 rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] text-xs font-semibold text-[var(--danger)] flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>إزالة</span>
@@ -1789,7 +2016,7 @@ export function CommsSection() {
                     setPostImage(img.url);
                     setPostUploadError(null);
                   }}
-                  className={`px-2.5 py-1 rounded-xl border text-[11px] font-medium ${
+                  className={`min-h-[36px] px-3 py-1 rounded-xl border text-xs font-medium ${
                     postImage === img.url
                       ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
                       : 'btn-surface-pill'
@@ -1803,7 +2030,7 @@ export function CommsSection() {
             {postUploadError && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+                className="flex items-center gap-2 rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)]"
               >
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{postUploadError}</span>
@@ -1815,14 +2042,14 @@ export function CommsSection() {
             <button
               type="submit"
               disabled={postUploading}
-              className="flex-1 min-h-[42px] rounded-xl btn-cta-emerald disabled:opacity-60 text-sm font-bold"
+              className="flex-1 min-h-[44px] rounded-xl btn-cta-emerald disabled:opacity-60 text-sm font-bold"
             >
               نشر للثلاثي فقط
             </button>
             <button
               type="button"
               onClick={() => setShowPostModal(false)}
-              className="min-h-[42px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
+              className="min-h-[44px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
             >
               إلغاء
             </button>
@@ -1886,7 +2113,9 @@ export function CommsSection() {
             return posts.find((p) => p.id === zoomTarget.id)?.likes?.length ?? 0;
           }
           if (zoomTarget?.kind === 'comment') {
-            return postComments.find((c) => c.id === zoomTarget.id)?.likes?.length ?? 0;
+            return (
+              postComments.find((c) => c.id === zoomTarget.id)?.likes?.length ?? 0
+            );
           }
           return 0;
         })()}
@@ -1915,10 +2144,15 @@ export function CommsSection() {
         })()}
         dislikesCount={(() => {
           if (zoomTarget?.kind === 'post') {
-            return posts.find((p) => p.id === zoomTarget.id)?.dislikes?.length ?? 0;
+            return (
+              posts.find((p) => p.id === zoomTarget.id)?.dislikes?.length ?? 0
+            );
           }
           if (zoomTarget?.kind === 'comment') {
-            return postComments.find((c) => c.id === zoomTarget.id)?.dislikes?.length ?? 0;
+            return (
+              postComments.find((c) => c.id === zoomTarget.id)?.dislikes?.length ??
+              0
+            );
           }
           return 0;
         })()}

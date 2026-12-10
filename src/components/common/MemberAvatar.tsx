@@ -7,7 +7,7 @@ interface MemberAvatarProps {
   name: string;
   avatarUrl: string;
   accentColor?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   rounded?: 'xl' | 'full';
   hasGoldenPen?: boolean;
   presence?: PresenceCode;
@@ -16,9 +16,9 @@ interface MemberAvatarProps {
 export function MemberAvatar({
   name,
   avatarUrl,
-  accentColor = '#059669',
+  accentColor = '#047857',
   size = 'md',
-  rounded = 'xl',
+  rounded = 'full',
   hasGoldenPen = false,
   presence,
 }: MemberAvatarProps) {
@@ -29,20 +29,24 @@ export function MemberAvatar({
   }, [avatarUrl]);
 
   const dims =
-    size === 'sm'
-      ? 'w-8 h-8 text-xs'
-      : size === 'lg'
-        ? 'w-14 h-14 text-base'
-        : 'w-11 h-11 text-sm';
+    size === 'xs'
+      ? 'w-6 h-6 text-[11px]'
+      : size === 'sm'
+        ? 'w-9 h-9 text-xs'
+        : size === 'lg'
+          ? 'w-14 h-14 text-base'
+          : 'w-12 h-12 text-sm';
 
   const dotDims =
-    size === 'sm'
-      ? 'w-2.5 h-2.5 -bottom-0.5 -right-0.5'
-      : size === 'lg'
-        ? 'w-3.5 h-3.5 bottom-0 right-0'
-        : 'w-3 h-3 -bottom-0.5 -right-0.5';
+    size === 'xs'
+      ? 'w-2 h-2 -bottom-0.5 -right-0.5'
+      : size === 'sm'
+        ? 'w-2.5 h-2.5 -bottom-0.5 -right-0.5'
+        : size === 'lg'
+          ? 'w-3.5 h-3.5 bottom-0 right-0'
+          : 'w-3 h-3 bottom-0 right-0';
 
-  const radiusClass = rounded === 'full' ? 'rounded-full' : 'rounded-xl';
+  const radiusClass = rounded === 'full' ? 'rounded-full' : 'rounded-[12px]';
 
   const initials = name.trim().slice(0, 2);
   const presenceMeta = presence ? PRESENCE_META[presence] : null;
@@ -57,6 +61,7 @@ export function MemberAvatar({
           <img
             src={avatarUrl}
             alt={name}
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
             className="w-full h-full object-cover"
@@ -79,7 +84,7 @@ export function MemberAvatar({
         <span
           title="حامل القلم الذهبي هذا الشهر"
           aria-label="حامل القلم الذهبي"
-          className="absolute -bottom-1 -left-1 w-5 h-5 rounded-md bg-[var(--accent-primary)] text-[var(--accent-ink)] flex items-center justify-center border border-[var(--bg-surface)] shadow-sm"
+          className="absolute -bottom-1 -left-1 w-5 h-5 rounded-md bg-[var(--gold)] text-white dark:text-slate-950 flex items-center justify-center border border-[var(--bg-surface)] shadow-sm"
         >
           <Feather className="w-3 h-3" strokeWidth={2.4} />
         </span>

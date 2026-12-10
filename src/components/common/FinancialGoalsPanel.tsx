@@ -4,6 +4,7 @@ import { computeFinancialGoalBreakdown } from '../../logic/tacticalRules';
 import { useClub } from '../../store/ClubContext';
 import type { ClubGoal } from '../../types/club';
 import { ActionModal } from '../common/ActionModal';
+import { EmptyState } from '../ui/StudioPrimitives';
 
 interface FinancialGoalsPanelProps {
   /** When true, displays only category === 'finance' goals; otherwise shows all club goals */
@@ -75,7 +76,7 @@ export function FinancialGoalsPanel({
   };
 
   return (
-    <section className="clean-card rounded-3xl p-5 sm:p-6 space-y-4">
+    <section className="clean-card rounded-[20px] p-5 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           {financeOnly ? (
@@ -99,7 +100,7 @@ export function FinancialGoalsPanel({
             setGoalTarget('15000');
             setShowCreateModal(true);
           }}
-          className="btn-cta-emerald min-h-[38px] px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+          className="btn-cta-emerald min-h-[44px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
           <span>{financeOnly ? 'هدف مالي جديد' : 'هدف جديد'}</span>
@@ -108,8 +109,12 @@ export function FinancialGoalsPanel({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {visibleGoals.length === 0 ? (
-          <div className="md:col-span-2 bg-[var(--bg-surface-soft)] border border-dashed border-[var(--border-strong)] rounded-2xl p-6 text-center text-xs text-[var(--text-muted)]">
-            لا توجد أهداف مالية مشتركة بعد — أنشئ صندوقاً لرحلة قادمة أو مشروع مشترك مع توزيع النسب بين الثلاثي.
+          <div className="md:col-span-2">
+            <EmptyState
+              icon={financeOnly ? PiggyBank : Target}
+              title="لا توجد أهداف مشتركة بعد"
+              description="أنشئ صندوقاً لرحلة قادمة أو مشروع مشترك مع تتبع مساهمة كل عضو بالنسبة المئوية."
+            />
           </div>
         ) : (
           visibleGoals.map((goal) => {
@@ -120,19 +125,19 @@ export function FinancialGoalsPanel({
             return (
               <article
                 key={goal.id}
-                className="clean-card-interactive rounded-2xl p-4 space-y-3 flex flex-col justify-between"
+                className="clean-card-interactive rounded-[20px] p-4 space-y-3 flex flex-col justify-between"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="text-[11px] font-semibold text-[var(--accent-primary)]">
+                      <span className="text-xs font-semibold text-[var(--accent-primary)]">
                         {GOAL_CATEGORY_LABELS[goal.category]}
                       </span>
                       <h4 className="text-sm font-bold text-[var(--text-primary)] mt-0.5 truncate">
                         {goal.title}
                       </h4>
                     </div>
-                    <span className="text-sm font-mono-nums font-bold text-[var(--text-primary)] shrink-0">
+                    <span className="text-sm font-mono-nums tabular-nums font-bold text-[var(--text-primary)] shrink-0">
                       {breakdown.completionPercent}%
                     </span>
                   </div>
@@ -141,7 +146,7 @@ export function FinancialGoalsPanel({
                     {goal.description}
                   </p>
 
-                  {/* Segmented Progress Bar showing each member's contribution share */}
+                  {/* Segmented Progress Bar */}
                   <div className="space-y-1.5">
                     <div className="w-full h-2.5 bg-[var(--bg-chip)] rounded-full overflow-hidden flex">
                       {breakdown.totalAttributed > 0 ? (
@@ -167,38 +172,38 @@ export function FinancialGoalsPanel({
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-mono-nums">
+                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] font-mono-nums tabular-nums">
                       <span>
                         {breakdown.currentValue.toLocaleString('en-US')} /{' '}
                         {breakdown.targetValue.toLocaleString('en-US')} {goal.unit}
                       </span>
-                      <span className="text-[11px] text-[var(--text-muted)]">
+                      <span className="text-xs text-[var(--text-muted)]">
                         المتبقي: {breakdown.remainingValue.toLocaleString('en-US')} {goal.unit}
                       </span>
                     </div>
                   </div>
 
-                  {/* Per-Member Contribution Percentage Breakdown */}
+                  {/* Unboxed Hairline Per-Member Contribution Strip */}
                   {(isFinance || breakdown.totalAttributed > 0) && (
-                    <div className="pt-2 border-t border-[var(--border-subtle)] grid grid-cols-3 gap-2">
+                    <div className="pt-2 border-t border-[var(--border-subtle)] grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[var(--border-subtle)]">
                       {breakdown.byMember.map((entry) => (
                         <div
                           key={entry.memberId}
-                          className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-2.5 py-2 text-center space-y-0.5"
+                          className="px-2 py-1.5 text-center space-y-0.5"
                         >
-                          <div className="flex items-center justify-center gap-1 text-[11px] font-semibold text-[var(--text-primary)]">
+                          <div className="flex items-center justify-center gap-1 text-xs font-semibold text-[var(--text-primary)]">
                             <span
                               className="w-2 h-2 rounded-full shrink-0"
                               style={{ backgroundColor: entry.accentColor }}
                               aria-hidden="true"
                             />
-                            <span className="truncate">{entry.name}</span>
+                            <span className="truncate">{entry.name.split(' ')[0]}</span>
                           </div>
-                          <div className="text-xs font-bold font-mono-nums text-[var(--accent-primary)]">
+                          <div className="text-xs font-bold font-mono-nums tabular-nums text-[var(--accent-primary)]">
                             {entry.percentOfContributed}%
                           </div>
-                          <div className="text-[10px] font-mono-nums text-[var(--text-muted)] truncate">
-                            {entry.amount.toLocaleString('en-US')} {goal.unit}
+                          <div className="text-xs font-mono-nums tabular-nums text-[var(--text-muted)] truncate">
+                            {entry.amount.toLocaleString('en-US')}
                           </div>
                         </div>
                       ))}
@@ -214,9 +219,9 @@ export function FinancialGoalsPanel({
                       setContribAmount(isFinance ? '1000' : String(step));
                       setDeductPersonal(false);
                     }}
-                    className="btn-surface-pill flex-1 min-h-[38px] px-3 rounded-xl text-xs font-bold text-[var(--accent-primary)] flex items-center justify-center gap-1.5"
+                    className="btn-surface-pill flex-1 min-h-[44px] px-3 rounded-xl text-xs font-bold text-[var(--accent-primary)] flex items-center justify-center gap-1.5"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-4 h-4" />
                     <span>مساهمة باسم {activeMember.name}</span>
                   </button>
 
@@ -225,7 +230,7 @@ export function FinancialGoalsPanel({
                       type="button"
                       aria-label={`زيادة تقدم ${goal.title}`}
                       onClick={() => updateGoalProgress(goal.id, step)}
-                      className="btn-surface-pill min-h-[38px] px-3 rounded-xl text-xs font-mono-nums font-bold"
+                      className="btn-surface-pill min-h-[44px] px-3.5 rounded-xl text-xs font-mono-nums font-bold"
                     >
                       +{step}
                     </button>
@@ -244,9 +249,12 @@ export function FinancialGoalsPanel({
         title={financeOnly ? 'إنشاء هدف مالي مشترك جديد' : 'إضافة هدف مشترك جديد'}
         subtitle="يُحسب تلقائياً بنسبة مساهمة كل عضو من الثلاثي"
       >
-        <form onSubmit={handleCreateGoal} className="space-y-3.5">
+        <form onSubmit={handleCreateGoal} className="space-y-4">
           <div>
-            <label htmlFor="fin-goal-title" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="fin-goal-title"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+            >
               عنوان الهدف
             </label>
             <input
@@ -257,12 +265,15 @@ export function FinancialGoalsPanel({
               value={goalTitle}
               onChange={(e) => setGoalTitle(e.target.value)}
               placeholder="مثال: رحلة قادمة، تجهيز مشروع التداول..."
-              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="fin-goal-desc" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="fin-goal-desc"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+            >
               الوصف والتفاصيل
             </label>
             <input
@@ -271,21 +282,23 @@ export function FinancialGoalsPanel({
               value={goalDesc}
               onChange={(e) => setGoalDesc(e.target.value)}
               placeholder="الهدف والميزانية المطلوبة لتحقيقه"
-              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
             />
           </div>
 
           <div className="grid grid-cols-3 gap-2">
             {financeOnly ? (
-              <div className="min-h-[42px] bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-lg px-2.5 flex items-center text-xs text-[var(--accent-primary)] font-semibold">
+              <div className="min-h-[44px] bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 flex items-center text-xs text-[var(--accent-primary)] font-semibold">
                 مالي مشترك
               </div>
             ) : (
               <select
                 aria-label="تصنيف الهدف"
                 value={goalCategory}
-                onChange={(e) => setGoalCategory(e.target.value as ClubGoal['category'])}
-                className="min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-2 text-xs text-[var(--text-primary)]"
+                onChange={(e) =>
+                  setGoalCategory(e.target.value as ClubGoal['category'])
+                }
+                className="min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl px-2.5 text-xs text-[var(--text-primary)] outline-none"
               >
                 <option value="finance">مالي</option>
                 <option value="trading">تداول</option>
@@ -301,7 +314,7 @@ export function FinancialGoalsPanel({
               value={goalTarget}
               onChange={(e) => setGoalTarget(e.target.value)}
               placeholder="الهدف"
-              className="min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-2.5 text-xs text-[var(--text-primary)] font-mono-nums"
+              className="min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl px-3 text-xs text-[var(--text-primary)] font-mono-nums outline-none"
             />
             <input
               type="text"
@@ -309,21 +322,21 @@ export function FinancialGoalsPanel({
               value={goalUnit}
               onChange={(e) => setGoalUnit(e.target.value)}
               placeholder="DA"
-              className="min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-2.5 text-xs text-[var(--text-primary)]"
+              className="min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl px-3 text-xs text-[var(--text-primary)] outline-none"
             />
           </div>
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="btn-cta-emerald flex-1 min-h-[42px] rounded-lg text-sm font-bold"
+              className="btn-cta-emerald flex-1 min-h-[44px] rounded-xl text-sm font-bold"
             >
               إنشاء الهدف المشترك
             </button>
             <button
               type="button"
               onClick={() => setShowCreateModal(false)}
-              className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
+              className="btn-surface-pill min-h-[44px] px-4 rounded-xl text-xs font-semibold"
             >
               إلغاء
             </button>
@@ -338,9 +351,12 @@ export function FinancialGoalsPanel({
         title={`مساهمة في: ${contributingGoal?.title ?? ''}`}
         subtitle={`باسم: ${activeMember.name} · محفظتك الحالية: ${activeMember.personalBalance.toLocaleString('en-US')} DA`}
       >
-        <form onSubmit={handleContributeSubmit} className="space-y-3.5">
+        <form onSubmit={handleContributeSubmit} className="space-y-4">
           <div>
-            <label htmlFor="goal-contrib-amt" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="goal-contrib-amt"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+            >
               مبلغ أو قيمة المساهمة ({contributingGoal?.unit ?? 'DA'})
             </label>
             <input
@@ -351,12 +367,12 @@ export function FinancialGoalsPanel({
               autoFocus
               value={contribAmount}
               onChange={(e) => setContribAmount(e.target.value)}
-              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] font-mono-nums"
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] font-mono-nums outline-none"
             />
           </div>
 
           {contributingGoal?.category === 'finance' && (
-            <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-lg px-3 py-2.5">
+            <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-3 min-h-[44px]">
               <input
                 type="checkbox"
                 checked={deductPersonal}
@@ -370,14 +386,14 @@ export function FinancialGoalsPanel({
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="btn-cta-emerald flex-1 min-h-[42px] rounded-lg text-sm font-bold"
+              className="btn-cta-emerald flex-1 min-h-[44px] rounded-xl text-sm font-bold"
             >
               تأكيد المساهمة
             </button>
             <button
               type="button"
               onClick={() => setContributingGoal(null)}
-              className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
+              className="btn-surface-pill min-h-[44px] px-4 rounded-xl text-xs font-semibold"
             >
               إلغاء
             </button>

@@ -14,11 +14,9 @@ import {
   Link2,
   Lock,
   LogOut,
-  Moon,
   RotateCcw,
   Shield,
   Smartphone,
-  Sun,
   User,
 } from 'lucide-react';
 import type { AppTheme } from '../../hooks/useTheme';
@@ -28,6 +26,7 @@ import { compressAvatarFile } from '../../utils/imageResize';
 import { ActionModal } from '../common/ActionModal';
 import { BadgesGrid } from '../common/BadgesGrid';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { SegmentedControl } from '../ui/StudioPrimitives';
 
 interface ProfileModalProps {
   open: boolean;
@@ -37,7 +36,7 @@ interface ProfileModalProps {
   onToggleTheme?: () => void;
 }
 
-type ProfileTab = 'info' | 'badges_alerts' | 'password';
+type ProfileTab = 'info' | 'badges' | 'security_sync';
 
 const PRESET_AVATARS = [
   {
@@ -62,8 +61,6 @@ export function ProfileModal({
   open,
   onClose,
   initialMemberId,
-  theme = 'light',
-  onToggleTheme,
 }: ProfileModalProps) {
   const {
     members,
@@ -89,15 +86,12 @@ export function ProfileModal({
   } = useClub();
 
   const [tab, setTab] = useState<ProfileTab>('info');
-
-  // Target profile being edited (defaults to initialMemberId or activeMember)
   const [editingMemberId, setEditingMemberId] = useState<MemberId>(
     initialMemberId ?? activeMember.id
   );
   const editingMember =
     members.find((m) => m.id === editingMemberId) ?? activeMember;
 
-  // Name, codename, device label, bio & avatar state
   const [draftName, setDraftName] = useState(editingMember.name);
   const [draftLoreTitle, setDraftLoreTitle] = useState(editingMember.loreTitle);
   const [draftDeviceLabel, setDraftDeviceLabel] = useState(editingMember.deviceLabel);
@@ -110,7 +104,6 @@ export function ProfileModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  // Password change state
   const [currentPasscode, setCurrentPasscode] = useState('');
   const [newPasscode, setNewPasscode] = useState('');
   const [showCurrentPass, setShowCurrentPass] = useState(false);
@@ -268,80 +261,29 @@ export function ProfileModal({
     <ActionModal
       open={open}
       onClose={onClose}
-      title="الملف الشخصي"
+      title="إعدادات الحساب"
       subtitle={`${activeMember.loreTitle} · ${activeMember.deviceLabel}`}
     >
       <div className="space-y-4">
-        {/* Appearance Theme Switcher */}
-        {onToggleTheme && (
-          <div className="rounded-2xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
-              {theme === 'light' ? (
-                <Sun className="w-4 h-4 text-[var(--accent-primary)]" />
-              ) : (
-                <Moon className="w-4 h-4 text-[var(--accent-primary)]" />
-              )}
-              <span>مظهر التطبيق</span>
-            </div>
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="btn-surface-pill min-h-[34px] px-3 rounded-full text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <span>{theme === 'light' ? 'الوضع الفاتح النظيف' : 'الوضع الليلي'}</span>
-              <span className="text-[var(--accent-primary)]">· تبديل</span>
-            </button>
-          </div>
-        )}
-
-        {/* Segmented Tabs: Profile Info | Badges & Alerts | Change Password */}
-        <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl p-1 grid grid-cols-3 gap-1">
-          <button
-            type="button"
-            onClick={() => setTab('info')}
-            className={`min-h-[38px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
-              tab === 'info'
-                ? 'btn-cta-solid shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <User className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">البيانات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('badges_alerts')}
-            className={`min-h-[38px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
-              tab === 'badges_alerts'
-                ? 'btn-cta-solid shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Award className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">الأوسمة والتنبيهات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('password')}
-            className={`min-h-[38px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
-              tab === 'password'
-                ? 'btn-cta-solid shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">كلمة السر</span>
-          </button>
-        </div>
+        <SegmentedControl
+          ariaLabel="أقسام إعدادات الحساب"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { id: 'info', label: 'المعلومات', icon: User },
+            { id: 'badges', label: 'الأوسمة', icon: Award },
+            { id: 'security_sync', label: 'الأمان والمزامنة', icon: KeyRound },
+          ]}
+        />
 
         {tab === 'info' && (
           <form onSubmit={handleSubmitProfile} className="space-y-4">
-            {/* Pick which of the 3 member profiles to edit */}
+            {/* Member selector */}
             <div className="space-y-1.5">
-              <span className="block text-[11px] font-semibold text-[var(--text-muted)]">
-                اختر الملف الشخصي للتعديل
+              <span className="block text-xs font-semibold text-[var(--text-muted)]">
+                تعديل بيانات العضو
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-2">
                 {members.map((m) => {
                   const selected = m.id === editingMemberId;
                   return (
@@ -349,9 +291,9 @@ export function ProfileModal({
                       key={m.id}
                       type="button"
                       onClick={() => handleSelectEditingMember(m.id)}
-                      className={`min-h-[38px] px-2 py-1.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                      className={`min-h-[44px] px-2.5 py-1.5 rounded-[12px] border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                         selected
-                          ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                          ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--accent-primary)]'
                           : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                       }`}
                     >
@@ -359,7 +301,7 @@ export function ProfileModal({
                         name={m.name}
                         avatarUrl={m.avatarUrl}
                         accentColor={m.accentColor}
-                        size="sm"
+                        size="xs"
                       />
                       <span className="truncate">{m.name}</span>
                     </button>
@@ -368,8 +310,8 @@ export function ProfileModal({
               </div>
             </div>
 
-            {/* Live Preview Header */}
-            <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl p-4 flex items-center gap-4">
+            {/* Live Preview */}
+            <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-[16px] p-3.5 flex items-center gap-3.5">
               <MemberAvatar
                 name={draftName || editingMember.name}
                 avatarUrl={draftAvatar}
@@ -381,20 +323,20 @@ export function ProfileModal({
                   {draftName.trim() || editingMember.name}
                 </div>
                 <div className="text-xs text-[var(--accent-primary)] font-semibold truncate">
-                  {draftLoreTitle.trim() || 'بدون اسم حركي'} ·{' '}
+                  {draftLoreTitle.trim() || 'بدون لقب'} ·{' '}
                   <span className="text-[var(--text-muted)] font-normal">
                     {draftDeviceLabel.trim() || 'حساب عضو'}
                   </span>
                 </div>
                 {draftBio.trim() && (
-                  <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2 pt-0.5">
+                  <p className="text-xs text-[var(--text-secondary)] line-clamp-2 pt-0.5">
                     {draftBio.trim()}
                   </p>
                 )}
               </div>
             </div>
 
-            {/* Display Name & Codename */}
+            {/* Name & Codename */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label
@@ -416,8 +358,8 @@ export function ProfileModal({
                     setSavedNotice(false);
                     setErrorMsg(null);
                   }}
-                  placeholder="اكتب الاسم الظاهر للأعضاء..."
-                  className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  placeholder="الاسم الظاهر للأعضاء..."
+                  className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[12px] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
 
@@ -427,7 +369,7 @@ export function ProfileModal({
                   className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]"
                 >
                   <Shield className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>الاسم الحركي (اللقب)</span>
+                  <span>اللقب</span>
                 </label>
                 <input
                   id="profile-codename-input"
@@ -440,12 +382,12 @@ export function ProfileModal({
                     setErrorMsg(null);
                   }}
                   placeholder="مثال: الشبح الميداني، القائد..."
-                  className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[12px] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
               </div>
             </div>
 
-            {/* Device / Tactical Label */}
+            {/* Device label */}
             <div className="space-y-1.5">
               <label
                 htmlFor="profile-device-input"
@@ -465,7 +407,7 @@ export function ProfileModal({
                   setErrorMsg(null);
                 }}
                 placeholder="مثال: iPhone 15 · خبير الخريطة"
-                className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
+                className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[12px] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
 
@@ -477,9 +419,9 @@ export function ProfileModal({
                   className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]"
                 >
                   <FileText className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>النبذة الشخصية (Bio)</span>
+                  <span>النبذة الشخصية</span>
                 </label>
-                <span className="text-[10px] text-[var(--text-faint)] font-mono-nums">
+                <span className="text-xs text-[var(--text-faint)] font-mono-nums">
                   {draftBio.length}/200
                 </span>
               </div>
@@ -493,19 +435,21 @@ export function ProfileModal({
                   setSavedNotice(false);
                   setErrorMsg(null);
                 }}
-                placeholder="اكتب نبذة قصيرة أو جملة تعريفية تظهر لبقية الأعضاء..."
-                className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
+                placeholder="نبذة قصيرة تظهر في ملفك الشخصي..."
+                className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[12px] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
 
-            {/* Profile Picture Picker */}
+            {/* Avatar Picker */}
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">الصورة الشخصية</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                  الصورة الشخصية
+                </span>
                 <div className="flex items-center gap-2">
-                  <label className="btn-surface-pill min-h-[34px] px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+                  <label className="btn-surface-pill min-h-[38px] px-3 rounded-[12px] text-xs font-medium flex items-center gap-1.5 cursor-pointer">
                     <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>{uploadingAvatar ? 'جاري المعالجة...' : 'رفع صورة من الجهاز'}</span>
+                    <span>{uploadingAvatar ? 'جاري المعالجة...' : 'رفع صورة'}</span>
                     <input
                       id="profile-avatar-upload"
                       type="file"
@@ -518,7 +462,7 @@ export function ProfileModal({
                   <button
                     type="button"
                     onClick={() => setShowUrlField((v) => !v)}
-                    className="btn-surface-pill min-h-[34px] px-2.5 rounded-lg text-xs flex items-center gap-1"
+                    className="btn-surface-pill min-h-[38px] px-3 rounded-[12px] text-xs flex items-center gap-1"
                   >
                     <Link2 className="w-3.5 h-3.5" />
                     <span>رابط</span>
@@ -534,12 +478,12 @@ export function ProfileModal({
                     value={urlInput}
                     onChange={(e) => setUrlInput(e.target.value)}
                     placeholder="https://example.com/avatar.jpg"
-                    className="flex-1 min-h-[38px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    className="flex-1 min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[12px] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                   <button
                     type="button"
                     onClick={handleApplyUrl}
-                    className="btn-surface-pill min-h-[38px] px-3 rounded-lg text-xs font-medium"
+                    className="btn-surface-pill min-h-[42px] px-3.5 rounded-[12px] text-xs font-medium"
                   >
                     تطبيق
                   </button>
@@ -559,7 +503,7 @@ export function ProfileModal({
                         setErrorMsg(null);
                       }}
                       title={preset.label}
-                      className={`p-1 rounded-xl border transition-colors ${
+                      className={`p-1 rounded-[12px] border transition-colors ${
                         selected
                           ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
                           : 'border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] hover:border-[var(--border-strong)]'
@@ -568,8 +512,9 @@ export function ProfileModal({
                       <img
                         src={preset.url}
                         alt={preset.label}
+                        decoding="async"
                         referrerPolicy="no-referrer"
-                        className="w-10 h-10 rounded-lg object-cover"
+                        className="w-10 h-10 rounded-[8px] object-cover"
                       />
                     </button>
                   );
@@ -580,9 +525,9 @@ export function ProfileModal({
                     setDraftAvatar('');
                     setSavedNotice(false);
                   }}
-                  className="btn-surface-pill min-h-[40px] px-3 rounded-xl text-[11px] flex items-center gap-1"
+                  className="btn-surface-pill min-h-[44px] px-3 rounded-[12px] text-xs flex items-center gap-1"
                 >
-                  <RotateCcw className="w-3 h-3" />
+                  <RotateCcw className="w-3.5 h-3.5" />
                   <span>بدون صورة</span>
                 </button>
               </div>
@@ -591,7 +536,7 @@ export function ProfileModal({
             {errorMsg && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+                className="flex items-center gap-2 rounded-[12px] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)]"
               >
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{errorMsg}</span>
@@ -601,18 +546,19 @@ export function ProfileModal({
             {savedNotice && (
               <div
                 role="status"
-                className="flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/35 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300"
+                className="flex items-center gap-2 rounded-[12px] bg-[var(--success-soft)] border border-[var(--success-border)] px-3 py-2 text-xs text-[var(--success)]"
               >
                 <Check className="w-4 h-4 shrink-0" />
-                <span>تم حفظ بيانات الملف الشخصي والصورة بنجاح.</span>
+                <span>تم حفظ بيانات الملف الشخصي بنجاح.</span>
               </div>
             )}
 
-            <div className="flex items-center gap-2 pt-1">
+            {/* Sticky Bottom Action Bar */}
+            <div className="sticky bottom-0 -mx-5 px-5 pt-3 pb-1 bg-[var(--bg-glass-strong)] backdrop-blur-md border-t border-[var(--border-subtle)] flex items-center gap-2">
               <button
                 type="submit"
                 disabled={saving || uploadingAvatar}
-                className="btn-cta-emerald flex-1 min-h-[42px] px-4 rounded-lg disabled:opacity-60 text-sm font-bold flex items-center justify-center gap-1.5"
+                className="btn-cta-emerald flex-1 min-h-[44px] px-4 rounded-[12px] disabled:opacity-60 text-sm font-bold flex items-center justify-center gap-1.5"
               >
                 <Check className="w-4 h-4" />
                 <span>{saving ? 'جاري الحفظ...' : 'حفظ التعديلات'}</span>
@@ -620,7 +566,7 @@ export function ProfileModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
+                className="btn-surface-pill min-h-[44px] px-4 rounded-[12px] text-xs font-semibold"
               >
                 إغلاق
               </button>
@@ -628,88 +574,78 @@ export function ProfileModal({
           </form>
         )}
 
-        {tab === 'badges_alerts' && (
+        {tab === 'badges' && (
           <div className="space-y-4">
-            {/* Member Selector for Badges */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                  <Award className="w-4 h-4 text-[var(--accent-primary)]" />
-                  <span>سجل الأوسمة والألقاب</span>
-                </span>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  يُحتسب تلقائياً من نشاط العضو
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {members.map((m) => {
-                  const selected = m.id === editingMemberId;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => handleSelectEditingMember(m.id)}
-                      className={`min-h-[36px] px-2 py-1 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                        selected
-                          ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
-                          : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <MemberAvatar
-                        name={m.name}
-                        avatarUrl={m.avatarUrl}
-                        accentColor={m.accentColor}
-                        size="sm"
-                      />
-                      <span className="truncate">{m.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <BadgesGrid badges={badgesByMember[editingMemberId] ?? []} />
+            <div className="grid grid-cols-3 gap-2">
+              {members.map((m) => {
+                const selected = m.id === editingMemberId;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => handleSelectEditingMember(m.id)}
+                    className={`min-h-[44px] px-2 py-1 rounded-[12px] border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                      selected
+                        ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--accent-primary)]'
+                        : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <MemberAvatar
+                      name={m.name}
+                      avatarUrl={m.avatarUrl}
+                      accentColor={m.accentColor}
+                      size="xs"
+                    />
+                    <span className="truncate">{m.name}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Phone Push Notifications Panel */}
-            <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl p-3.5 space-y-3">
+            <BadgesGrid badges={badgesByMember[editingMemberId] ?? []} />
+
+            {/* Push Notifications Panel */}
+            <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-[16px] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
                   <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
-                  <span>إشعارات الهاتف والتنبيهات الفورية</span>
+                  <span>تنبيهات الهاتف</span>
                 </div>
                 <span
-                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
+                  className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
                     notificationPermission === 'granted'
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      ? 'bg-[var(--success-soft)] text-[var(--success)]'
                       : notificationPermission === 'denied'
-                        ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                        ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
                         : 'bg-[var(--bg-chip)] text-[var(--text-muted)]'
                   }`}
                 >
                   {notificationPermission === 'granted'
-                    ? 'إذن النظام مفعّل'
+                    ? 'مفعّل'
                     : notificationPermission === 'denied'
-                      ? 'مرفوض من المتصفح'
+                      ? 'مرفوض'
                       : notificationPermission === 'unsupported'
-                        ? 'تنبيهات داخل التطبيق'
+                        ? 'داخل التطبيق'
                         : 'بانتظار التفعيل'}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 {[
-                  { key: 'notifyUn' as const, label: 'قرارات الأمم المتحدة والفيتو' },
-                  { key: 'notifySnaps' as const, label: 'الصور الفورية (Instant)' },
-                  { key: 'notifyChat' as const, label: 'الرسائل، الصوتيات والاستطلاعات' },
-                  { key: 'notifyCalls' as const, label: 'انضمام عضو للمكالمة الصوتية' },
+                  { key: 'notifyUn' as const, label: 'قرارات الأمم المتحدة' },
+                  { key: 'notifySnaps' as const, label: 'اللحظات الفورية' },
+                  { key: 'notifyChat' as const, label: 'الرسائل والصوتيات' },
+                  { key: 'notifyCalls' as const, label: 'المكالمات الصوتية' },
                 ].map((item) => {
                   const checked = notificationPrefs[item.key];
                   return (
                     <label
                       key={item.key}
-                      className="min-h-[38px] px-3 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 cursor-pointer"
+                      className="min-h-[44px] px-3 py-2 rounded-[12px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 cursor-pointer"
                     >
-                      <span className="text-[11px] text-[var(--text-secondary)]">{item.label}</span>
+                      <span className="text-xs text-[var(--text-secondary)]">
+                        {item.label}
+                      </span>
                       <input
                         type="checkbox"
                         checked={checked}
@@ -724,16 +660,17 @@ export function ProfileModal({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {notificationPermission !== 'granted' && notificationPermission !== 'unsupported' && (
-                  <button
-                    type="button"
-                    onClick={() => void enableBrowserNotifications()}
-                    className="btn-cta-emerald min-h-[38px] px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <BellRing className="w-3.5 h-3.5" />
-                    <span>تفعيل إشعارات الهاتف</span>
-                  </button>
-                )}
+                {notificationPermission !== 'granted' &&
+                  notificationPermission !== 'unsupported' && (
+                    <button
+                      type="button"
+                      onClick={() => void enableBrowserNotifications()}
+                      className="btn-cta-emerald min-h-[44px] px-3.5 rounded-[12px] text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <BellRing className="w-4 h-4" />
+                      <span>تفعيل الإشعارات</span>
+                    </button>
+                  )}
 
                 <button
                   type="button"
@@ -746,243 +683,252 @@ export function ProfileModal({
                       setTestingNotify(false);
                     }
                   }}
-                  className="btn-surface-pill min-h-[38px] px-3.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                  className="btn-surface-pill min-h-[44px] px-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-1.5"
                 >
-                  <Bell className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>{testingNotify ? 'جاري الإرسال...' : 'إرسال تنبيه تجريبي'}</span>
+                  <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <span>{testingNotify ? 'جاري الإرسال...' : 'تنبيه تجريبي'}</span>
                 </button>
               </div>
-
-              <p className="text-[11px] text-[var(--text-faint)] leading-relaxed">
-                لآيفون (iOS): أضف التطبيق للشاشة الرئيسية (Add to Home Screen) ثم افتحه واضغط «تفعيل إشعارات الهاتف» ليصلك التنبيه في شاشة القفل.
-              </p>
             </div>
           </div>
         )}
 
-        {tab === 'password' && (
-          <form onSubmit={handleSubmitPassword} className="space-y-4">
-            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              تعديل كلمة السر الخاصة بحساب <strong className="text-[var(--text-primary)]">{activeMember.name}</strong>.
-            </p>
+        {tab === 'security_sync' && (
+          <div className="space-y-5">
+            {/* Password form */}
+            <form onSubmit={handleSubmitPassword} className="space-y-3.5">
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                تعديل كلمة سر حساب{' '}
+                <strong className="text-[var(--text-primary)]">{activeMember.name}</strong>
+              </p>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="current-password-input"
-                className="block text-xs font-semibold text-[var(--text-secondary)]"
-              >
-                كلمة السر الحالية
-              </label>
-              <div className="relative flex items-center">
-                <input
-                  id="current-password-input"
-                  type={showCurrentPass ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  value={currentPasscode}
-                  onChange={(e) => {
-                    setCurrentPasscode(e.target.value);
-                    setPassError(null);
-                    setPassSaved(false);
-                  }}
-                  placeholder="أدخل كلمة السر الحالية..."
-                  className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3.5 pl-10 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowCurrentPass((v) => !v)}
-                  aria-label={showCurrentPass ? 'إخفاء كلمة السر الحالية' : 'إظهار كلمة السر الحالية'}
-                  className="w-8 h-8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center justify-center absolute left-1.5"
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="current-password-input"
+                  className="block text-xs font-semibold text-[var(--text-secondary)]"
                 >
-                  {showCurrentPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+                  كلمة السر الحالية
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    id="current-password-input"
+                    type={showCurrentPass ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={currentPasscode}
+                    onChange={(e) => {
+                      setCurrentPasscode(e.target.value);
+                      setPassError(null);
+                      setPassSaved(false);
+                    }}
+                    placeholder="أدخل كلمة السر الحالية..."
+                    className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[12px] px-3.5 pl-12 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPass((v) => !v)}
+                    aria-label={
+                      showCurrentPass ? 'إخفاء كلمة السر الحالية' : 'إظهار كلمة السر الحالية'
+                    }
+                    className="w-11 h-11 rounded-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center justify-center absolute left-0.5"
+                  >
+                    {showCurrentPass ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="new-password-input"
-                className="block text-xs font-semibold text-[var(--text-secondary)]"
-              >
-                كلمة السر الجديدة
-              </label>
-              <div className="relative flex items-center">
-                <input
-                  id="new-password-input"
-                  type={showNewPass ? 'text' : 'password'}
-                  required
-                  minLength={4}
-                  maxLength={128}
-                  autoComplete="new-password"
-                  value={newPasscode}
-                  onChange={(e) => {
-                    setNewPasscode(e.target.value);
-                    setPassError(null);
-                    setPassSaved(false);
-                  }}
-                  placeholder="اكتب كلمة سر جديدة من 4 أحرف أو أكثر..."
-                  className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3.5 pl-10 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNewPass((v) => !v)}
-                  aria-label={showNewPass ? 'إخفاء كلمة السر الجديدة' : 'إظهار كلمة السر الجديدة'}
-                  className="w-8 h-8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center justify-center absolute left-1.5"
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="new-password-input"
+                  className="block text-xs font-semibold text-[var(--text-secondary)]"
                 >
-                  {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+                  كلمة السر الجديدة
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    id="new-password-input"
+                    type={showNewPass ? 'text' : 'password'}
+                    required
+                    minLength={4}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={newPasscode}
+                    onChange={(e) => {
+                      setNewPasscode(e.target.value);
+                      setPassError(null);
+                      setPassSaved(false);
+                    }}
+                    placeholder="4 أحرف أو أكثر..."
+                    className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[12px] px-3.5 pl-12 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPass((v) => !v)}
+                    aria-label={
+                      showNewPass ? 'إخفاء كلمة السر الجديدة' : 'إظهار كلمة السر الجديدة'
+                    }
+                    className="w-11 h-11 rounded-[12px] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center justify-center absolute left-0.5"
+                  >
+                    {showNewPass ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {passError && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{passError}</span>
-              </div>
-            )}
+              {passError && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-[12px] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)]"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{passError}</span>
+                </div>
+              )}
 
-            {passSaved && (
-              <div
-                role="status"
-                className="flex items-center gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/35 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300"
-              >
-                <Check className="w-4 h-4 shrink-0" />
-                <span>تم تحديث كلمة السر بنجاح.</span>
-              </div>
-            )}
+              {passSaved && (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-[12px] bg-[var(--success-soft)] border border-[var(--success-border)] px-3 py-2 text-xs text-[var(--success)]"
+                >
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>تم تحديث كلمة السر بنجاح.</span>
+                </div>
+              )}
 
-            <div className="flex items-center gap-2 pt-1">
               <button
                 type="submit"
                 disabled={savingPass}
-                className="btn-cta-emerald flex-1 min-h-[42px] px-4 rounded-lg disabled:opacity-60 text-sm font-bold flex items-center justify-center gap-1.5"
+                className="btn-cta-emerald w-full min-h-[44px] px-4 rounded-[12px] disabled:opacity-60 text-sm font-bold flex items-center justify-center gap-1.5"
               >
                 <KeyRound className="w-4 h-4" />
                 <span>{savingPass ? 'جاري التحديث...' : 'تحديث كلمة السر'}</span>
               </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
-              >
-                إغلاق
-              </button>
-            </div>
-          </form>
-        )}
+            </form>
 
-        {/* Cloud Database Sync Panel */}
-        <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
-              <Cloud className="w-4 h-4 text-[var(--accent-primary)]" />
-              <span>المزامنة السحابية (Firebase)</span>
-            </div>
-            <span
-              className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${
-                cloudConnected
-                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-[var(--bg-chip)] text-[var(--text-muted)]'
-              }`}
-            >
-              {cloudConnected ? 'متصل بالسحابة' : 'محلي فقط'}
-            </span>
-          </div>
+            {/* Cloud Sync Panel (Secondary CTA, clean separation) */}
+            <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-[16px] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                  <Cloud className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <span>المزامنة السحابية</span>
+                </div>
+                <span
+                  className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                    cloudConnected
+                      ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                      : 'bg-[var(--bg-chip)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  {cloudConnected ? 'متصل' : 'محلي فقط'}
+                </span>
+              </div>
 
-          {cloudConnected ? (
-            <div className="space-y-2.5">
-              <p className="text-[11px] text-[var(--text-muted)]">
-                حساب المزامنة: <span dir="ltr" className="text-[var(--text-primary)]">{cloudEmail}</span>
-              </p>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {members.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setActiveMemberId(m.id)}
-                    className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-semibold transition-colors ${
-                      m.id === activeMember.id
-                        ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
-                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    أنا: {m.name}
-                  </button>
-                ))}
-              </div>
-              {isCloudOwnerOrAdmin && (
-                <button
-                  type="button"
-                  onClick={() => void toggleCloudInviteOpen(!cloudInviteOpen)}
-                  className="w-full min-h-[34px] px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary-border)] text-[11px] text-[var(--text-secondary)] flex items-center justify-between gap-2"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>{cloudInviteOpen ? 'انضمام الأعضاء الجدد مفتوح' : 'تم قفل الانضمام السحابي'}</span>
-                  </span>
-                  <span className="text-[var(--accent-primary)] font-semibold">
-                    {cloudInviteOpen ? 'قفل الآن' : 'فتح'}
-                  </span>
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  اربط حسابك بـ Google لمشاركة الخريطة، الصندوق، والأمم المتحدة بين هواتفكم لحظياً.
-                </p>
-                <button
-                  type="button"
-                  disabled={googleLinking}
-                  onClick={async () => {
-                    setGoogleError(null);
-                    clearCloudAuthError();
-                    setGoogleLinking(true);
-                    try {
-                      const res = await loginWithGoogle(activeMember.id);
-                      if (!res.ok) {
-                        setGoogleError(res.error ?? 'تعذر ربط Google الآن.');
-                      }
-                    } finally {
-                      setGoogleLinking(false);
-                    }
-                  }}
-                  className="btn-cta-emerald min-h-[38px] px-3.5 rounded-lg disabled:opacity-60 text-xs font-bold shrink-0"
-                >
-                  {googleLinking ? 'جاري الربط...' : 'ربط Google الآن'}
-                </button>
-              </div>
-              {(googleError || cloudAuthError) && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-[11px] leading-relaxed text-rose-700 dark:text-rose-300"
-                >
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                  <span>{googleError || cloudAuthError}</span>
+              {cloudConnected ? (
+                <div className="space-y-2.5">
+                  <p className="text-xs text-[var(--text-muted)]">
+                    حساب المزامنة:{' '}
+                    <span dir="ltr" className="text-[var(--text-primary)] font-medium">
+                      {cloudEmail}
+                    </span>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {members.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setActiveMemberId(m.id)}
+                        className={`min-h-[36px] px-3 rounded-[10px] border text-xs font-semibold transition-colors ${
+                          m.id === activeMember.id
+                            ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--accent-primary)]'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        أنا: {m.name}
+                      </button>
+                    ))}
+                  </div>
+                  {isCloudOwnerOrAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleCloudInviteOpen(!cloudInviteOpen)}
+                      className="w-full min-h-[42px] px-3 rounded-[12px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary-border)] text-xs text-[var(--text-secondary)] flex items-center justify-between gap-2"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                        <span>
+                          {cloudInviteOpen ? 'الانضمام السحابي مفتوح' : 'الانضمام السحابي مقفل'}
+                        </span>
+                      </span>
+                      <span className="text-[var(--accent-primary)] font-semibold">
+                        {cloudInviteOpen ? 'قفل الآن' : 'فتح'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <p className="text-xs text-[var(--text-muted)]">
+                      اربط حسابك بـ Google للمزامنة اللحظية بين الأجهزة.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={googleLinking}
+                      onClick={async () => {
+                        setGoogleError(null);
+                        clearCloudAuthError();
+                        setGoogleLinking(true);
+                        try {
+                          const res = await loginWithGoogle(activeMember.id);
+                          if (!res.ok) {
+                            setGoogleError(res.error ?? 'تعذر ربط Google الآن.');
+                          }
+                        } finally {
+                          setGoogleLinking(false);
+                        }
+                      }}
+                      className="btn-surface-pill min-h-[44px] px-4 rounded-[12px] disabled:opacity-60 text-xs font-bold text-[var(--text-primary)] shrink-0"
+                    >
+                      {googleLinking ? 'جاري الربط...' : 'ربط Google'}
+                    </button>
+                  </div>
+                  {(googleError || cloudAuthError) && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-[12px] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs leading-relaxed text-[var(--danger)]"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{googleError || cloudAuthError}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          )}
-        </div>
 
-        <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
-          <span className="text-[11px] text-[var(--text-faint)]">
-            تبديل العضو أو إنهاء الجلسة على هذا الجهاز
-          </span>
-          <button
-            type="button"
-            disabled={loggingOut}
-            onClick={handleLogout}
-            className="min-h-[36px] px-3 rounded-lg border border-rose-500/35 text-xs font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 flex items-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>تسجيل الخروج</span>
-          </button>
-        </div>
+            {/* Session Logout */}
+            <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+              <span className="text-xs text-[var(--text-faint)]">
+                إنهاء الجلسة على هذا الجهاز
+              </span>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="min-h-[44px] px-4 rounded-[12px] border border-[var(--danger-border)] text-xs font-semibold text-[var(--danger)] hover:bg-[var(--danger-soft)] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>تسجيل الخروج</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </ActionModal>
   );
