@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  Download,
   Heart,
   ImagePlus,
   Maximize2,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Member, MemberId, PostComment, PrivatePost } from '../../types/club';
+import { downloadImageFile } from '../../utils/imageMedia';
 import { compressPhotoFile } from '../../utils/imageResize';
 import { MemberAvatar } from './MemberAvatar';
 
@@ -53,6 +55,7 @@ export function PostFeedCard({
   const [commentImage, setCommentImage] = useState('');
   const [commentUploading, setCommentUploading] = useState(false);
   const [commentUploadError, setCommentUploadError] = useState<string | null>(null);
+  const [imageDownloaded, setImageDownloaded] = useState(false);
 
   const singleTapTimerRef = useRef<number | null>(null);
   const lastTouchTapRef = useRef<number>(0);
@@ -201,44 +204,70 @@ export function PostFeedCard({
 
       {/* Interactive Media (16:10 explicit dimensions for zero CLS) */}
       {post.imageUrl && (
-        <div
-          onClick={handleImageClick}
-          onDoubleClick={handleImageDoubleClick}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onOpenZoom(post, author);
-            }
-          }}
-          aria-label={`تكبير أو الإعجاب بصورة: ${post.title}`}
-          className="group relative aspect-[16/10] rounded-[14px] overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] cursor-pointer select-none"
-        >
-          <img
-            src={post.imageUrl}
-            alt={post.title}
-            width={800}
-            height={500}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            draggable={false}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-          />
+        <div className="group relative aspect-[16/10] rounded-[14px] overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] select-none">
+          <button
+            type="button"
+            onClick={handleImageClick}
+            onDoubleClick={handleImageDoubleClick}
+            aria-label={`تكبير أو الإعجاب بصورة: ${post.title}`}
+            className="block w-full h-full cursor-zoom-in"
+          >
+            <img
+              src={post.imageUrl}
+              alt={post.title}
+              width={800}
+              height={500}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              draggable={false}
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+            />
 
-          <span className="pointer-events-none absolute top-2.5 left-2.5 w-9 h-9 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-white flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity">
-            <Maximize2 className="w-4 h-4" />
-          </span>
+            {heartBurst && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
+              >
+                <Heart className="w-16 h-16 text-rose-500 fill-rose-500 drop-shadow-xl animate-bounce" />
+              </div>
+            )}
+          </button>
 
-          {heartBurst && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
+          <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onOpenZoom(post, author)}
+              aria-label={`تكبير صورة: ${post.title}`}
+              title="تكبير الصورة"
+              className="w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-colors"
             >
-              <Heart className="w-16 h-16 text-rose-500 fill-rose-500 drop-shadow-xl animate-bounce" />
-            </div>
-          )}
+              <Maximize2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!post.imageUrl) return;
+                void downloadImageFile(post.imageUrl, post.title).then(() => {
+                  setImageDownloaded(true);
+                  window.setTimeout(() => setImageDownloaded(false), 2000);
+                });
+              }}
+              aria-label={`تحميل صورة: ${post.title}`}
+              title="تحميل الصورة"
+              className={`w-9 h-9 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+                imageDownloaded
+                  ? 'bg-emerald-500 border-emerald-300 text-slate-950'
+                  : 'bg-black/55 hover:bg-black/75 border-white/20 text-white'
+              }`}
+            >
+              {imageDownloaded ? (
+                <Check className="w-4 h-4" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+            </button>
+          </div>
         </div>
       )}
 
