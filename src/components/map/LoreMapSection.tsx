@@ -361,7 +361,7 @@ export function LoreMapSection() {
         source: DRAFT_ZONE_SOURCE_ID,
         filter: ['==', ['geometry-type'], 'Polygon'],
         paint: {
-          'fill-color': '#E5A93C',
+          'fill-color': '#10B981',
           'fill-opacity': 0.22,
         },
       });
@@ -372,7 +372,7 @@ export function LoreMapSection() {
         type: 'line',
         source: DRAFT_ZONE_SOURCE_ID,
         paint: {
-          'line-color': '#E5A93C',
+          'line-color': '#10B981',
           'line-width': 2.5,
           'line-dasharray': [3, 2],
         },
@@ -622,9 +622,9 @@ export function LoreMapSection() {
       handleEl.style.width = '16px';
       handleEl.style.height = '16px';
       handleEl.style.borderRadius = '9999px';
-      handleEl.style.background = '#E5A93C';
-      handleEl.style.border = '2px solid #0B0E14';
-      handleEl.style.boxShadow = '0 0 0 2px rgba(229,169,60,0.45)';
+      handleEl.style.background = '#10B981';
+      handleEl.style.border = '2px solid #04130D';
+      handleEl.style.boxShadow = '0 0 0 2px rgba(16,185,129,0.45)';
       handleEl.style.cursor = 'move';
 
       const vertexMarker = new maplibregl.Marker({
@@ -742,14 +742,14 @@ export function LoreMapSection() {
       el.style.width = '20px';
       el.style.height = '20px';
       el.style.borderRadius = '9999px';
-      el.style.background = '#E5A93C';
-      el.style.color = '#0B0E14';
+      el.style.background = '#10B981';
+      el.style.color = '#04130D';
       el.style.fontSize = '10px';
       el.style.fontWeight = '800';
       el.style.display = 'flex';
       el.style.alignItems = 'center';
       el.style.justifyContent = 'center';
-      el.style.border = '2px solid #0B0E14';
+      el.style.border = '2px solid #04130D';
       el.style.pointerEvents = 'none';
       el.textContent = String(idx + 1);
       const dm = new maplibregl.Marker({ element: el, anchor: 'center' })
@@ -807,8 +807,8 @@ export function LoreMapSection() {
       ${
         showTitle
           ? `<span style="margin-top:3px;padding:1px 6px;border-radius:4px;background:rgba(11,14,20,0.92);border:1px solid ${
-              isSelected ? accent : '#242D3F'
-            };color:${crossed ? '#FCA5A5' : '#EDF1F7'};font-size:${fontSize}px;font-weight:600;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;${
+              isSelected ? accent : 'rgba(255,255,255,0.16)'
+            };color:${crossed ? '#FCA5A5' : '#F8FAFC'};font-size:${fontSize}px;font-weight:600;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;${
               crossed ? 'text-decoration:line-through;' : ''
             }">${escapeHtml(marker.title)}</span>`
           : ''
@@ -846,12 +846,12 @@ export function LoreMapSection() {
       el.style.flexDirection = 'column';
       el.style.alignItems = 'center';
       el.style.pointerEvents = 'none';
-      el.innerHTML = `<div style="width:${avatarPx}px;height:${avatarPx}px;border-radius:9999px;overflow:hidden;border:2.5px solid ${pMeta.dotColor};background:#131822;box-shadow:0 3px 10px rgba(0,0,0,0.75);">
+      el.innerHTML = `<div style="width:${avatarPx}px;height:${avatarPx}px;border-radius:9999px;overflow:hidden;border:2.5px solid ${pMeta.dotColor};background:#111318;box-shadow:0 3px 10px rgba(0,0,0,0.75);">
         <img src="${escapeHtml(member.avatarUrl)}" alt="${safeName}" style="width:100%;height:100%;object-fit:cover;" />
       </div>
       ${
         showName
-          ? `<span style="margin-top:2px;padding:1px 6px;border-radius:4px;background:rgba(11,14,20,0.92);border:1px solid #242D3F;color:#EDF1F7;font-size:10px;font-weight:600;white-space:nowrap;">${safeName} · ${safeStatus}</span>`
+          ? `<span style="margin-top:2px;padding:1px 6px;border-radius:4px;background:rgba(11,14,20,0.92);border:1px solid rgba(255,255,255,0.16);color:#F8FAFC;font-size:10px;font-weight:600;white-space:nowrap;">${safeName} · ${safeStatus}</span>`
           : ''
       }`;
 
@@ -1014,7 +1014,7 @@ export function LoreMapSection() {
   };
 
   return (
-    <div className="relative w-full h-[calc(100dvh-10.5rem)] sm:h-[calc(100dvh-6.5rem)] min-h-[540px] rounded-3xl overflow-hidden bg-[#0E131C] border border-white/12 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
+    <div className="relative w-full h-[calc(100dvh-10.5rem)] sm:h-[calc(100dvh-6.5rem)] min-h-[540px] rounded-3xl overflow-hidden bg-[#0E131C] border border-[var(--border-strong)] shadow-[var(--card-shadow-hover)]">
       {/* Full-Bleed MapLibre Canvas */}
       <div
         ref={mapContainerRef}
@@ -1022,11 +1022,11 @@ export function LoreMapSection() {
         className="gta-maplibre-container w-full h-full relative z-10"
       />
 
-      {/* Top Floating Liquid Glass HUD */}
+      {/* Top Floating Liquid Glass HUD (dark frosted glass tuned for dark vector map legibility) */}
       <div className="absolute top-3 inset-x-3 z-20 flex flex-col gap-2 pointer-events-none">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Primary Map Action Glass Capsule */}
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl sm:rounded-full bg-[#0F1522]/78 backdrop-blur-2xl backdrop-saturate-150 border border-white/18 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_12px_30px_rgba(0,0,0,0.55)] p-1.5">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl sm:rounded-full bg-[#0F1522]/85 backdrop-blur-2xl backdrop-saturate-150 border border-white/18 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_12px_30px_rgba(0,0,0,0.55)] p-1.5">
             <button
               type="button"
               onClick={() => {
@@ -1036,10 +1036,10 @@ export function LoreMapSection() {
                 setInspectorTab('markers');
                 setShowInspectorSheet(false);
               }}
-              className={`min-h-[38px] px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap ${
                 interactionMode === 'add_marker'
-                  ? 'bg-[#FFE09A] text-[#0B0E14]'
-                  : 'bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14]'
+                  ? 'bg-emerald-300 text-[#04130D]'
+                  : 'bg-[#10B981] hover:bg-[#34D399] text-[#04130D]'
               }`}
             >
               <Plus className="w-4 h-4" />
@@ -1064,10 +1064,10 @@ export function LoreMapSection() {
                   setInteractionMode('draw_zone');
                 }
               }}
-              className={`min-h-[38px] px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 border whitespace-nowrap ${
                 interactionMode === 'draw_zone'
-                  ? 'bg-emerald-500 text-[#0B0E14] border-emerald-400'
-                  : 'bg-white/[0.06] border-emerald-400/35 text-emerald-300 hover:bg-white/[0.12]'
+                  ? 'bg-[#10B981] text-[#04130D] border-emerald-300'
+                  : 'bg-white/[0.08] border-emerald-400/35 text-emerald-300 hover:bg-white/[0.14]'
               }`}
             >
               <PenTool className="w-3.5 h-3.5" />
@@ -1082,10 +1082,10 @@ export function LoreMapSection() {
                 const next = interactionMode === 'pin_member' ? 'browse' : 'pin_member';
                 setInteractionMode(next);
               }}
-              className={`min-h-[38px] px-3 rounded-full text-xs font-medium flex items-center gap-1.5 border transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] px-3 rounded-full text-xs font-medium flex items-center gap-1.5 border whitespace-nowrap ${
                 interactionMode === 'pin_member'
-                  ? 'bg-sky-500 text-[#0B0E14] border-sky-400 font-bold'
-                  : 'bg-white/[0.06] border-white/12 text-[#CBD5E1] hover:border-[#E5A93C]/50'
+                  ? 'bg-sky-400 text-[#04131D] border-sky-300 font-bold'
+                  : 'bg-white/[0.08] border-white/15 text-slate-200 hover:border-emerald-400/50'
               }`}
             >
               <MapPin className="w-3.5 h-3.5 text-sky-400" />
@@ -1096,7 +1096,7 @@ export function LoreMapSection() {
               type="button"
               onClick={handleReadGps}
               aria-label="تحديث الموقع عبر GPS"
-              className="min-h-[38px] px-3 rounded-full bg-white/[0.06] border border-white/12 hover:border-sky-400/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="min-h-[38px] px-3 rounded-full bg-white/[0.08] border border-white/15 hover:border-sky-400/50 text-xs font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
             >
               <LocateFixed className="w-3.5 h-3.5 text-sky-400" />
               <span>GPS</span>
@@ -1107,10 +1107,10 @@ export function LoreMapSection() {
               aria-expanded={showDisplayOptions}
               aria-label="خيارات العرض"
               onClick={() => setShowDisplayOptions((v) => !v)}
-              className={`min-h-[38px] px-3 rounded-full border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] px-3 rounded-full border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap ${
                 showDisplayOptions
-                  ? 'bg-white/18 border-[#E5A93C]/60 text-[#E5A93C]'
-                  : 'bg-white/[0.06] border-white/12 text-[#CBD5E1] hover:text-white'
+                  ? 'bg-white/18 border-emerald-400/60 text-emerald-300'
+                  : 'bg-white/[0.08] border-white/15 text-slate-200 hover:text-white'
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1123,10 +1123,10 @@ export function LoreMapSection() {
             type="button"
             aria-expanded={showInspectorSheet}
             onClick={() => setShowInspectorSheet((v) => !v)}
-            className={`pointer-events-auto min-h-[42px] px-4 rounded-full backdrop-blur-2xl backdrop-saturate-150 border shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_12px_28px_rgba(0,0,0,0.55)] text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap ${
+            className={`pointer-events-auto min-h-[42px] px-4 rounded-full backdrop-blur-2xl backdrop-saturate-150 border shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_12px_28px_rgba(0,0,0,0.55)] text-xs font-bold flex items-center gap-2 whitespace-nowrap ${
               showInspectorSheet
-                ? 'bg-[#E5A93C] text-[#0B0E14] border-[#FFE09A]'
-                : 'bg-[#0F1522]/82 text-[#EDF1F7] border-white/20 hover:border-[#E5A93C]/60'
+                ? 'bg-[#10B981] text-[#04130D] border-emerald-300'
+                : 'bg-[#0F1522]/85 text-white border-white/20 hover:border-emerald-400/60'
             }`}
           >
             <Layers className="w-4 h-4 shrink-0" />
@@ -1147,10 +1147,10 @@ export function LoreMapSection() {
                 onClick={() =>
                   handleFlyTo(preset.lat, preset.lng, preset.zoom, preset.id)
                 }
-                className={`min-h-[32px] px-3 py-1 rounded-full backdrop-blur-xl text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[32px] px-3 py-1 rounded-full backdrop-blur-xl text-[11px] font-medium whitespace-nowrap shrink-0 ${
                   isActive
-                    ? 'bg-[#E5A93C] text-[#0B0E14] font-bold shadow-md'
-                    : 'bg-[#0F1522]/72 text-[#CBD5E1] hover:text-white border border-white/14'
+                    ? 'bg-[#10B981] text-[#04130D] font-bold shadow-md'
+                    : 'bg-[#0F1522]/78 text-slate-200 hover:text-white border border-white/15'
                 }`}
               >
                 {preset.label}
@@ -1161,13 +1161,13 @@ export function LoreMapSection() {
 
         {/* Collapsible Display Options Glass Popover */}
         {showDisplayOptions && (
-          <div className="pointer-events-auto max-w-xl rounded-2xl bg-[#0F1522]/88 backdrop-blur-2xl border border-white/18 px-3.5 py-2.5 flex flex-wrap items-center gap-2.5 text-xs shadow-2xl">
-            <div className="inline-flex p-1 bg-white/[0.04] border border-white/12 rounded-full">
+          <div className="pointer-events-auto max-w-xl rounded-2xl bg-[#0F1522]/90 backdrop-blur-2xl border border-white/18 px-3.5 py-2.5 flex flex-wrap items-center gap-2.5 text-xs shadow-2xl">
+            <div className="inline-flex p-1 bg-white/[0.06] border border-white/12 rounded-full">
               <button
                 type="button"
                 onClick={() => setPersonalFogMode(false)}
-                className={`min-h-[32px] px-3 rounded-full font-medium flex items-center gap-1.5 transition-colors ${
-                  !personalFogMode ? 'bg-white/16 text-[#E5A93C]' : 'text-[#94A3B8]'
+                className={`min-h-[32px] px-3 rounded-full font-medium flex items-center gap-1.5 ${
+                  !personalFogMode ? 'bg-[#10B981] text-[#04130D] font-bold' : 'text-slate-300'
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
@@ -1176,8 +1176,8 @@ export function LoreMapSection() {
               <button
                 type="button"
                 onClick={() => setPersonalFogMode(true)}
-                className={`min-h-[32px] px-3 rounded-full font-medium flex items-center gap-1.5 transition-colors ${
-                  personalFogMode ? 'bg-white/16 text-[#E5A93C]' : 'text-[#94A3B8]'
+                className={`min-h-[32px] px-3 rounded-full font-medium flex items-center gap-1.5 ${
+                  personalFogMode ? 'bg-[#10B981] text-[#04130D] font-bold' : 'text-slate-300'
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -1188,23 +1188,23 @@ export function LoreMapSection() {
             <button
               type="button"
               onClick={() => setShowZonesOverlay((v) => !v)}
-              className={`min-h-[34px] px-3 rounded-full border flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[34px] px-3 rounded-full border flex items-center gap-1.5 ${
                 showZonesOverlay
-                  ? 'bg-white/14 border-[#E5A93C]/45 text-[#EDF1F7]'
-                  : 'bg-white/[0.04] border-white/12 text-[#94A3B8]'
+                  ? 'bg-white/14 border-emerald-400/50 text-white'
+                  : 'bg-white/[0.06] border-white/12 text-slate-300'
               }`}
             >
-              <Layers className="w-3.5 h-3.5 text-[#E5A93C]" />
+              <Layers className="w-3.5 h-3.5 text-emerald-400" />
               <span>{showZonesOverlay ? 'إظهار المناطق: نعم' : 'خريطة صافية'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowStreetNames((v) => !v)}
-              className={`min-h-[34px] px-3 rounded-full border flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[34px] px-3 rounded-full border flex items-center gap-1.5 ${
                 showStreetNames
-                  ? 'bg-white/14 border-[#E5A93C]/45 text-[#E5A93C]'
-                  : 'bg-white/[0.04] border-white/12 text-[#94A3B8]'
+                  ? 'bg-white/14 border-emerald-400/50 text-emerald-300'
+                  : 'bg-white/[0.06] border-white/12 text-slate-300'
               }`}
             >
               <Type className="w-3.5 h-3.5" />
@@ -1217,7 +1217,7 @@ export function LoreMapSection() {
         {interactionMode === 'draw_zone' && (
           <form
             onSubmit={handleFinishDrawZone}
-            className="pointer-events-auto max-w-2xl rounded-2xl bg-[#0F1522]/90 backdrop-blur-2xl border border-emerald-400/45 p-3 flex flex-wrap items-center gap-2 shadow-2xl"
+            className="pointer-events-auto max-w-2xl rounded-2xl bg-[#0F1522]/92 backdrop-blur-2xl border border-emerald-400/45 p-3 flex flex-wrap items-center gap-2 shadow-2xl"
           >
             <span className="text-xs font-bold text-emerald-300 whitespace-nowrap font-mono-nums">
               انقر على الخريطة (النقاط: {draftZonePoints.length})
@@ -1228,13 +1228,13 @@ export function LoreMapSection() {
               value={draftNewZoneName}
               onChange={(e) => setDraftNewZoneName(e.target.value)}
               placeholder="اسم المنطقة (مثال: بلقايد)"
-              className="flex-1 min-w-[150px] min-h-[38px] bg-[#0B0E14] border border-white/12 rounded-xl px-3 text-xs text-[#EDF1F7]"
+              className="flex-1 min-w-[150px] min-h-[38px] bg-[#090C12] border border-white/15 rounded-xl px-3 text-xs text-white"
             />
             <select
               aria-label="خطورة المنطقة الجديدة"
               value={draftNewZoneThreat}
               onChange={(e) => setDraftNewZoneThreat(e.target.value as ThreatLevel)}
-              className="min-h-[38px] bg-[#0B0E14] border border-white/12 rounded-xl px-2.5 text-xs text-[#EDF1F7]"
+              className="min-h-[38px] bg-[#090C12] border border-white/15 rounded-xl px-2.5 text-xs text-white"
             >
               {THREAT_OPTIONS.map((lvl) => (
                 <option key={lvl} value={lvl}>
@@ -1246,7 +1246,7 @@ export function LoreMapSection() {
               type="button"
               disabled={draftZonePoints.length === 0}
               onClick={() => setDraftZonePoints((prev) => prev.slice(0, -1))}
-              className="min-h-[38px] px-3 rounded-xl bg-white/[0.06] border border-white/12 text-xs text-[#CBD5E1] disabled:opacity-40 flex items-center gap-1"
+              className="min-h-[38px] px-3 rounded-xl bg-white/[0.08] border border-white/15 text-xs text-slate-200 disabled:opacity-40 flex items-center gap-1"
             >
               <Undo2 className="w-3.5 h-3.5" />
               <span>تراجع</span>
@@ -1254,7 +1254,7 @@ export function LoreMapSection() {
             <button
               type="submit"
               disabled={draftZonePoints.length < 3}
-              className="min-h-[38px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B0E14] text-xs font-bold disabled:opacity-40 flex items-center gap-1"
+              className="min-h-[38px] px-4 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-[#04130D] text-xs font-bold disabled:opacity-40 flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" />
               <span>حفظ المنطقة</span>
@@ -1263,12 +1263,12 @@ export function LoreMapSection() {
         )}
 
         {mapFeedback && (
-          <div className="pointer-events-auto max-w-md rounded-full bg-[#0F1522]/88 backdrop-blur-xl border border-[#E5A93C]/45 px-4 py-2 text-xs text-[#FFE09A] flex items-center justify-between gap-3 shadow-lg">
+          <div className="pointer-events-auto max-w-md rounded-full bg-[#0F1522]/90 backdrop-blur-xl border border-emerald-400/45 px-4 py-2 text-xs text-emerald-200 flex items-center justify-between gap-3 shadow-lg">
             <span>{mapFeedback}</span>
             <button
               type="button"
               onClick={() => setMapFeedback(null)}
-              className="text-[#94A3B8] hover:text-[#EDF1F7] px-2 py-0.5"
+              className="text-slate-300 hover:text-white px-2 py-0.5"
             >
               إغلاق
             </button>
@@ -1277,22 +1277,22 @@ export function LoreMapSection() {
 
         {/* Floating Action Prompts inside Map */}
         {interactionMode === 'add_marker' && !pendingLatLng && (
-          <div className="pointer-events-auto max-w-md rounded-2xl bg-[#0F1522]/90 backdrop-blur-2xl border border-[#E5A93C]/60 px-4 py-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#FFE09A]">
+          <div className="pointer-events-auto max-w-md rounded-2xl bg-[#0F1522]/92 backdrop-blur-2xl border border-emerald-400/55 px-4 py-2.5 shadow-xl flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-emerald-200">
               انقر على الخريطة لاختيار موقع المكان
             </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handlePlaceMarkerAtCenter}
-                className="min-h-[34px] px-3 rounded-full bg-[#E5A93C] text-[#0B0E14] text-xs font-bold whitespace-nowrap"
+                className="min-h-[34px] px-3 rounded-full bg-[#10B981] text-[#04130D] text-xs font-bold whitespace-nowrap"
               >
                 في المنتصف
               </button>
               <button
                 type="button"
                 onClick={() => setInteractionMode('browse')}
-                className="min-h-[34px] px-3 rounded-full bg-white/[0.06] text-xs text-[#94A3B8]"
+                className="min-h-[34px] px-3 rounded-full bg-white/[0.08] text-xs text-slate-200"
               >
                 إلغاء
               </button>
@@ -1301,7 +1301,7 @@ export function LoreMapSection() {
         )}
 
         {(interactionMode === 'pin_member' || interactionMode === 'move_marker') && (
-          <div className="pointer-events-auto max-w-md rounded-2xl bg-[#0F1522]/90 backdrop-blur-2xl border border-sky-400/50 px-4 py-2.5 shadow-xl flex items-center justify-between gap-2">
+          <div className="pointer-events-auto max-w-md rounded-2xl bg-[#0F1522]/92 backdrop-blur-2xl border border-sky-400/50 px-4 py-2.5 shadow-xl flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-sky-300">
               {interactionMode === 'pin_member'
                 ? `انقر على الخريطة لتحديد موقع ${activeMember.name}`
@@ -1310,7 +1310,7 @@ export function LoreMapSection() {
             <button
               type="button"
               onClick={() => setInteractionMode('browse')}
-              className="min-h-[32px] px-3 rounded-full bg-white/[0.06] text-xs text-[#94A3B8]"
+              className="min-h-[32px] px-3 rounded-full bg-white/[0.08] text-xs text-slate-200"
             >
               إلغاء
             </button>
@@ -1318,22 +1318,22 @@ export function LoreMapSection() {
         )}
       </div>
 
-      {/* Floating Add Marker Form */}
+      {/* Floating Add Marker Form (adapts to Clean Studio Light / Carbon Dark) */}
       {pendingLatLng && (
         <form
           onSubmit={handleAddMarkerSubmit}
           data-testid="floating-add-marker-form"
-          className="absolute top-20 inset-x-3 z-30 max-w-lg mx-auto max-h-[75%] overflow-y-auto bg-[#0F1522]/92 backdrop-blur-2xl border border-[#E5A93C]/65 rounded-3xl p-4 shadow-2xl space-y-3"
+          className="animate-sheet-up absolute top-20 inset-x-3 z-30 max-w-lg mx-auto max-h-[75%] overflow-y-auto bg-[var(--bg-glass-strong)] backdrop-blur-2xl border border-[var(--accent-primary-border)] rounded-3xl p-4 shadow-2xl space-y-3"
         >
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-bold font-display text-[#E5A93C]">
+            <h4 className="text-sm font-bold font-display text-[var(--accent-primary)]">
               إضافة مكان أو فعالية جديدة
             </h4>
             <button
               type="button"
               aria-label="إغلاق نموذج المؤشر"
               onClick={() => setPendingLatLng(null)}
-              className="text-[#94A3B8] hover:text-[#EDF1F7] p-1"
+              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1373,7 +1373,7 @@ export function LoreMapSection() {
             <div>
               <label
                 htmlFor="marker-title"
-                className="block text-[11px] text-[#CBD5E1] mb-1"
+                className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1"
               >
                 اسم المكان
               </label>
@@ -1385,13 +1385,13 @@ export function LoreMapSection() {
                 value={newMarkerTitle}
                 onChange={(e) => setNewMarkerTitle(e.target.value)}
                 placeholder={`مثال: ${MARKER_CATALOG[newMarkerCategory].label} مميز`}
-                className="w-full min-h-[38px] bg-[#0B0E14] border border-white/12 rounded-xl px-2.5 text-xs text-[#EDF1F7]"
+                className="w-full min-h-[38px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-2.5 text-xs text-[var(--text-primary)] outline-none"
               />
             </div>
             <div>
               <label
                 htmlFor="marker-desc"
-                className="block text-[11px] text-[#CBD5E1] mb-1"
+                className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1"
               >
                 ملاحظة مختصرة
               </label>
@@ -1402,7 +1402,7 @@ export function LoreMapSection() {
                 value={newMarkerDesc}
                 onChange={(e) => setNewMarkerDesc(e.target.value)}
                 placeholder="وصف مختصر (اختياري)..."
-                className="w-full min-h-[38px] bg-[#0B0E14] border border-white/12 rounded-xl px-2.5 text-xs text-[#EDF1F7]"
+                className="w-full min-h-[38px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-2.5 text-xs text-[var(--text-primary)] outline-none"
               />
             </div>
           </div>
@@ -1410,14 +1410,14 @@ export function LoreMapSection() {
           <div className="flex items-center gap-2 pt-0.5">
             <button
               type="submit"
-              className="flex-1 min-h-[40px] rounded-xl bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] font-bold text-xs"
+              className="flex-1 min-h-[40px] rounded-xl btn-cta-emerald font-bold text-xs"
             >
               حفظ وإضافة على الخريطة
             </button>
             <button
               type="button"
               onClick={() => setPendingLatLng(null)}
-              className="min-h-[40px] px-3 rounded-xl bg-white/[0.06] text-xs text-[#CBD5E1]"
+              className="min-h-[40px] px-3 rounded-xl btn-surface-pill text-xs font-medium"
             >
               إلغاء
             </button>
@@ -1427,7 +1427,7 @@ export function LoreMapSection() {
 
       {/* Bottom Floating Liquid Glass Controls: Legend + Zoom Capsule */}
       <div className="absolute bottom-3 inset-x-3 z-20 flex items-end justify-between gap-3 pointer-events-none">
-        <div className="pointer-events-auto hidden sm:flex items-center gap-3 rounded-full bg-[#0F1522]/78 backdrop-blur-xl border border-white/15 px-3.5 py-1.5 text-[11px] text-[#CBD5E1] shadow-lg">
+        <div className="pointer-events-auto hidden sm:flex items-center gap-3 rounded-full bg-[#0F1522]/82 backdrop-blur-xl border border-white/15 px-3.5 py-1.5 text-[11px] text-slate-200 shadow-lg">
           <span className="text-emerald-400">● آمن</span>
           <span className="text-amber-400">● متوسط</span>
           <span className="text-orange-400">● مرتفع</span>
@@ -1435,23 +1435,23 @@ export function LoreMapSection() {
           <span className="text-rose-300 font-semibold">✕ مشطوب</span>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-[#0F1522]/82 backdrop-blur-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_rgba(0,0,0,0.55)] p-1 mr-auto">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-[#0F1522]/85 backdrop-blur-2xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_28px_rgba(0,0,0,0.55)] p-1 mr-auto">
           <button
             type="button"
             aria-label="تكبير الخريطة"
             onClick={handleZoomIn}
-            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-[#EDF1F7] hover:text-[#E5A93C] transition-colors"
+            className="w-8 h-8 rounded-full hover:bg-white/12 flex items-center justify-center text-white hover:text-emerald-300"
           >
             <ZoomIn className="w-4 h-4" />
           </button>
-          <span className="text-[11px] text-[#CBD5E1] font-mono-nums px-1.5">
+          <span className="text-[11px] text-slate-200 font-mono-nums px-1.5">
             {currentZoom}x
           </span>
           <button
             type="button"
             aria-label="تصغير الخريطة"
             onClick={handleZoomOut}
-            className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-[#EDF1F7] hover:text-[#E5A93C] transition-colors"
+            className="w-8 h-8 rounded-full hover:bg-white/12 flex items-center justify-center text-white hover:text-emerald-300"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
@@ -1462,23 +1462,23 @@ export function LoreMapSection() {
       {showInspectorSheet && !pendingLatLng && interactionMode === 'browse' && (
         <aside
           aria-label="تفاصيل الأماكن والمناطق"
-          className="animate-sheet-up absolute z-30 inset-x-2 bottom-2 max-h-[64%] xl:inset-x-auto xl:top-24 xl:left-3 xl:bottom-14 xl:w-[370px] xl:max-h-none rounded-[26px] xl:rounded-3xl bg-[#0F1522]/88 backdrop-blur-2xl backdrop-saturate-150 border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_20px_50px_rgba(0,0,0,0.75)] overflow-hidden flex flex-col"
+          className="animate-sheet-up absolute z-30 inset-x-2 bottom-2 max-h-[64%] xl:inset-x-auto xl:top-24 xl:left-3 xl:bottom-14 xl:w-[370px] xl:max-h-none rounded-[26px] xl:rounded-3xl bg-[var(--bg-glass-strong)] backdrop-blur-2xl backdrop-saturate-150 border border-[var(--border-strong)] shadow-[var(--glass-shadow)] overflow-hidden flex flex-col"
         >
           <div
             aria-hidden="true"
-            className="xl:hidden w-10 h-1 rounded-full bg-white/25 mx-auto mt-2 shrink-0"
+            className="xl:hidden w-10 h-1 rounded-full bg-[var(--border-strong)] mx-auto mt-2 shrink-0"
           />
 
           {/* Inspector Segmented Switcher + Close */}
-          <div className="p-2.5 border-b border-white/10 flex items-center gap-1.5 shrink-0">
-            <div className="flex-1 grid grid-cols-2 gap-1 rounded-full bg-white/[0.04] p-1">
+          <div className="p-2.5 border-b border-[var(--border-subtle)] flex items-center gap-1.5 shrink-0">
+            <div className="flex-1 grid grid-cols-2 gap-1 rounded-full bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] p-1">
               <button
                 type="button"
                 onClick={() => setInspectorTab('markers')}
-                className={`min-h-[36px] rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                className={`min-h-[36px] rounded-full text-xs font-bold flex items-center justify-center gap-1.5 ${
                   inspectorTab === 'markers'
-                    ? 'bg-[#E5A93C] text-[#0B0E14]'
-                    : 'text-[#94A3B8] hover:text-[#EDF1F7]'
+                    ? 'btn-cta-solid'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <MapPin className="w-3.5 h-3.5" />
@@ -1487,10 +1487,10 @@ export function LoreMapSection() {
               <button
                 type="button"
                 onClick={() => setInspectorTab('zones')}
-                className={`min-h-[36px] rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                className={`min-h-[36px] rounded-full text-xs font-bold flex items-center justify-center gap-1.5 ${
                   inspectorTab === 'zones'
-                    ? 'bg-[#E5A93C] text-[#0B0E14]'
-                    : 'text-[#94A3B8] hover:text-[#EDF1F7]'
+                    ? 'btn-cta-solid'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -1502,7 +1502,7 @@ export function LoreMapSection() {
               type="button"
               aria-label="إغلاق لوحة الخريطة"
               onClick={() => setShowInspectorSheet(false)}
-              className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-[#CBD5E1] flex items-center justify-center shrink-0"
+              className="w-9 h-9 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1511,15 +1511,15 @@ export function LoreMapSection() {
           <div className="p-4 flex-1 overflow-y-auto space-y-4">
             {inspectorTab === 'markers' ? (
               markers.length === 0 ? (
-                <div className="flex-1 flex flex-col items-center justify-center text-center bg-[#0B0E14] border border-dashed border-[#242D3F] rounded-xl p-6 space-y-3">
-                  <div className="w-11 h-11 rounded-2xl bg-[#131822] border border-[#242D3F] flex items-center justify-center text-[#E5A93C]">
+                <div className="flex-1 flex flex-col items-center justify-center text-center bg-[var(--bg-surface-soft)] border border-dashed border-[var(--border-strong)] rounded-2xl p-6 space-y-3">
+                  <div className="w-11 h-11 rounded-2xl bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] flex items-center justify-center text-[var(--accent-primary)]">
                     <MapPin className="w-5 h-5" />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-[#EDF1F7]">
+                    <h3 className="text-sm font-bold text-[var(--text-primary)]">
                       الخريطة جاهزة لأماكنكم
                     </h3>
-                    <p className="text-xs text-[#94A3B8] leading-relaxed">
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                       أضف الملاعب، المطاعم، المقاهي، المحلات، مناطق الراحة أو منازلكم الخاصة.
                     </p>
                   </div>
@@ -1527,7 +1527,7 @@ export function LoreMapSection() {
                     <button
                       type="button"
                       onClick={() => setInteractionMode('add_marker')}
-                      className="min-h-[38px] px-4 rounded-xl bg-[#E5A93C] text-[#0B0E14] text-xs font-bold inline-flex items-center gap-1.5"
+                      className="min-h-[38px] px-4 rounded-xl btn-cta-emerald text-xs font-bold inline-flex items-center gap-1.5"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>تحديد على الخريطة</span>
@@ -1535,7 +1535,7 @@ export function LoreMapSection() {
                     <button
                       type="button"
                       onClick={handlePlaceMarkerAtCenter}
-                      className="min-h-[38px] px-3.5 rounded-xl bg-[#1A2130] border border-[#2F3B52] text-[#EDF1F7] text-xs font-semibold"
+                      className="min-h-[38px] px-3.5 rounded-xl btn-surface-pill text-xs font-semibold"
                     >
                       إضافة في المنتصف
                     </button>
@@ -1544,7 +1544,7 @@ export function LoreMapSection() {
               ) : (
                 <>
                   {selectedMarker && (
-                    <div className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-3.5 space-y-3">
+                    <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-2xl p-3.5 space-y-3">
                       {editingMarkerInfo ? (
                         <form onSubmit={handleSaveMarkerEdit} className="space-y-2.5">
                           <input
@@ -1553,7 +1553,7 @@ export function LoreMapSection() {
                             aria-label="عنوان المؤشر المعدل"
                             value={draftMarkerTitle}
                             onChange={(e) => setDraftMarkerTitle(e.target.value)}
-                            className="w-full min-h-[36px] bg-[#131822] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                            className="w-full min-h-[36px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-2.5 text-xs text-[var(--text-primary)] outline-none"
                           />
                           <MarkerCategoryPicker
                             value={draftMarkerCategory}
@@ -1567,19 +1567,19 @@ export function LoreMapSection() {
                             aria-label="وصف المؤشر المعدل"
                             value={draftMarkerDesc}
                             onChange={(e) => setDraftMarkerDesc(e.target.value)}
-                            className="w-full min-h-[36px] bg-[#131822] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                            className="w-full min-h-[36px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-2.5 text-xs text-[var(--text-primary)] outline-none"
                           />
                           <div className="flex gap-2">
                             <button
                               type="submit"
-                              className="flex-1 min-h-[36px] rounded-lg bg-[#E5A93C] text-[#0B0E14] text-xs font-bold"
+                              className="flex-1 min-h-[36px] rounded-xl btn-cta-emerald text-xs font-bold"
                             >
                               حفظ
                             </button>
                             <button
                               type="button"
                               onClick={() => setEditingMarkerInfo(false)}
-                              className="min-h-[36px] px-3 rounded-lg bg-[#1A2130] text-xs text-[#94A3B8]"
+                              className="min-h-[36px] px-3 rounded-xl btn-surface-pill text-xs font-medium"
                             >
                               إلغاء
                             </button>
@@ -1597,7 +1597,7 @@ export function LoreMapSection() {
                               <div className="flex items-start justify-between gap-2">
                                 <div className="flex items-start gap-2.5 min-w-0">
                                   <div
-                                    className="w-9 h-9 rounded-lg bg-[#131822] border flex items-center justify-center shrink-0"
+                                    className="w-9 h-9 rounded-xl bg-[var(--bg-surface)] border flex items-center justify-center shrink-0"
                                     style={{ borderColor: selVisuals.color }}
                                   >
                                     <MarkerGlyph
@@ -1608,7 +1608,7 @@ export function LoreMapSection() {
                                   </div>
                                   <div className="min-w-0">
                                     <span
-                                      className="text-[11px] font-medium"
+                                      className="text-[11px] font-semibold"
                                       style={{ color: selVisuals.color }}
                                     >
                                       {selVisuals.label} · {selectedMarker.timestamp}
@@ -1616,8 +1616,8 @@ export function LoreMapSection() {
                                     <h4
                                       className={`text-sm font-bold mt-0.5 truncate ${
                                         selectedMarker.crossedOut
-                                          ? 'line-through text-rose-300'
-                                          : 'text-[#EDF1F7]'
+                                          ? 'line-through text-rose-600 dark:text-rose-300'
+                                          : 'text-[var(--text-primary)]'
                                       }`}
                                     >
                                       {selectedMarker.title}
@@ -1633,7 +1633,7 @@ export function LoreMapSection() {
                                       setPendingLatLng(null);
                                       setInteractionMode('move_marker');
                                     }}
-                                    className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-sky-400 text-sky-400 flex items-center justify-center"
+                                    className="w-7 h-7 rounded-lg btn-surface-pill hover:border-sky-500 text-sky-600 dark:text-sky-400 flex items-center justify-center"
                                   >
                                     <Move className="w-3.5 h-3.5" />
                                   </button>
@@ -1649,7 +1649,7 @@ export function LoreMapSection() {
                                       setDraftMarkerDesc(selectedMarker.description);
                                       setEditingMarkerInfo(true);
                                     }}
-                                    className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-[#E5A93C] text-[#CBD5E1] flex items-center justify-center"
+                                    className="w-7 h-7 rounded-lg btn-surface-pill hover:border-[var(--accent-primary)] flex items-center justify-center"
                                   >
                                     <Edit3 className="w-3.5 h-3.5" />
                                   </button>
@@ -1657,14 +1657,14 @@ export function LoreMapSection() {
                                     type="button"
                                     aria-label="حذف المؤشر"
                                     onClick={handleDeleteSelectedMarker}
-                                    className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-rose-500 text-rose-400 flex items-center justify-center"
+                                    className="w-7 h-7 rounded-lg btn-surface-pill hover:border-rose-500 text-rose-600 dark:text-rose-400 flex items-center justify-center"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
                               </div>
 
-                              <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                                 {selectedMarker.description}
                               </p>
 
@@ -1672,7 +1672,7 @@ export function LoreMapSection() {
                                 <button
                                   type="button"
                                   onClick={() => toggleMarkerStatus(selectedMarker.id)}
-                                  className="min-h-[34px] px-2.5 rounded-lg bg-[#131822] hover:bg-[#1A2130] border border-[#242D3F] text-[11px] font-medium text-[#EDF1F7]"
+                                  className="min-h-[34px] px-2.5 rounded-xl btn-surface-pill text-[11px] font-semibold"
                                 >
                                   {selectedMarker.status === 'completed'
                                     ? 'إعادة فتح'
@@ -1681,10 +1681,10 @@ export function LoreMapSection() {
                                 <button
                                   type="button"
                                   onClick={() => toggleMarkerCrossedOut(selectedMarker.id)}
-                                  className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-medium flex items-center justify-center gap-1 ${
+                                  className={`min-h-[34px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 ${
                                     selectedMarker.crossedOut
-                                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                                      : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                                      ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300'
                                   }`}
                                 >
                                   <X className="w-3.5 h-3.5" />
@@ -1705,10 +1705,10 @@ export function LoreMapSection() {
                       <button
                         type="button"
                         onClick={() => setMarkerFilter('all')}
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap ${
+                        className={`px-2.5 py-1 rounded-xl border text-[11px] font-semibold whitespace-nowrap ${
                           markerFilter === 'all'
-                            ? 'bg-[#E5A93C] text-[#0B0E14] border-[#E5A93C] font-bold'
-                            : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                            ? 'btn-cta-solid border-transparent'
+                            : 'btn-surface-pill'
                         }`}
                       >
                         الكل ({markers.length})
@@ -1720,10 +1720,10 @@ export function LoreMapSection() {
                           key={cat.id}
                           type="button"
                           onClick={() => setMarkerFilter(cat.id)}
-                          className={`px-2 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap flex items-center gap-1 ${
+                          className={`px-2 py-1 rounded-xl border text-[11px] font-medium whitespace-nowrap flex items-center gap-1 ${
                             markerFilter === cat.id
-                              ? 'bg-[#1E2636] text-[#EDF1F7]'
-                              : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold'
+                              : 'btn-surface-pill'
                           }`}
                           style={
                             markerFilter === cat.id ? { borderColor: cat.color } : undefined
@@ -1755,10 +1755,10 @@ export function LoreMapSection() {
                             selectMarker(mk.id);
                             handleFlyTo(mk.lat, mk.lng, Math.max(15.5, currentZoom));
                           }}
-                          className={`w-full text-right px-3 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors ${
+                          className={`w-full text-right px-3 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
                             mk.id === selectedMarkerId
-                              ? 'bg-[#1A2130] border-[#E5A93C]/50 text-[#EDF1F7]'
-                              : 'bg-[#0B0E14] border-[#1E2636] text-[#94A3B8] hover:text-[#EDF1F7]'
+                              ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--text-primary)] font-semibold'
+                              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                           }`}
                         >
                           <span className="flex items-center gap-2 min-w-0">
@@ -1769,15 +1769,15 @@ export function LoreMapSection() {
                             />
                             <span
                               className={`truncate ${
-                                mk.crossedOut ? 'line-through text-rose-300' : ''
+                                mk.crossedOut ? 'line-through text-rose-600 dark:text-rose-300' : ''
                               }`}
                             >
                               {mk.title}
                             </span>
                           </span>
-                          <span className="shrink-0 text-[11px] flex items-center gap-1">
+                          <span className="shrink-0 text-[11px] flex items-center gap-1 text-[var(--text-muted)]">
                             {mk.crossedOut ? (
-                              <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
                             ) : (
                               mkVisuals.label
                             )}
@@ -1789,15 +1789,15 @@ export function LoreMapSection() {
                 </>
               )
             ) : !selectedDistrict ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center bg-[#0B0E14] border border-dashed border-[#242D3F] rounded-xl p-6 space-y-3">
-                <div className="w-11 h-11 rounded-2xl bg-[#131822] border border-[#242D3F] flex items-center justify-center text-emerald-400">
+              <div className="flex-1 flex flex-col items-center justify-center text-center bg-[var(--bg-surface-soft)] border border-dashed border-[var(--border-strong)] rounded-2xl p-6 space-y-3">
+                <div className="w-11 h-11 rounded-2xl bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] flex items-center justify-center text-[var(--accent-primary)]">
                   <PenTool className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
-                  <h3 className="text-sm font-bold text-[#EDF1F7]">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
                     لا توجد مناطق مرسومة بعد
                   </h3>
-                  <p className="text-xs text-[#94A3B8] leading-relaxed">
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                     ارسم مناطق مخصصة على خريطة وهران وحدد مستواها أو عدّل زواياها بسهولة.
                   </p>
                 </div>
@@ -1808,7 +1808,7 @@ export function LoreMapSection() {
                     setDraftZonePoints([]);
                     setInteractionMode('draw_zone');
                   }}
-                  className="min-h-[38px] px-4 rounded-xl bg-emerald-500 text-[#0B0E14] text-xs font-bold inline-flex items-center gap-1.5"
+                  className="min-h-[38px] px-4 rounded-xl btn-cta-emerald text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   <PenTool className="w-3.5 h-3.5" />
                   <span>رسم منطقة جديدة</span>
@@ -1816,19 +1816,19 @@ export function LoreMapSection() {
               </div>
             ) : (
               <>
-                <div className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-3.5 space-y-3">
+                <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-2xl p-3.5 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h3
                         className={`text-sm font-bold font-display ${
                           selectedDistrict.crossedOut
-                            ? 'line-through text-rose-300'
-                            : 'text-[#EDF1F7]'
+                            ? 'line-through text-rose-600 dark:text-rose-300'
+                            : 'text-[var(--text-primary)]'
                         }`}
                       >
                         {selectedDistrict.loreName}
                       </h3>
-                      <p className="text-[11px] text-[#94A3B8] mt-0.5">
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
                         {selectedDistrict.realAreaRef}
                       </p>
                     </div>
@@ -1842,7 +1842,7 @@ export function LoreMapSection() {
                           setDraftDistrictRisk(selectedDistrict.riskSummary);
                           setEditingDistrictInfo((v) => !v);
                         }}
-                        className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-[#E5A93C] text-[#CBD5E1] flex items-center justify-center"
+                        className="w-7 h-7 rounded-lg btn-surface-pill hover:border-[var(--accent-primary)] flex items-center justify-center"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
@@ -1850,7 +1850,7 @@ export function LoreMapSection() {
                         type="button"
                         aria-label="مسح المنطقة"
                         onClick={handleDeleteSelectedDistrict}
-                        className="w-7 h-7 rounded-lg bg-[#131822] border border-[#242D3F] hover:border-rose-500 text-rose-400 flex items-center justify-center"
+                        className="w-7 h-7 rounded-lg btn-surface-pill hover:border-rose-500 text-rose-600 dark:text-rose-400 flex items-center justify-center"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1868,10 +1868,10 @@ export function LoreMapSection() {
                           onClick={() =>
                             updateDistrict(selectedDistrict.id, { threatLevel: lvl })
                           }
-                          className={`min-h-[32px] px-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                          className={`min-h-[32px] px-1 rounded-xl border text-[11px] font-semibold whitespace-nowrap ${
                             active
                               ? meta.badgeClass
-                              : 'bg-[#131822] border-[#242D3F] text-[#94A3B8]'
+                              : 'btn-surface-pill'
                           }`}
                         >
                           {meta.label}
@@ -1888,46 +1888,46 @@ export function LoreMapSection() {
                         aria-label="اسم المنطقة"
                         value={draftDistrictName}
                         onChange={(e) => setDraftDistrictName(e.target.value)}
-                        className="w-full min-h-[36px] bg-[#131822] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                        className="w-full min-h-[36px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-2.5 text-xs text-[var(--text-primary)] outline-none"
                       />
                       <input
                         type="text"
                         aria-label="وصف الموقع"
                         value={draftDistrictArea}
                         onChange={(e) => setDraftDistrictArea(e.target.value)}
-                        className="w-full min-h-[36px] bg-[#131822] border border-[#242D3F] rounded-lg px-2.5 text-xs text-[#EDF1F7]"
+                        className="w-full min-h-[36px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-2.5 text-xs text-[var(--text-primary)] outline-none"
                       />
                       <textarea
                         rows={2}
                         aria-label="ملاحظات المنطقة"
                         value={draftDistrictRisk}
                         onChange={(e) => setDraftDistrictRisk(e.target.value)}
-                        className="w-full bg-[#131822] border border-[#242D3F] rounded-lg p-2 text-xs text-[#EDF1F7]"
+                        className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl p-2 text-xs text-[var(--text-primary)] outline-none"
                       />
                       <button
                         type="submit"
-                        className="w-full min-h-[36px] rounded-lg bg-[#E5A93C] text-[#0B0E14] text-xs font-bold"
+                        className="w-full min-h-[36px] rounded-xl btn-cta-emerald text-xs font-bold"
                       >
                         حفظ التعديلات
                       </button>
                     </form>
                   ) : (
-                    <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                       {selectedDistrict.riskSummary}
                     </p>
                   )}
 
-                  <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#1E2636]">
+                  <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
                     <button
                       type="button"
                       onClick={() => {
                         setShowZonesOverlay(true);
                         setEditingZoneShape((v) => !v);
                       }}
-                      className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                      className={`min-h-[34px] px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 ${
                         editingZoneShape
-                          ? 'bg-[#E5A93C] text-[#0B0E14] border-[#E5A93C]'
-                          : 'bg-[#131822] border-[#242D3F] text-[#EDF1F7]'
+                          ? 'btn-cta-emerald border-transparent'
+                          : 'btn-surface-pill'
                       }`}
                     >
                       <Move className="w-3.5 h-3.5" />
@@ -1937,7 +1937,7 @@ export function LoreMapSection() {
                     <button
                       type="button"
                       onClick={() => toggleDistrictReveal(selectedDistrict.id)}
-                      className="min-h-[34px] px-2 rounded-lg bg-[#131822] border border-[#242D3F] text-[11px] font-semibold text-[#EDF1F7] flex items-center justify-center gap-1"
+                      className="min-h-[34px] px-2 rounded-xl btn-surface-pill text-[11px] font-semibold flex items-center justify-center gap-1"
                     >
                       {isDistrictRevealed(selectedDistrict.id) ? (
                         <>
@@ -1946,7 +1946,7 @@ export function LoreMapSection() {
                         </>
                       ) : (
                         <>
-                          <Compass className="w-3.5 h-3.5 text-[#E5A93C]" />
+                          <Compass className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                           <span>كشف</span>
                         </>
                       )}
@@ -1955,10 +1955,10 @@ export function LoreMapSection() {
                     <button
                       type="button"
                       onClick={() => toggleDistrictCrossedOut(selectedDistrict.id)}
-                      className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 ${
+                      className={`min-h-[34px] px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 ${
                         selectedDistrict.crossedOut
-                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                          : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                          ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300'
                       }`}
                     >
                       {selectedDistrict.crossedOut ? (
@@ -1976,8 +1976,8 @@ export function LoreMapSection() {
                   </div>
 
                   {editingZoneShape && (
-                    <p className="text-[11px] text-[#FFE09A] bg-[#131822] rounded-lg px-2.5 py-1.5">
-                      اسحب الدوائر الصفراء لتغيير الشكل، (+) لإضافة زاوية، أو انقر مرتين لحذفها.
+                    <p className="text-[11px] font-medium text-[var(--accent-primary)] bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] rounded-xl px-2.5 py-1.5">
+                      اسحب الدوائر الخضراء لتغيير الشكل، (+) لإضافة زاوية، أو انقر مرتين لحذفها.
                     </p>
                   )}
                 </div>
@@ -1991,20 +1991,20 @@ export function LoreMapSection() {
                         selectDistrict(d.id);
                         handleFlyTo(d.centerLatLng.lat, d.centerLatLng.lng, 14.5);
                       }}
-                      className={`w-full text-right px-3 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors ${
+                      className={`w-full text-right px-3 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
                         d.id === selectedDistrict.id
-                          ? 'bg-[#1A2130] border-[#E5A93C]/50 text-[#EDF1F7]'
-                          : 'bg-[#0B0E14] border-[#1E2636] text-[#94A3B8] hover:text-[#EDF1F7]'
+                          ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--text-primary)] font-semibold'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                       }`}
                     >
                       <span
                         className={`truncate font-medium ${
-                          d.crossedOut ? 'line-through text-rose-300' : ''
+                          d.crossedOut ? 'line-through text-rose-600 dark:text-rose-300' : ''
                         }`}
                       >
                         {d.loreName}
                       </span>
-                      <span className={`text-[11px] ${THREAT_META[d.threatLevel].textClass}`}>
+                      <span className={`text-[11px] font-semibold ${THREAT_META[d.threatLevel].textClass}`}>
                         {THREAT_META[d.threatLevel].label}
                       </span>
                     </button>

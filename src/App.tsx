@@ -31,6 +31,7 @@ import { MemberProfileSection } from './components/profile/MemberProfileSection'
 import { ProfileModal } from './components/profile/ProfileModal';
 import { UnitedNationsSection } from './components/un/UnitedNationsSection';
 import { VaultTradingSection } from './components/vault/VaultTradingSection';
+import { useTheme, type AppTheme } from './hooks/useTheme';
 import { ClubProvider, useClub } from './store/ClubContext';
 import type { MemberId, NavSection } from './types/club';
 
@@ -95,7 +96,12 @@ const NAV_ITEMS: NavItemDescriptor[] = [
   },
 ];
 
-function WorkspaceShell() {
+interface ThemeBridgeProps {
+  theme: AppTheme;
+  onToggleTheme: () => void;
+}
+
+function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
   const {
     activeSection,
     setActiveSection,
@@ -138,36 +144,38 @@ function WorkspaceShell() {
     activeSection !== 'map';
 
   return (
-    <div className="relative min-h-screen bg-[#0B0E14] text-[#EDF1F7] flex flex-col overflow-x-clip">
-      {/* Subtle Ambient Radial Depth Layer */}
+    <div className="relative min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col overflow-x-clip">
+      {/* Subtle Clean Ambient Aura */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[420px] opacity-25 blur-3xl transition-colors duration-500"
+        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[360px] opacity-25 dark:opacity-20 blur-3xl transition-colors duration-500"
         style={{
-          background: `radial-gradient(ellipse 75% 60% at 50% -10%, ${activeMember.accentColor}38, transparent 70%)`,
+          background: `radial-gradient(ellipse 72% 56% at 50% -12%, ${
+            theme === 'dark' ? '#10B98144' : '#05966926'
+          }, transparent 72%)`,
         }}
       />
 
-      {/* Clean Single-Line Header */}
-      <header className="relative lg:sticky lg:top-0 z-40 min-h-14 pt-[env(safe-area-inset-top)] bg-[#0B0E14]/82 backdrop-blur-2xl border-b border-white/10 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
-        {/* Zone 1: Clean Single-Line Brand Lockup (El Coach) */}
+      {/* Clean 3-Zone Top Header */}
+      <header className="relative lg:sticky lg:top-0 z-40 min-h-14 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass-strong)] backdrop-blur-2xl border-b border-[var(--border-subtle)] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        {/* Zone 1: Clean Brand Wordmark */}
         <a
           href="#top"
           onClick={(e) => {
             e.preventDefault();
             setActiveSection('overview');
           }}
-          className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+          className="group flex items-center gap-2.5 whitespace-nowrap shrink-0"
         >
           <img
             src={COACH_LOGO_URL}
             alt="شعار El Coach"
             referrerPolicy="no-referrer"
-            className="w-8 h-8 rounded-lg object-cover border border-white/15 shrink-0"
+            className="w-8 h-8 rounded-xl object-cover border border-[var(--border-subtle)] shadow-sm transition-transform duration-200 group-hover:scale-105 shrink-0"
           />
           <span
             dir="ltr"
-            className="text-sm sm:text-base font-extrabold font-display tracking-tight text-[#EDF1F7] whitespace-nowrap"
+            className="text-sm sm:text-base font-bold font-display tracking-tight text-[var(--text-primary)] whitespace-nowrap"
           >
             El Coach
           </span>
@@ -180,7 +188,7 @@ function WorkspaceShell() {
           onSelect={setActiveSection}
         />
 
-        {/* Zone 3: Install PWA (Desktop/Tablet) + Account Settings */}
+        {/* Zone 3: Install PWA + Active Account Settings Pill */}
         <div className="flex items-center gap-2 shrink-0 min-w-0">
           <div className="hidden sm:flex items-center">
             <PWAInstallButton compact />
@@ -189,7 +197,7 @@ function WorkspaceShell() {
             type="button"
             onClick={() => openSettingsModal(activeMember.id)}
             aria-label="إعدادات الحساب الشخصي"
-            className="min-h-[38px] max-w-[170px] sm:max-w-[220px] bg-white/[0.05] hover:bg-white/[0.09] border border-white/15 hover:border-[#E5A93C]/60 rounded-full px-2.5 py-1 flex items-center gap-2 text-xs font-semibold text-[#EDF1F7] whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[38px] max-w-[170px] sm:max-w-[220px] btn-surface-pill rounded-full px-2.5 py-1 flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0"
           >
             <MemberAvatar
               name={activeMember.name}
@@ -197,21 +205,23 @@ function WorkspaceShell() {
               accentColor={activeMember.accentColor}
               size="sm"
               rounded="full"
+              presence={activeMember.presence}
             />
-            <span className="truncate">{activeMember.name}</span>
-            <UserCog className="w-3.5 h-3.5 text-[#E5A93C] shrink-0" />
+            <span className="truncate text-[var(--text-primary)]">{activeMember.name}</span>
+            <UserCog className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
           </button>
         </div>
       </header>
 
       {/* Main Content Workspace */}
       <div
-        className={`relative flex-1 w-full mx-auto ${
+        className={`relative z-10 flex-1 w-full mx-auto ${
           isMapView ? 'max-w-[1440px]' : 'max-w-6xl'
         }`}
       >
         <main
-          className={`flex-1 min-w-0 ${
+          key={activeSection}
+          className={`animate-section-in flex-1 min-w-0 ${
             isMapView
               ? 'p-2.5 sm:p-4 pb-24 lg:pb-6'
               : 'p-4 sm:p-6 pb-28 lg:pb-10 space-y-5'
@@ -219,13 +229,15 @@ function WorkspaceShell() {
         >
           {showCompactHeading && (
             <div className="flex items-center justify-between gap-3">
-              <h1 className="text-xl sm:text-2xl font-extrabold font-display text-[#EDF1F7]">
+              <h1 className="text-xl sm:text-2xl font-bold font-display text-[var(--text-primary)]">
                 {currentMeta.fullLabel}
               </h1>
             </div>
           )}
 
-          {activeSection === 'overview' && <OverviewSection />}
+          {activeSection === 'overview' && (
+            <OverviewSection theme={theme} onToggleTheme={onToggleTheme} />
+          )}
           {activeSection === 'map' && <LoreMapSection />}
           {activeSection === 'league' && <LeagueGoalsSection />}
           {activeSection === 'vault' && <VaultTradingSection />}
@@ -258,7 +270,7 @@ function WorkspaceShell() {
           {activeToasts.map((toast) => (
             <div
               key={toast.id}
-              className="pointer-events-auto bg-[#131822]/95 backdrop-blur-md border border-[#E5A93C]/55 rounded-xl p-3 shadow-[0_12px_32px_rgba(0,0,0,0.6)] flex items-start gap-2.5"
+              className="pointer-events-auto clean-card rounded-2xl p-3 border-[var(--accent-primary-border)] flex items-start gap-2.5 animate-sheet-up"
             >
               <button
                 type="button"
@@ -268,14 +280,14 @@ function WorkspaceShell() {
                 }}
                 className="flex-1 min-w-0 text-right flex items-start gap-2.5"
               >
-                <div className="w-8 h-8 rounded-lg bg-[#E5A93C]/15 flex items-center justify-center shrink-0 mt-0.5">
-                  <Bell className="w-4 h-4 text-[#E5A93C]" />
+                <div className="w-8 h-8 rounded-xl bg-[var(--accent-primary-soft)] flex items-center justify-center shrink-0 mt-0.5">
+                  <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
                 </div>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="text-xs font-bold text-[#EDF1F7] truncate">
+                  <div className="text-xs font-bold text-[var(--text-primary)] truncate">
                     {toast.title}
                   </div>
-                  <p className="text-[11px] text-[#CBD5E1] line-clamp-2 leading-snug">
+                  <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2 leading-snug">
                     {toast.body}
                   </p>
                 </div>
@@ -284,7 +296,7 @@ function WorkspaceShell() {
                 type="button"
                 onClick={() => dismissToast(toast.id)}
                 aria-label="إغلاق التنبيه"
-                className="w-7 h-7 rounded-lg text-[#94A3B8] hover:text-[#EDF1F7] hover:bg-[#1A2130] flex items-center justify-center shrink-0"
+                className="w-7 h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -297,41 +309,44 @@ function WorkspaceShell() {
         open={showProfileModal}
         onClose={() => setShowProfileModal(false)}
         initialMemberId={profileModalMemberId}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
       />
       <OfflineIndicator />
     </div>
   );
 }
 
-function AppGate() {
+function AppGate({ theme, onToggleTheme }: ThemeBridgeProps) {
   const { authLoading, authenticated } = useClub();
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-[#0B0E14] text-[#EDF1F7] flex flex-col items-center justify-center gap-3 p-4">
+      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col items-center justify-center gap-3 p-4">
         <img
           src={COACH_LOGO_URL}
           alt="شعار El Coach"
           referrerPolicy="no-referrer"
-          className="w-14 h-14 rounded-2xl object-cover border border-[#2F3B52]"
+          className="w-14 h-14 rounded-2xl object-cover border border-[var(--border-subtle)] shadow-sm"
         />
-        <p className="text-xs text-[#94A3B8]">جاري التحقق من الجلسة...</p>
+        <p className="text-xs text-[var(--text-muted)]">جاري التحقق من الجلسة...</p>
       </div>
     );
   }
 
   if (!authenticated) {
-    return <LoginGate />;
+    return <LoginGate theme={theme} onToggleTheme={onToggleTheme} />;
   }
 
-  return <WorkspaceShell />;
+  return <WorkspaceShell theme={theme} onToggleTheme={onToggleTheme} />;
 }
 
 export default function App() {
+  const { theme, toggleTheme } = useTheme();
   return (
     <ErrorBoundary>
       <ClubProvider>
-        <AppGate />
+        <AppGate theme={theme} onToggleTheme={toggleTheme} />
       </ClubProvider>
     </ErrorBoundary>
   );

@@ -172,18 +172,18 @@ export function VaultTradingSection() {
       {/* Shared Wallet + Trading Hub Top Split */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* صندوق النقد الدولي — Telemetry Card + Sparkline + Side Action Buttons */}
-        <section className="xl:col-span-6 bg-[#11151E] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-5">
+        <section className="xl:col-span-6 clean-card rounded-3xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2 text-xs text-[#E5A93C]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-primary)]">
                 <Landmark className="w-4 h-4" />
                 <span>صندوق النقد الدولي للثلاثة</span>
               </div>
-              <p className="mt-2 text-3xl sm:text-4xl font-extrabold font-mono-nums text-[#EDF1F7] tracking-tight">
+              <p className="mt-2 text-3xl sm:text-4xl font-extrabold font-mono-nums text-[var(--text-primary)] tracking-tight">
                 {sharedWalletBalance.toLocaleString('en-US')}{' '}
-                <span className="text-sm font-normal text-[#94A3B8]">DA</span>
+                <span className="text-sm font-normal text-[var(--text-muted)]">DA</span>
               </p>
-              <p className="text-xs text-[#94A3B8] mt-1">
+              <p className="text-xs text-[var(--text-muted)] mt-1">
                 كل {scoringRules.depositUnitAmount} DA إيداع تمنح +{scoringRules.depositPointsPerUnit} نقطة في الدوري.
               </p>
             </div>
@@ -193,16 +193,16 @@ export function VaultTradingSection() {
                 type="button"
                 onClick={handleOpenEditShared}
                 aria-label="تعديل رصيد صندوق النقد الدولي"
-                className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-white/[0.05] border border-white/12 hover:border-[#E5A93C]/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="btn-surface-pill min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
               >
-                <Edit3 className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <Edit3 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                 <span>تعديل الرصيد</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowSharedModal(true)}
-                className="min-h-[40px] px-4 py-1.5 rounded-full bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="btn-cta-emerald min-h-[40px] px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 <span>إيداع مساهمة</span>
@@ -210,15 +210,15 @@ export function VaultTradingSection() {
             </div>
           </div>
 
-          <SparklineCurve values={sharedCurve} color="#E5A93C" height={40} className="w-full" />
+          <SparklineCurve values={sharedCurve} color="#059669" height={40} className="w-full" />
 
-          <div className="space-y-2 border-t border-[#242D3F] pt-4">
-            <h3 className="text-xs font-semibold text-[#94A3B8]">
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
+            <h3 className="text-xs font-semibold text-[var(--text-muted)]">
               سجل حركات صندوق النقد الدولي ({sharedTxs.length})
             </h3>
-            <div className="divide-y divide-[#1E2636] max-h-72 overflow-y-auto">
+            <div className="divide-y divide-[var(--border-subtle)] max-h-72 overflow-y-auto">
               {sharedTxs.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#64748B]">
+                <p className="py-6 text-center text-xs text-[var(--text-faint)]">
                   لا توجد مساهمات أو تعديلات بعد — الرصيد الحالي 0 DA.
                 </p>
               ) : sharedTxs.map((tx) => {
@@ -230,22 +230,26 @@ export function VaultTradingSection() {
                     className="py-2.5 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0">
-                      <div className="font-medium text-[#EDF1F7] truncate">
+                      <div className="font-medium text-[var(--text-primary)] truncate">
                         {member?.name} · {tx.note}
                       </div>
-                      <div className="text-[#94A3B8] mt-0.5">{tx.createdAt}</div>
+                      <div className="text-[var(--text-muted)] mt-0.5">{tx.createdAt}</div>
                     </div>
                     <div className="text-left shrink-0 font-mono-nums">
                       <div
                         className={`font-bold ${
-                          tx.direction === 'in' ? 'text-emerald-400' : 'text-rose-400'
+                          tx.direction === 'in'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-rose-700 dark:text-rose-400'
                         }`}
                       >
                         {tx.direction === 'in' ? '+' : '-'}
                         {tx.amount.toLocaleString('en-US')} DA
                       </div>
                       {pts > 0 && (
-                        <div className="text-[11px] text-[#E5A93C]">+{pts} نقطة</div>
+                        <div className="text-[11px] font-semibold text-[var(--accent-primary)]">
+                          +{pts} نقطة
+                        </div>
                       )}
                     </div>
                   </div>
@@ -256,19 +260,25 @@ export function VaultTradingSection() {
         </section>
 
         {/* Trading Hub — Telemetry Card + Sparkline + Edit Balance Button */}
-        <section className="xl:col-span-6 bg-[#11151E] border border-white/10 rounded-3xl p-5 sm:p-6 space-y-5">
+        <section className="xl:col-span-6 clean-card rounded-3xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2 text-xs text-sky-400">
+              <div className="flex items-center gap-2 text-xs font-semibold text-sky-700 dark:text-sky-400">
                 <CandlestickChart className="w-4 h-4" />
                 <span>غرفة وحساب التداول المشترك</span>
               </div>
-              <p className="mt-2 text-3xl sm:text-4xl font-extrabold font-mono-nums text-[#EDF1F7] tracking-tight">
+              <p className="mt-2 text-3xl sm:text-4xl font-extrabold font-mono-nums text-[var(--text-primary)] tracking-tight">
                 ${tradingBalance.toLocaleString('en-US')}
               </p>
-              <p className="text-xs text-[#94A3B8] mt-1 font-mono-nums">
+              <p className="text-xs text-[var(--text-muted)] mt-1 font-mono-nums">
                 صافي نتائج السجل الحالي:{' '}
-                <span className={netTradesPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                <span
+                  className={`font-bold ${
+                    netTradesPnl >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                  }`}
+                >
                   {netTradesPnl >= 0 ? `↑ +$${netTradesPnl}` : `↓ -$${Math.abs(netTradesPnl)}`}
                 </span>
               </p>
@@ -279,16 +289,16 @@ export function VaultTradingSection() {
                 type="button"
                 onClick={handleOpenEditTrading}
                 aria-label="تعديل رصيد حساب التداول المشترك"
-                className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-white/[0.05] border border-white/12 hover:border-sky-400/50 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="btn-surface-pill min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
               >
-                <Edit3 className="w-3.5 h-3.5 text-sky-400" />
+                <Edit3 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                 <span>تعديل الرصيد</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowTradeModal(true)}
-                className="min-h-[40px] px-4 py-1.5 rounded-full bg-sky-500 hover:bg-sky-400 text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="min-h-[40px] px-4 py-1.5 rounded-full bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shadow-xs"
               >
                 <Plus className="w-4 h-4" />
                 <span>تحديث صفقة</span>
@@ -296,15 +306,15 @@ export function VaultTradingSection() {
             </div>
           </div>
 
-          <SparklineCurve values={tradingCurve} color="#38BDF8" height={40} className="w-full" />
+          <SparklineCurve values={tradingCurve} color="#0284C7" height={40} className="w-full" />
 
-          <div className="space-y-2.5 border-t border-white/10 pt-4">
-            <h3 className="text-xs font-semibold text-[#94A3B8]">
+          <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-4">
+            <h3 className="text-xs font-semibold text-[var(--text-muted)]">
               سجل الصفقات والملاحظات ({trades.length})
             </h3>
             <div className="space-y-2.5 max-h-72 overflow-y-auto">
               {trades.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#64748B]">
+                <p className="py-6 text-center text-xs text-[var(--text-faint)]">
                   لا توجد صفقات مسجلة بعد.
                 </p>
               ) : trades.map((tr) => {
@@ -312,24 +322,24 @@ export function VaultTradingSection() {
                 return (
                   <article
                     key={tr.id}
-                    className="bg-[#0B0E14] border border-[#1E2636] rounded-lg p-3 space-y-1"
+                    className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl p-3 space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="font-bold text-[#EDF1F7] font-mono-nums">
+                        <span className="font-bold text-[var(--text-primary)] font-mono-nums">
                           {tr.asset}
                         </span>
-                        <span className="text-[#94A3B8]">· {author?.name}</span>
-                        <span className="text-[#64748B]">· {tr.createdAt}</span>
+                        <span className="text-[var(--text-muted)]">· {author?.name}</span>
+                        <span className="text-[var(--text-faint)]">· {tr.createdAt}</span>
                       </div>
                       <span
                         dir="ltr"
                         className={`text-xs font-bold font-mono-nums inline-block ${
                           tr.pnlChange > 0
-                            ? 'text-emerald-400'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : tr.pnlChange < 0
-                              ? 'text-rose-400'
-                              : 'text-[#94A3B8]'
+                              ? 'text-rose-700 dark:text-rose-400'
+                              : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {tr.pnlChange > 0
@@ -339,7 +349,7 @@ export function VaultTradingSection() {
                             : 'ملاحظة'}
                       </span>
                     </div>
-                    <p className="text-xs text-[#CBD5E1] leading-relaxed">{tr.summary}</p>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{tr.summary}</p>
                   </article>
                 );
               })}
@@ -348,16 +358,16 @@ export function VaultTradingSection() {
         </section>
       </div>
 
-      {/* 3 Individual Wallets + Personal Ledger History First */}
-      <section className="bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-5">
+      {/* 3 Individual Wallets + Personal Ledger History */}
+      <section className="clean-card rounded-3xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-[#E5A93C]" />
+          <div className="flex items-center gap-2.5">
+            <Wallet className="w-5 h-5 text-[var(--accent-primary)]" />
             <div>
-              <h3 className="text-base font-bold font-display text-[#EDF1F7]">
+              <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
                 المحافظ الفردية الثلاث
               </h3>
-              <p className="text-xs text-[#94A3B8]">
+              <p className="text-xs text-[var(--text-muted)]">
                 أرصدة الأعضاء وسجل الإيداعات والسحوبات الخاصة
               </p>
             </div>
@@ -366,7 +376,7 @@ export function VaultTradingSection() {
           <button
             type="button"
             onClick={() => setShowPersonalModal(true)}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#1A2130] hover:bg-[#232C40] border border-[#E5A93C]/45 text-xs font-bold text-[#E5A93C] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="btn-cta-solid min-h-[40px] px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>إيداع / سحب شخصي</span>
@@ -379,8 +389,8 @@ export function VaultTradingSection() {
             return (
               <div
                 key={m.id}
-                className={`bg-[#0B0E14] border rounded-xl p-4 space-y-2 ${
-                  isOwner ? 'border-[#E5A93C]/50' : 'border-[#242D3F]'
+                className={`clean-card-interactive rounded-2xl p-4 space-y-2 ${
+                  isOwner ? 'border-[var(--accent-primary-border)] ring-1 ring-[var(--accent-primary)]/15' : ''
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -392,8 +402,8 @@ export function VaultTradingSection() {
                       size="sm"
                     />
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#EDF1F7] truncate">{m.name}</div>
-                      <div className="text-xs text-[#94A3B8] truncate">{m.loreTitle}</div>
+                      <div className="text-sm font-bold text-[var(--text-primary)] truncate">{m.name}</div>
+                      <div className="text-xs text-[var(--text-muted)] truncate">{m.loreTitle}</div>
                     </div>
                   </div>
                   {isOwner && (
@@ -401,49 +411,51 @@ export function VaultTradingSection() {
                       type="button"
                       onClick={handleOpenEditPersonal}
                       aria-label={`تعديل رصيد محفظة ${m.name}`}
-                      className="min-h-[32px] px-2.5 rounded-lg bg-[#131822] border border-[#2F3B52] hover:border-[#E5A93C]/60 text-[11px] font-medium text-[#E5A93C] flex items-center gap-1 shrink-0 transition-colors"
+                      className="btn-surface-pill min-h-[32px] px-2.5 rounded-full text-[11px] font-semibold text-[var(--accent-primary)] flex items-center gap-1 shrink-0"
                     >
                       <Edit3 className="w-3 h-3" />
                       <span>تعديل</span>
                     </button>
                   )}
                 </div>
-                <div className="pt-2 text-2xl font-bold font-mono-nums text-[#EDF1F7]">
+                <div className="pt-2 text-2xl font-bold font-mono-nums text-[var(--text-primary)]">
                   {m.personalBalance.toLocaleString('en-US')}{' '}
-                  <span className="text-xs font-normal text-[#94A3B8]">DA</span>
+                  <span className="text-xs font-normal text-[var(--text-muted)]">DA</span>
                 </div>
               </div>
             );
           })}
         </div>
 
-        <div className="space-y-2 pt-2 border-t border-[#242D3F]">
-          <h4 className="text-xs font-semibold text-[#94A3B8]">
+        <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)]">
+          <h4 className="text-xs font-semibold text-[var(--text-muted)]">
             سجل الحركات الشخصية ({personalTxs.length})
           </h4>
-          <div className="divide-y divide-[#1E2636] max-h-64 overflow-y-auto">
+          <div className="divide-y divide-[var(--border-subtle)] max-h-64 overflow-y-auto">
             {personalTxs.length === 0 ? (
-              <p className="py-6 text-center text-xs text-[#64748B]">
+              <p className="py-6 text-center text-xs text-[var(--text-faint)]">
                 لا توجد حركات شخصية مسجلة بعد.
               </p>
             ) : personalTxs.map((tx) => {
               const m = members.find((item) => item.id === tx.memberId);
               return (
                 <div key={tx.id} className="py-2.5 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2 text-[#CBD5E1]">
+                  <div className="flex items-center gap-2 text-[var(--text-secondary)]">
                     {tx.direction === 'in' ? (
-                      <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
+                      <ArrowDownLeft className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     ) : (
-                      <ArrowUpRight className="w-4 h-4 text-rose-400" />
+                      <ArrowUpRight className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                     )}
                     <span>
                       {m?.name} · {tx.note}
                     </span>
-                    <span className="text-[#64748B]">· {tx.createdAt}</span>
+                    <span className="text-[var(--text-faint)]">· {tx.createdAt}</span>
                   </div>
                   <span
                     className={`font-mono-nums font-bold ${
-                      tx.direction === 'in' ? 'text-emerald-400' : 'text-rose-400'
+                      tx.direction === 'in'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-rose-700 dark:text-rose-400'
                     }`}
                   >
                     {tx.direction === 'in' ? '+' : '-'}
@@ -468,7 +480,7 @@ export function VaultTradingSection() {
       >
         <form onSubmit={handleSharedDeposit} className="space-y-3.5">
           <div>
-            <label htmlFor="shared-amt" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="shared-amt" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               المبلغ (DA)
             </label>
             <input
@@ -479,11 +491,11 @@ export function VaultTradingSection() {
               autoFocus
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7] font-mono-nums"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] font-mono-nums"
             />
           </div>
           <div>
-            <label htmlFor="shared-note" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="shared-note" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               ملاحظة المساهمة
             </label>
             <input
@@ -492,20 +504,20 @@ export function VaultTradingSection() {
               value={depositNote}
               onChange={(e) => setDepositNote(e.target.value)}
               placeholder="مثال: مساهمة جولة ديسمبر"
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold transition-colors"
+              className="btn-cta-emerald flex-1 min-h-[42px] rounded-lg text-sm font-bold"
             >
               تأكيد الإيداع واحتساب النقاط
             </button>
             <button
               type="button"
               onClick={() => setShowSharedModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
             >
               إلغاء
             </button>
@@ -522,7 +534,7 @@ export function VaultTradingSection() {
       >
         <form onSubmit={handlePersonalTx} className="space-y-3.5">
           <div>
-            <label htmlFor="personal-dir" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="personal-dir" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               نوع العملية
             </label>
             <select
@@ -530,14 +542,14 @@ export function VaultTradingSection() {
               aria-label="نوع الحركة الشخصية"
               value={personalDir}
               onChange={(e) => setPersonalDir(e.target.value as 'in' | 'out')}
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)]"
             >
               <option value="in">إيداع شخصي (+)</option>
               <option value="out">سحب / مصروف (-)</option>
             </select>
           </div>
           <div>
-            <label htmlFor="personal-amt" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="personal-amt" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               المبلغ (DA)
             </label>
             <input
@@ -550,11 +562,11 @@ export function VaultTradingSection() {
               value={personalAmount}
               onChange={(e) => setPersonalAmount(e.target.value)}
               placeholder="المبلغ"
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7] font-mono-nums"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] font-mono-nums"
             />
           </div>
           <div>
-            <label htmlFor="personal-note" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="personal-note" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               وصف الحركة
             </label>
             <input
@@ -564,20 +576,20 @@ export function VaultTradingSection() {
               value={personalNote}
               onChange={(e) => setPersonalNote(e.target.value)}
               placeholder="مثال: سحب مصاريف أو تحويل أرباح..."
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold transition-colors"
+              className="btn-cta-emerald flex-1 min-h-[42px] rounded-lg text-sm font-bold"
             >
               تسجيل الحركة
             </button>
             <button
               type="button"
               onClick={() => setShowPersonalModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
             >
               إلغاء
             </button>
@@ -602,13 +614,13 @@ export function VaultTradingSection() {
               value={tradeAsset}
               onChange={(e) => setTradeAsset(e.target.value)}
               placeholder="الرمز (مثل XAUUSD)"
-              className="min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
             <select
               aria-label="نوع التحديث"
               value={tradeSide}
               onChange={(e) => setTradeSide(e.target.value as TradeUpdate['side'])}
-              className="min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)]"
             >
               <option value="long">شراء (Long)</option>
               <option value="short">بيع (Short)</option>
@@ -620,7 +632,7 @@ export function VaultTradingSection() {
               value={tradePnl}
               onChange={(e) => setTradePnl(e.target.value)}
               placeholder="النتيجة ($)"
-              className="min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7] font-mono-nums"
+              className="min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] font-mono-nums placeholder:text-[var(--text-faint)]"
             />
           </div>
 
@@ -631,20 +643,20 @@ export function VaultTradingSection() {
             value={tradeSummary}
             onChange={(e) => setTradeSummary(e.target.value)}
             placeholder="سبب الدخول/الخروج ومستوى المخاطرة..."
-            className="w-full bg-[#0B0E14] border border-[#242D3F] rounded-lg p-3 text-sm text-[#EDF1F7]"
+            className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg p-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
           />
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[42px] rounded-lg bg-sky-500 hover:bg-sky-400 text-[#0B0E14] text-sm font-bold"
+              className="flex-1 min-h-[42px] rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 text-sm font-bold"
             >
               تحديث السجل
             </button>
             <button
               type="button"
               onClick={() => setShowTradeModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
             >
               إلغاء
             </button>
@@ -661,7 +673,7 @@ export function VaultTradingSection() {
       >
         <form onSubmit={handleSaveSharedBalance} className="space-y-3.5">
           <div>
-            <label htmlFor="edit-shared-balance" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="edit-shared-balance" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               الرصيد الجديد (DA)
             </label>
             <input
@@ -672,11 +684,11 @@ export function VaultTradingSection() {
               autoFocus
               value={editSharedValue}
               onChange={(e) => setEditSharedValue(e.target.value)}
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7] font-mono-nums"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] font-mono-nums"
             />
           </div>
           <div>
-            <label htmlFor="edit-shared-note" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="edit-shared-note" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               سبب التعديل (اختياري)
             </label>
             <input
@@ -685,20 +697,20 @@ export function VaultTradingSection() {
               value={editSharedNote}
               onChange={(e) => setEditSharedNote(e.target.value)}
               placeholder="مثال: مطابقة الرصيد الفعلي في الصندوق..."
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold transition-colors"
+              className="btn-cta-emerald flex-1 min-h-[42px] rounded-lg text-sm font-bold"
             >
               حفظ الرصيد الجديد
             </button>
             <button
               type="button"
               onClick={() => setShowEditSharedModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
             >
               إلغاء
             </button>
@@ -715,7 +727,7 @@ export function VaultTradingSection() {
       >
         <form onSubmit={handleSaveTradingBalance} className="space-y-3.5">
           <div>
-            <label htmlFor="edit-trading-balance" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="edit-trading-balance" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               الرصيد الجديد ($)
             </label>
             <input
@@ -727,11 +739,11 @@ export function VaultTradingSection() {
               autoFocus
               value={editTradingValue}
               onChange={(e) => setEditTradingValue(e.target.value)}
-              className="w-full min-h-[44px] bg-[#0B0E14] border border-white/12 rounded-xl px-3.5 text-sm text-[#EDF1F7] font-mono-nums"
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] font-mono-nums"
             />
           </div>
           <div>
-            <label htmlFor="edit-trading-note" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="edit-trading-note" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               سبب التعديل (اختياري)
             </label>
             <input
@@ -740,20 +752,20 @@ export function VaultTradingSection() {
               value={editTradingNote}
               onChange={(e) => setEditTradingNote(e.target.value)}
               placeholder="مثال: مطابقة الرصيد الفعلي في منصة التداول..."
-              className="w-full min-h-[44px] bg-[#0B0E14] border border-white/12 rounded-xl px-3.5 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[44px] rounded-xl bg-sky-500 hover:bg-sky-400 text-[#0B0E14] text-sm font-bold transition-colors"
+              className="flex-1 min-h-[44px] rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 text-sm font-bold"
             >
               حفظ رصيد التداول
             </button>
             <button
               type="button"
               onClick={() => setShowEditTradingModal(false)}
-              className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] text-xs text-[#CBD5E1]"
+              className="btn-surface-pill min-h-[44px] px-4 rounded-xl text-xs font-semibold"
             >
               إلغاء
             </button>
@@ -770,7 +782,7 @@ export function VaultTradingSection() {
       >
         <form onSubmit={handleSavePersonalBalance} className="space-y-3.5">
           <div>
-            <label htmlFor="edit-personal-balance" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="edit-personal-balance" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               رصيدك الجديد (DA)
             </label>
             <input
@@ -781,11 +793,11 @@ export function VaultTradingSection() {
               autoFocus
               value={editPersonalValue}
               onChange={(e) => setEditPersonalValue(e.target.value)}
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7] font-mono-nums"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] font-mono-nums"
             />
           </div>
           <div>
-            <label htmlFor="edit-personal-note" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="edit-personal-note" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               ملاحظة التعديل (اختياري)
             </label>
             <input
@@ -794,20 +806,20 @@ export function VaultTradingSection() {
               value={editPersonalNote}
               onChange={(e) => setEditPersonalNote(e.target.value)}
               placeholder="مثال: تحديث الرصيد الشخصي الفعلي..."
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold transition-colors"
+              className="btn-cta-emerald flex-1 min-h-[42px] rounded-lg text-sm font-bold"
             >
               حفظ رصيدي الجديد
             </button>
             <button
               type="button"
               onClick={() => setShowEditPersonalModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
             >
               إلغاء
             </button>

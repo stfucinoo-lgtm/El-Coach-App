@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Feather } from 'lucide-react';
+import { PRESENCE_META } from '../../data/seedData';
+import type { PresenceCode } from '../../types/club';
 
 interface MemberAvatarProps {
   name: string;
@@ -8,15 +10,17 @@ interface MemberAvatarProps {
   size?: 'sm' | 'md' | 'lg';
   rounded?: 'xl' | 'full';
   hasGoldenPen?: boolean;
+  presence?: PresenceCode;
 }
 
 export function MemberAvatar({
   name,
   avatarUrl,
-  accentColor = '#E5A93C',
+  accentColor = '#059669',
   size = 'md',
   rounded = 'xl',
   hasGoldenPen = false,
+  presence,
 }: MemberAvatarProps) {
   const [imgError, setImgError] = useState(false);
 
@@ -31,15 +35,23 @@ export function MemberAvatar({
         ? 'w-14 h-14 text-base'
         : 'w-11 h-11 text-sm';
 
+  const dotDims =
+    size === 'sm'
+      ? 'w-2.5 h-2.5 -bottom-0.5 -right-0.5'
+      : size === 'lg'
+        ? 'w-3.5 h-3.5 bottom-0 right-0'
+        : 'w-3 h-3 -bottom-0.5 -right-0.5';
+
   const radiusClass = rounded === 'full' ? 'rounded-full' : 'rounded-xl';
 
   const initials = name.trim().slice(0, 2);
+  const presenceMeta = presence ? PRESENCE_META[presence] : null;
 
   return (
-    <div className="relative shrink-0">
+    <div className="relative shrink-0 inline-flex">
       <div
-        className={`${dims} ${radiusClass} overflow-hidden bg-[#1A2130] border border-[#2B3548] flex items-center justify-center font-display font-bold text-[#EDF1F7]`}
-        style={{ boxShadow: `inset 0 0 0 1px ${accentColor}33` }}
+        className={`${dims} ${radiusClass} overflow-hidden bg-[var(--bg-chip)] border border-[var(--border-subtle)] flex items-center justify-center font-display font-bold text-[var(--text-primary)]`}
+        style={{ boxShadow: `inset 0 0 0 1px ${accentColor}38` }}
       >
         {!imgError && avatarUrl ? (
           <img
@@ -54,11 +66,20 @@ export function MemberAvatar({
         )}
       </div>
 
+      {presenceMeta && (
+        <span
+          title={presenceMeta.label}
+          aria-label={`الحالة: ${presenceMeta.label}`}
+          className={`absolute ${dotDims} rounded-full border-2 border-[var(--bg-surface)] shadow-xs`}
+          style={{ backgroundColor: presenceMeta.dotColor }}
+        />
+      )}
+
       {hasGoldenPen && (
         <span
           title="حامل القلم الذهبي هذا الشهر"
           aria-label="حامل القلم الذهبي"
-          className="absolute -bottom-1 -left-1 w-5 h-5 rounded-md bg-[#E5A93C] text-[#0B0E14] flex items-center justify-center border border-[#0B0E14]"
+          className="absolute -bottom-1 -left-1 w-5 h-5 rounded-md bg-[var(--accent-primary)] text-[var(--accent-ink)] flex items-center justify-center border border-[var(--bg-surface)] shadow-sm"
         >
           <Feather className="w-3 h-3" strokeWidth={2.4} />
         </span>

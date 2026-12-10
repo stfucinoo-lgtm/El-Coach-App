@@ -12,10 +12,14 @@ import {
   computeZoomMarkerScale,
   determineGoldenPenWinner,
   evaluateUnResolution,
+  filterActiveStories,
   findNearestDistrictId,
+  formatRemainingStoryHours,
   getMemberMonthlyVetoUsage,
+  isStoryActive,
   latLngToMapPercent,
   mapPercentToLatLng,
+  STORY_TTL_MS,
   transformOpenFreeMapToGtaStyle,
 } from './tacticalRules';
 import {
@@ -23,7 +27,7 @@ import {
   resolveMarkerVisuals,
   SELECTABLE_MARKER_CATEGORIES,
 } from '../data/markerCatalog';
-import type { Achievement, ClubGoal, LexiconWord, Member, UnResolution, WalletTransaction } from '../types/club';
+import type { Achievement, ClubGoal, InstantSnap, LexiconWord, Member, UnResolution, WalletTransaction } from '../types/club';
 
 test('calculateAchievementPoints sums 3-member +1/-1 votes accurately', () => {
   const approved: Achievement = {
@@ -705,3 +709,36 @@ test('computeFinancialGoalBreakdown computes per-member amounts and percentages 
   assert.equal(breakdown.byMember[2].percentOfContributed, 25);
 });
 
+test('filterActiveStories keeps stories under 24h and removes expired stories cleanly', () => {
+  const baseNow = 1_800_000_000_000;
+  const freshSnap: InstantSnap = {
+    id: 'sn_fresh',
+    senderId: 'rashid',
+    caption: 'قهوة الصباح',
+    imageUrl: '',
+    districtName: 'الحي الملكي',
+    createdAt: 'منذ ساعتين',
+    createdAtMs: baseNow - 2 * 60 * 60 * 1000,
+    expiresAtMs: baseNow + 22 * 60 * 60 * 1000,
+    reactions: [],
+  };
+  const expiredSnap: InstantSnap = {
+    id: 'sn_old',
+    senderId: 'sultan',
+    caption: 'لقطة قديمة',
+    imageUrl: '',
+    districtName: 'الساحل',
+    createdAt: 'منذ يومين',
+    createdAtMs: baseNow - STORY_TTL_MS - 60_000,
+    expiresAtMs: baseNow - 60_000,
+    reactions: [],
+  };
+
+  assert.equal(isStoryActive(freshSnap, baseNow), true);
+  assert.equal(isStoryActive(expiredSnap, baseNow), false);
+  const active = filterActiveStories([freshSnap, expiredSnap], baseNow);
+  assert.equal(active.length, 1);
+  assert.equal(active[0].id, 'sn_fresh');
+  assert.equal(formatRemainingStoryHours(freshSnap, baseNow), 'متبقي 22 س');
+  assert.equal(formatRemainingStoryHours(expiredSnap, baseNow), 'منتهية');
+});

@@ -3,18 +3,93 @@
 
 @layer base {
   :root {
-    --font-display: 'Cairo', sans-serif;
-    --font-sans: 'IBM Plex Sans Arabic', sans-serif;
+    --font-display: 'Readex Pro', 'Tajawal', sans-serif;
+    --font-sans: 'Tajawal', 'Readex Pro', sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+
+    /* Clean Studio Light Palette (60% Alabaster / 30% Crisp White / 10% Signal Emerald + Jet Ink) */
+    --bg-canvas: #F3F5F8;
+    --bg-surface: #FFFFFF;
+    --bg-surface-soft: #F7F9FC;
+    --bg-elevated: #FFFFFF;
+    --bg-glass: rgba(255, 255, 255, 0.80);
+    --bg-glass-strong: rgba(255, 255, 255, 0.94);
+    --bg-input: #F5F7FA;
+    --bg-chip: #ECEFF4;
+    --bg-hover: rgba(15, 23, 42, 0.045);
+
+    --text-primary: #0B1220;
+    --text-secondary: #334155;
+    --text-muted: #5B687C;
+    --text-faint: #8A96A8;
+
+    --border-subtle: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+
+    --accent-primary: #059669;
+    --accent-primary-hover: #047857;
+    --accent-primary-soft: rgba(5, 150, 105, 0.11);
+    --accent-primary-border: rgba(5, 150, 105, 0.30);
+    --accent-ink: #FFFFFF;
+
+    --accent-secondary: #2563EB;
+    --accent-secondary-soft: rgba(37, 99, 235, 0.10);
+
+    --cta-solid-bg: #0F172A;
+    --cta-solid-hover: #1E293B;
+    --cta-solid-fg: #FFFFFF;
+
+    --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -10px rgba(15, 23, 42, 0.07);
+    --card-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 14px 30px -10px rgba(15, 23, 42, 0.10);
+    --glass-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  .dark {
+    /* Pure Carbon Obsidian + Luminous Mint */
+    --bg-canvas: #08090C;
+    --bg-surface: #111318;
+    --bg-surface-soft: #161921;
+    --bg-elevated: #1A1E28;
+    --bg-glass: rgba(17, 19, 24, 0.78);
+    --bg-glass-strong: rgba(17, 19, 24, 0.94);
+    --bg-input: #0B0D11;
+    --bg-chip: rgba(255, 255, 255, 0.06);
+    --bg-hover: rgba(255, 255, 255, 0.06);
+
+    --text-primary: #F8FAFC;
+    --text-secondary: #CBD5E1;
+    --text-muted: #94A3B8;
+    --text-faint: #64748B;
+
+    --border-subtle: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.17);
+
+    --accent-primary: #10B981;
+    --accent-primary-hover: #34D399;
+    --accent-primary-soft: rgba(16, 185, 129, 0.14);
+    --accent-primary-border: rgba(16, 185, 129, 0.35);
+    --accent-ink: #04130D;
+
+    --accent-secondary: #38BDF8;
+    --accent-secondary-soft: rgba(56, 189, 248, 0.14);
+
+    --cta-solid-bg: #10B981;
+    --cta-solid-hover: #34D399;
+    --cta-solid-fg: #04130D;
+
+    --card-shadow: 0 1px 0 rgba(255, 255, 255, 0.03), 0 12px 28px -12px rgba(0, 0, 0, 0.55);
+    --card-shadow-hover: 0 1px 0 rgba(255, 255, 255, 0.06), 0 16px 36px -10px rgba(0, 0, 0, 0.65);
+    --glass-shadow: 0 14px 34px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.24);
   }
 
   html, body {
     font-family: var(--font-sans);
-    background-color: #0B0E14;
-    color: #EDF1F7;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     touch-action: pan-x pan-y;
     overscroll-behavior-y: contain;
     -webkit-text-size-adjust: 100%;
+    transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms ease;
   }
 
   @media (max-width: 1023px) {
@@ -28,20 +103,48 @@
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.015em;
   }
 
-  /* Use Arabic-native IBM Plex Sans Arabic with tabular numerals so Arabic text never falls back to wide monospace glyphs */
   .font-mono-nums {
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
   }
 
-  /* Strict Latin/numeric monospace utility for coordinates & ticker symbols */
   .font-code-mono {
     font-family: var(--font-mono), var(--font-sans);
     font-variant-numeric: tabular-nums;
     direction: ltr;
     unicode-bidi: isolate;
+  }
+
+  /* Tactile spring physics on all interactive buttons */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not(:disabled) {
+    cursor: pointer;
+    transition:
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease,
+      box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 150ms ease;
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active,
+  [role="tab"]:not(:disabled):active {
+    transform: scale(0.965);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
   }
 }
 
@@ -49,52 +152,84 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom subtle scrollbars for dark tactical surfaces */
+/* Clean Surface & Interactive Card Primitives */
+.clean-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+}
+
+.clean-card-interactive {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease;
+}
+
+.clean-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--card-shadow-hover);
+  border-color: var(--accent-primary-border);
+}
+
+.btn-cta-solid {
+  background-color: var(--cta-solid-bg);
+  color: var(--cta-solid-fg);
+}
+
+.btn-cta-solid:hover:not(:disabled) {
+  background-color: var(--cta-solid-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px -6px rgba(15, 23, 42, 0.35);
+}
+
+.btn-cta-emerald {
+  background-color: var(--accent-primary);
+  color: var(--accent-ink);
+}
+
+.btn-cta-emerald:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -6px rgba(5, 150, 105, 0.45);
+}
+
+.btn-surface-pill {
+  background-color: var(--bg-surface-soft);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.btn-surface-pill:hover:not(:disabled) {
+  background-color: var(--bg-chip);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+/* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0B0E14;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #242D3F;
-  border-radius: 3px;
+  background: var(--border-strong);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #36435C;
+  background: var(--text-faint);
 }
 
-/* GTA V Tactical Dark Map Styling for Leaflet */
-.gta-leaflet-map {
-  background: #13171e !important;
-  font-family: var(--font-sans) !important;
-}
-
-.gta-leaflet-map .leaflet-tile-pane {
-  filter: brightness(0.86) contrast(1.48) saturate(0.1);
-}
-
-.gta-leaflet-map .leaflet-div-icon {
-  background: transparent;
-  border: none;
-}
-
-.gta-leaflet-map .leaflet-control-attribution {
-  background: rgba(11, 14, 20, 0.72) !important;
-  color: #64748b !important;
-  font-size: 9px !important;
-  border-top-left-radius: 6px;
-}
-
-.gta-leaflet-map .leaflet-control-attribution a {
-  color: #94a3b8 !important;
-}
-
-/* MapLibre GL GTA V Dark Tactical Map Overrides */
+/* MapLibre GL Dark Tactical Map Overrides */
 .gta-maplibre-container .maplibregl-ctrl-attrib {
   background: rgba(11, 14, 20, 0.72) !important;
   color: #64748b !important;
@@ -121,7 +256,18 @@
 @keyframes sheetSlideUp {
   from {
     opacity: 0;
-    transform: translate3d(0, 24px, 0);
+    transform: translate3d(0, 22px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sectionFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -130,11 +276,22 @@
 }
 
 .animate-sheet-up {
-  animation: sheetSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: sheetSlideUp 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-section-in {
+  animation: sectionFadeIn 190ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-sheet-up {
+  .animate-sheet-up,
+  .animate-section-in {
     animation: none;
+  }
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active,
+  [role="tab"]:not(:disabled):active,
+  .clean-card-interactive:hover {
+    transform: none;
   }
 }

@@ -151,16 +151,16 @@ export function MarkerCategoryPicker({
               role="radio"
               aria-checked={isSelected}
               onClick={() => onChange(cat.id)}
-              className={`min-h-[48px] px-1.5 py-1.5 rounded-lg border flex flex-col items-center justify-center gap-1 transition-colors ${
+              className={`min-h-[48px] px-1.5 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors ${
                 isSelected
-                  ? 'bg-[#1A2130] text-[#EDF1F7]'
-                  : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8] hover:text-[#EDF1F7] hover:border-[#334155]'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
               }`}
               style={
                 isSelected
                   ? {
                       borderColor: activeOwnerColor,
-                      boxShadow: `inset 0 0 0 1px ${activeOwnerColor}40`,
+                      boxShadow: `inset 0 0 0 1px ${activeOwnerColor}45`,
                     }
                   : undefined
               }
@@ -179,8 +179,8 @@ export function MarkerCategoryPicker({
       </div>
 
       {value === 'home' && (
-        <div className="bg-[#0B0E14] border border-[#242D3F] rounded-lg p-2 space-y-1.5">
-          <span className="block text-[11px] font-medium text-[#CBD5E1]">
+        <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl p-2 space-y-1.5">
+          <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">
             صاحب المنزل:
           </span>
           <div className="grid grid-cols-3 gap-1.5">
@@ -192,14 +192,14 @@ export function MarkerCategoryPicker({
                   key={member.id}
                   type="button"
                   onClick={() => onOwnerChange(member.id)}
-                  className={`min-h-[34px] px-2 rounded-md border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                     selected
-                      ? 'bg-[#1A2130] text-[#EDF1F7]'
-                      : 'bg-[#131822] border-[#242D3F] text-[#94A3B8] hover:text-[#EDF1F7]'
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                      : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                   style={
                     selected
-                      ? { borderColor: member.accentColor, color: '#EDF1F7' }
+                      ? { borderColor: member.accentColor }
                       : undefined
                   }
                 >

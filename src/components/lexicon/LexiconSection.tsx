@@ -43,7 +43,7 @@ export function LexiconSection() {
   return (
     <div className="space-y-6">
       {/* Monthly Golden Pen Banner */}
-      <section className="bg-[#131822] border border-[#E5A93C]/45 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <section className="clean-card border-[var(--accent-primary-border)] rounded-3xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           {goldenWinner ? (
             <MemberAvatar
@@ -54,33 +54,33 @@ export function LexiconSection() {
               hasGoldenPen
             />
           ) : (
-            <div className="w-14 h-14 rounded-xl bg-[#1A2130] flex items-center justify-center">
-              <Feather className="w-6 h-6 text-[#E5A93C]" />
+            <div className="w-14 h-14 rounded-2xl bg-[var(--accent-primary-soft)] flex items-center justify-center">
+              <Feather className="w-6 h-6 text-[var(--accent-primary)]" />
             </div>
           )}
 
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#E5A93C]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-primary)]">
               <Feather className="w-3.5 h-3.5" />
               <span>شارة القلم الذهبي لشهر ديسمبر</span>
             </div>
-            <h2 className="text-xl font-bold font-display text-[#EDF1F7] mt-0.5">
+            <h2 className="text-xl font-bold font-display text-[var(--text-primary)] mt-0.5">
               {goldenWinner
                 ? `${goldenWinner.name} (${goldenWinner.loreTitle})`
                 : 'بانتظار أول كلمة هذا الشهر'}
             </h2>
-            <p className="text-xs text-[#94A3B8] mt-1">
+            <p className="text-xs text-[var(--text-muted)] mt-1">
               صاحب أكبر عدد من الكلمات المنشأة هذا الشهر ({goldenPenInfo.wordCount} كلمات)
               ويحصل تلقائياً على مكافأة +{scoringRules.goldenPenMonthlyBonus} نقاط في الدوري.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-4 border-t md:border-t-0 pt-3 md:pt-0 border-[#242D3F] text-xs font-mono-nums">
+        <div className="flex items-center gap-4 border-t md:border-t-0 pt-3 md:pt-0 border-[var(--border-subtle)] text-xs font-mono-nums">
           {members.map((m) => (
             <div key={m.id} className="text-center px-2">
-              <div className="text-[#94A3B8]">{m.name.split(' ')[0]}</div>
-              <div className="text-lg font-bold text-[#EDF1F7]">
+              <div className="text-[var(--text-muted)]">{m.name.split(' ')[0]}</div>
+              <div className="text-lg font-bold text-[var(--text-primary)]">
                 {goldenPenInfo.countsByMember[m.id] ?? 0}
               </div>
             </div>
@@ -90,14 +90,14 @@ export function LexiconSection() {
 
       {/* Lexicon History Header + Side Action Button */}
       <section className="space-y-4">
-        <div className="bg-[#131822] border border-[#242D3F] rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="clean-card rounded-3xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <BookOpen className="w-5 h-5 text-[#E5A93C]" />
+            <BookOpen className="w-5 h-5 text-[var(--accent-primary)]" />
             <div>
-              <h3 className="text-base font-bold font-display text-[#EDF1F7]">
+              <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
                 سجل كلمات المعجم ({words.length})
               </h3>
-              <p className="text-xs text-[#94A3B8]">
+              <p className="text-xs text-[var(--text-muted)]">
                 80–100 (+{scoringRules.wordTierHighPoints} نقاط) · 50–79 (+{scoringRules.wordTierMidPoints} نقاط) · أقل من 50 (+{scoringRules.wordTierLowPoints} نقطة)
               </p>
             </div>
@@ -106,7 +106,7 @@ export function LexiconSection() {
           <button
             type="button"
             onClick={() => setShowAddWordModal(true)}
-            className="min-h-[40px] px-4 py-1.5 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            className="btn-cta-emerald min-h-[40px] px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>إضافة كلمة جديدة</span>
@@ -116,7 +116,7 @@ export function LexiconSection() {
         {/* Lexicon Words History First (0-100 Rating) */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {words.length === 0 ? (
-            <div className="lg:col-span-2 bg-[#131822] border border-dashed border-[#242D3F] rounded-xl p-8 text-center text-xs text-[#94A3B8]">
+            <div className="lg:col-span-2 bg-[var(--bg-surface-soft)] border border-dashed border-[var(--border-strong)] rounded-2xl p-8 text-center text-xs text-[var(--text-muted)]">
               المعجم فارغ حالياً — أضف أول كلمة ليقيّمها الأعضاء الثلاثة.
             </div>
           ) : words.map((word) => {
@@ -127,46 +127,46 @@ export function LexiconSection() {
             return (
               <article
                 key={word.id}
-                className="bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-3.5"
+                className="clean-card-interactive rounded-3xl p-5 space-y-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
-                      <span className="text-[#E5A93C] font-medium">{author?.name}</span>
+                    <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                      <span className="text-[var(--accent-primary)] font-semibold">{author?.name}</span>
                       <span aria-hidden="true">·</span>
                       <span>{word.createdAt}</span>
                       <span aria-hidden="true">·</span>
                       <span>{word.loreContext}</span>
                     </div>
-                    <h4 className="text-xl font-bold font-display text-[#EDF1F7]">
+                    <h4 className="text-xl font-bold font-display text-[var(--text-primary)]">
                       {word.term}
                     </h4>
                   </div>
 
-                  <div className="text-left bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3.5 py-2">
-                    <div className="text-xs text-[#94A3B8]">المتوسط من 100</div>
-                    <div className="text-xl font-bold font-mono-nums text-[#E5A93C]">
+                  <div className="text-left bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-2xl px-3.5 py-2">
+                    <div className="text-xs text-[var(--text-muted)]">المتوسط من 100</div>
+                    <div className="text-xl font-bold font-mono-nums text-[var(--accent-primary)]">
                       {ratingInfo.average}{' '}
-                      <span className="text-xs text-emerald-400 font-normal">
+                      <span className="text-xs text-emerald-700 dark:text-emerald-400 font-normal">
                         (+{ratingInfo.leaguePoints} نقاط)
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <p className="text-sm text-[#CBD5E1] leading-relaxed">{word.meaning}</p>
+                <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{word.meaning}</p>
 
-                <div className="text-xs text-[#94A3B8] bg-[#0B0E14] border border-[#1E2636] rounded-lg px-3 py-2">
+                <div className="text-xs text-[var(--text-muted)] bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-xl px-3 py-2">
                   مثال: «{word.example}»
                 </div>
 
                 {/* Member Ratings Display + Interactive 0-100 Rating Control */}
-                <div className="pt-3 border-t border-[#1E2636] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono-nums text-[#94A3B8]">
+                <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono-nums text-[var(--text-muted)]">
                     {members.map((m) => (
                       <span key={m.id}>
                         {m.name.split(' ')[0]}:{' '}
-                        <strong className="text-[#EDF1F7]">
+                        <strong className="text-[var(--text-primary)]">
                           {word.ratings[m.id] !== undefined ? `${word.ratings[m.id]}/100` : '—'}
                         </strong>
                       </span>
@@ -176,7 +176,7 @@ export function LexiconSection() {
                   <div className="flex items-center gap-2.5">
                     <label
                       htmlFor={`rate-${word.id}`}
-                      className="text-xs text-[#CBD5E1] whitespace-nowrap"
+                      className="text-xs font-medium text-[var(--text-secondary)] whitespace-nowrap"
                     >
                       تقييم {activeMember.name.split(' ')[0]}:
                     </label>
@@ -187,7 +187,7 @@ export function LexiconSection() {
                       max={100}
                       value={myCurrentRating}
                       onChange={(e) => rateWord(word.id, activeMember.id, Number(e.target.value))}
-                      className="w-24 accent-[#E5A93C]"
+                      className="w-24 accent-[var(--accent-primary)] cursor-pointer"
                     />
                     <input
                       type="number"
@@ -197,7 +197,7 @@ export function LexiconSection() {
                       value={word.ratings[activeMember.id] ?? ''}
                       placeholder="0-100"
                       onChange={(e) => rateWord(word.id, activeMember.id, Number(e.target.value))}
-                      className="w-16 min-h-[36px] bg-[#0B0E14] border border-[#242D3F] rounded-md px-2 text-xs text-center font-mono-nums text-[#EDF1F7]"
+                      className="w-16 min-h-[36px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-2 text-xs text-center font-mono-nums text-[var(--text-primary)]"
                     />
                   </div>
                 </div>
@@ -216,7 +216,7 @@ export function LexiconSection() {
       >
         <form onSubmit={handlePublish} className="space-y-3.5">
           <div>
-            <label htmlFor="word-term" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="word-term" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               الكلمة أو المصطلح
             </label>
             <input
@@ -227,12 +227,12 @@ export function LexiconSection() {
               value={term}
               onChange={(e) => setTerm(e.target.value)}
               placeholder="مثال: وميض"
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
 
           <div>
-            <label htmlFor="word-meaning" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="word-meaning" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               المعنى المقصود
             </label>
             <textarea
@@ -242,12 +242,12 @@ export function LexiconSection() {
               value={meaning}
               onChange={(e) => setMeaning(e.target.value)}
               placeholder="شرح واضح ومختصر للكلمة..."
-              className="w-full bg-[#0B0E14] border border-[#242D3F] rounded-lg p-3 text-sm text-[#EDF1F7]"
+              className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg p-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
 
           <div>
-            <label htmlFor="word-example" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="word-example" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               مثال استخدام
             </label>
             <input
@@ -256,12 +256,12 @@ export function LexiconSection() {
               value={example}
               onChange={(e) => setExample(e.target.value)}
               placeholder="جملة توضح استخدام الكلمة بينكم..."
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
 
           <div>
-            <label htmlFor="word-lore" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="word-lore" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               سياق الـ Lore (اختياري)
             </label>
             <input
@@ -270,14 +270,14 @@ export function LexiconSection() {
               value={loreContext}
               onChange={(e) => setLoreContext(e.target.value)}
               placeholder="مرتبطة بمنطقة أو موقف في عالمكم..."
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[44px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+              className="btn-cta-emerald flex-1 min-h-[44px] rounded-lg text-sm font-bold flex items-center justify-center gap-2"
             >
               <Sparkles className="w-4 h-4" />
               <span>نشر الكلمة</span>
@@ -285,7 +285,7 @@ export function LexiconSection() {
             <button
               type="button"
               onClick={() => setShowAddWordModal(false)}
-              className="min-h-[44px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="btn-surface-pill min-h-[44px] px-4 rounded-lg text-xs font-semibold"
             >
               إلغاء
             </button>

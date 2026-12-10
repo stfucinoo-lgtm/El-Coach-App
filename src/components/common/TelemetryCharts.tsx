@@ -65,7 +65,7 @@ export function SparklineCurve({
       >
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.28" />
+            <stop offset="0%" stopColor={color} stopOpacity="0.26" />
             <stop offset="100%" stopColor={color} stopOpacity="0" />
           </linearGradient>
         </defs>
@@ -86,7 +86,7 @@ export function SparklineCurve({
           left: '100%',
           top: `${lastTopPct}%`,
           backgroundColor: color,
-          boxShadow: `0 0 8px ${color}99`,
+          boxShadow: `0 0 8px ${color}88`,
         }}
       />
     </div>
@@ -109,18 +109,18 @@ export function SquadComparisonBars({ entries }: SquadComparisonBarsProps) {
   return (
     <div className="grid grid-cols-3 gap-3 items-end pt-1">
       {entries.map(({ member, value, unitLabel }) => {
-        const pct = value > 0 ? Math.max(18, Math.round((value / maxVal) * 100)) : 12;
+        const pct = value > 0 ? Math.max(18, Math.round((value / maxVal) * 100)) : 14;
         return (
-          <div key={member.id} className="flex flex-col items-center gap-2">
-            <span className="text-[11px] font-bold font-mono-nums text-[#EDF1F7]">
+          <div key={member.id} className="group flex flex-col items-center gap-2">
+            <span className="text-[11px] font-bold font-mono-nums text-[var(--text-primary)]">
               {value.toLocaleString('en-US')} {unitLabel}
             </span>
-            <div className="w-full max-w-[44px] h-20 rounded-full bg-white/[0.04] border border-white/10 p-1 flex flex-col justify-end overflow-hidden">
+            <div className="w-full max-w-[44px] h-20 rounded-full bg-[var(--bg-chip)] border border-[var(--border-subtle)] p-1 flex flex-col justify-end overflow-hidden transition-transform duration-200 group-hover:scale-[1.04]">
               <div
                 className="w-full rounded-full transition-all duration-300"
                 style={{
                   height: `${pct}%`,
-                  backgroundColor: value > 0 ? member.accentColor : 'rgba(255,255,255,0.12)',
+                  backgroundColor: value > 0 ? member.accentColor : 'var(--border-strong)',
                 }}
               />
             </div>
@@ -132,7 +132,7 @@ export function SquadComparisonBars({ entries }: SquadComparisonBarsProps) {
                 size="sm"
                 rounded="full"
               />
-              <span className="text-[11px] font-semibold text-[#CBD5E1] truncate">
+              <span className="text-[11px] font-semibold text-[var(--text-secondary)] truncate">
                 {member.name.split(' ')[0]}
               </span>
             </div>
@@ -152,7 +152,7 @@ interface ActivityDotMatrixProps {
 export function ActivityDotMatrix({
   activeCount,
   totalDots = 24,
-  color = '#E5A93C',
+  color = 'var(--accent-primary)',
 }: ActivityDotMatrixProps) {
   const clampedActive = Math.max(0, Math.min(totalDots, activeCount));
   return (
@@ -171,8 +171,8 @@ export function ActivityDotMatrix({
               backgroundColor: lit
                 ? color
                 : secondary
-                  ? 'rgba(229, 169, 60, 0.32)'
-                  : 'rgba(255, 255, 255, 0.08)',
+                  ? 'var(--accent-primary-border)'
+                  : 'var(--border-subtle)',
             }}
           />
         );

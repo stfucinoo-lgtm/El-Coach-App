@@ -25,34 +25,34 @@ const TIER_STYLES: Record<
   { border: string; iconBg: string; iconColor: string; accentText: string }
 > = {
   gold: {
-    border: 'border-[#E5A93C]/50 bg-[#E5A93C]/8',
-    iconBg: 'bg-[#E5A93C]/15',
-    iconColor: 'text-[#E5A93C]',
-    accentText: 'text-[#E5A93C]',
+    border: 'border-amber-500/40 bg-amber-500/10',
+    iconBg: 'bg-amber-500/15',
+    iconColor: 'text-amber-700 dark:text-amber-400',
+    accentText: 'text-amber-700 dark:text-amber-300',
   },
   emerald: {
-    border: 'border-emerald-500/40 bg-emerald-500/8',
+    border: 'border-emerald-500/40 bg-emerald-500/10',
     iconBg: 'bg-emerald-500/15',
-    iconColor: 'text-emerald-400',
-    accentText: 'text-emerald-300',
+    iconColor: 'text-emerald-700 dark:text-emerald-400',
+    accentText: 'text-emerald-700 dark:text-emerald-300',
   },
   sky: {
-    border: 'border-sky-500/40 bg-sky-500/8',
+    border: 'border-sky-500/40 bg-sky-500/10',
     iconBg: 'bg-sky-500/15',
-    iconColor: 'text-sky-400',
-    accentText: 'text-sky-300',
+    iconColor: 'text-sky-700 dark:text-sky-400',
+    accentText: 'text-sky-700 dark:text-sky-300',
   },
   amber: {
-    border: 'border-amber-500/40 bg-amber-500/8',
+    border: 'border-amber-500/40 bg-amber-500/10',
     iconBg: 'bg-amber-500/15',
-    iconColor: 'text-amber-400',
-    accentText: 'text-amber-300',
+    iconColor: 'text-amber-700 dark:text-amber-400',
+    accentText: 'text-amber-700 dark:text-amber-300',
   },
   violet: {
-    border: 'border-violet-500/40 bg-violet-500/8',
-    iconBg: 'bg-violet-500/15',
-    iconColor: 'text-violet-400',
-    accentText: 'text-violet-300',
+    border: 'border-indigo-500/40 bg-indigo-500/10',
+    iconBg: 'bg-indigo-500/15',
+    iconColor: 'text-indigo-700 dark:text-indigo-400',
+    accentText: 'text-indigo-700 dark:text-indigo-300',
   },
 };
 
@@ -73,8 +73,8 @@ export function BadgesGrid({
   if (compact) {
     if (earned.length === 0) {
       return (
-        <div className="text-[11px] text-[#64748B] flex items-center gap-1.5">
-          <Award className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+        <div className="text-[11px] text-[var(--text-faint)] flex items-center gap-1.5">
+          <Award className="w-3.5 h-3.5 text-[var(--text-faint)] shrink-0" />
           <span>لم تُفتح أوسمة بعد</span>
         </div>
       );
@@ -108,32 +108,32 @@ export function BadgesGrid({
           return (
             <div
               key={badge.id}
-              className={`isolate min-w-[195px] shrink-0 rounded-2xl border p-3 flex items-center gap-2.5 ${
+              className={`isolate min-w-[195px] shrink-0 rounded-2xl border p-3 flex items-center gap-2.5 transition-colors ${
                 badge.earned
                   ? tone.border
-                  : 'border-white/10 bg-[#0D121D]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface-soft)]'
               }`}
             >
               <div
                 className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                  badge.earned ? tone.iconBg : 'bg-[#161E2E]'
+                  badge.earned ? tone.iconBg : 'bg-[var(--bg-chip)]'
                 }`}
               >
                 <Icon
                   className={`w-4 h-4 ${
-                    badge.earned ? tone.iconColor : 'text-[#64748B]'
+                    badge.earned ? tone.iconColor : 'text-[var(--text-faint)]'
                   }`}
                 />
               </div>
               <div className="min-w-0 flex-1">
                 <div
                   className={`text-xs font-bold whitespace-nowrap ${
-                    badge.earned ? 'text-[#EDF1F7]' : 'text-[#94A3B8]'
+                    badge.earned ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   {badge.title}
                 </div>
-                <div className="text-[10px] font-mono-nums text-[#64748B] whitespace-nowrap mt-0.5">
+                <div className="text-[10px] font-mono-nums text-[var(--text-faint)] whitespace-nowrap mt-0.5">
                   {badge.metricLabel}
                 </div>
               </div>
@@ -146,9 +146,9 @@ export function BadgesGrid({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between text-xs text-[#94A3B8]">
+      <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
         <span>الأوسمة المكتسبة تلقائياً</span>
-        <span dir="ltr" className="font-mono-nums text-[#E5A93C] font-bold">
+        <span dir="ltr" className="font-mono-nums text-[var(--accent-primary)] font-bold">
           {earned.length} / {badges.length}
         </span>
       </div>
@@ -161,20 +161,20 @@ export function BadgesGrid({
           return (
             <div
               key={badge.id}
-              className={`isolate rounded-xl border p-3 flex items-start gap-3 ${
+              className={`isolate rounded-2xl border p-3 flex items-start gap-3 ${
                 badge.earned
                   ? tone.border
-                  : 'border-[#242D3F] bg-[#0B0E14]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface-soft)]'
               }`}
             >
               <div
-                className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                  badge.earned ? tone.iconBg : 'bg-[#131822]'
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  badge.earned ? tone.iconBg : 'bg-[var(--bg-chip)]'
                 }`}
               >
                 <Icon
                   className={`w-4 h-4 ${
-                    badge.earned ? tone.iconColor : 'text-[#64748B]'
+                    badge.earned ? tone.iconColor : 'text-[var(--text-faint)]'
                   }`}
                 />
               </div>
@@ -182,23 +182,23 @@ export function BadgesGrid({
                 <div className="flex items-center justify-between gap-2">
                   <h4
                     className={`text-xs font-bold truncate ${
-                      badge.earned ? 'text-[#EDF1F7]' : 'text-[#94A3B8]'
+                      badge.earned ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     {badge.title}
                   </h4>
                   <span
                     className={`text-[10px] font-semibold shrink-0 ${
-                      badge.earned ? tone.accentText : 'text-[#64748B]'
+                      badge.earned ? tone.accentText : 'text-[var(--text-faint)]'
                     }`}
                   >
                     {badge.earned ? 'مكتسب' : 'مقفل'}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#94A3B8] leading-snug">
+                <p className="text-[11px] text-[var(--text-muted)] leading-snug">
                   {badge.subtitle}
                 </p>
-                <div className="text-[11px] font-mono-nums text-[#CBD5E1] pt-0.5">
+                <div className="text-[11px] font-mono-nums text-[var(--text-secondary)] pt-0.5">
                   {badge.metricLabel}
                 </div>
               </div>

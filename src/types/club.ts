@@ -178,6 +178,8 @@ export interface InstantSnap {
   imageUrl: string;
   districtName: string;
   createdAt: string;
+  createdAtMs?: number;
+  expiresAtMs?: number;
   reactions: MemberId[];
 }
 
@@ -188,7 +190,9 @@ export interface PrivatePost {
   body: string;
   imageUrl?: string;
   createdAt: string;
+  createdAtMs?: number;
   acknowledgedBy: MemberId[];
+  likes?: MemberId[];
 }
 
 export interface ScoringRulesConfig {

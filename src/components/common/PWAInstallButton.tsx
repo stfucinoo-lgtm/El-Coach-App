@@ -29,8 +29,8 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         type="button"
         onClick={handleClick}
         aria-label="تثبيت التطبيق على الهاتف أو الجهاز"
-        className={`min-h-[38px] rounded-xl border border-[#E5A93C]/50 bg-[#1A2130] hover:bg-[#232C40] text-[#E5A93C] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-          compact ? 'px-2.5 py-1' : 'px-3 py-1.5'
+        className={`min-h-[38px] rounded-full border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)] hover:bg-[var(--accent-primary)] text-[var(--accent-primary)] hover:text-[var(--accent-ink)] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+          compact ? 'px-3 py-1' : 'px-3.5 py-1.5'
         }`}
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
@@ -41,28 +41,28 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         open={showGuideModal}
         onClose={() => setShowGuideModal(false)}
         title="تثبيت El Coach App كتطبيق على جهازك"
-        subtitle="سيظهر التطبيق بأيقونة القطرة المدرب على الشاشة الرئيسية"
+        subtitle="سيظهر التطبيق على الشاشة الرئيسية كتطبيق مستقل"
       >
         <div className="space-y-4">
-          <div className="flex items-center gap-3.5 bg-[#0B0E14] border border-[#242D3F] rounded-xl p-3.5">
+          <div className="flex items-center gap-3.5 bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-2xl p-3.5">
             <img
               src="/pwa-192x192.png"
               alt="أيقونة تطبيق El Coach App"
-              className="w-14 h-14 rounded-2xl object-cover border border-[#2F3B52] shrink-0"
+              className="w-14 h-14 rounded-2xl object-cover border border-[var(--border-subtle)] shrink-0"
             />
             <div className="min-w-0 space-y-0.5">
-              <div dir="ltr" className="text-sm font-extrabold font-display text-[#EDF1F7] text-right">
+              <div dir="ltr" className="text-sm font-bold font-display text-[var(--text-primary)] text-right">
                 El Coach App
               </div>
-              <p className="text-xs text-[#94A3B8]">
+              <p className="text-xs text-[var(--text-muted)]">
                 يعمل كتطبيق مستقل بملء الشاشة مع دعم العمل دون إنترنت.
               </p>
             </div>
           </div>
 
           {isIOS ? (
-            <div className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-4 space-y-2.5 text-xs text-[#CBD5E1] leading-relaxed">
-              <div className="font-bold text-[#E5A93C] flex items-center gap-1.5">
+            <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-2xl p-4 space-y-2.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+              <div className="font-bold text-[var(--accent-primary)] flex items-center gap-1.5">
                 <Share className="w-4 h-4" />
                 <span>لأجهزة الآيفون (Safari)</span>
               </div>
@@ -71,8 +71,8 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
               <p>3. اختر <strong>إضافة إلى الشاشة الرئيسية (Add to Home Screen)</strong> ثم اضغط <strong>إضافة</strong>.</p>
             </div>
           ) : (
-            <div className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-4 space-y-2.5 text-xs text-[#CBD5E1] leading-relaxed">
-              <div className="font-bold text-[#E5A93C] flex items-center gap-1.5">
+            <div className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-2xl p-4 space-y-2.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+              <div className="font-bold text-[var(--accent-primary)] flex items-center gap-1.5">
                 <Smartphone className="w-4 h-4" />
                 <span>لأجهزة الأندرويد والكمبيوتر (Chrome / Edge)</span>
               </div>
@@ -84,7 +84,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
           <button
             type="button"
             onClick={() => setShowGuideModal(false)}
-            className="w-full min-h-[40px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold transition-colors"
+            className="w-full min-h-[42px] rounded-xl btn-cta-emerald text-xs font-bold"
           >
             فهمت
           </button>

@@ -771,3 +771,44 @@ export function computeFinancialGoalBreakdown(
   };
 }
 
+export const STORY_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function isStoryActive(snap: InstantSnap, nowMs: number = Date.now()): boolean {
+  const expiresAt =
+    typeof snap.expiresAtMs === 'number' && snap.expiresAtMs > 0
+      ? snap.expiresAtMs
+      : typeof snap.createdAtMs === 'number' && snap.createdAtMs > 0
+        ? snap.createdAtMs + STORY_TTL_MS
+        : 0;
+  // Legacy items without numeric timestamps remain visible unless explicitly expired
+  if (expiresAt === 0) return true;
+  return expiresAt > nowMs;
+}
+
+export function filterActiveStories(
+  snaps: InstantSnap[],
+  nowMs: number = Date.now()
+): InstantSnap[] {
+  return snaps.filter((s) => isStoryActive(s, nowMs));
+}
+
+export function formatRemainingStoryHours(
+  snap: InstantSnap,
+  nowMs: number = Date.now()
+): string {
+  const expiresAt =
+    typeof snap.expiresAtMs === 'number' && snap.expiresAtMs > 0
+      ? snap.expiresAtMs
+      : typeof snap.createdAtMs === 'number' && snap.createdAtMs > 0
+        ? snap.createdAtMs + STORY_TTL_MS
+        : 0;
+  if (expiresAt === 0) return 'نشطة (24 س)';
+  const remainingMs = Math.max(0, expiresAt - nowMs);
+  if (remainingMs === 0) return 'منتهية';
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  if (totalMinutes < 60) {
+    return `متبقي ${totalMinutes} د`;
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  return `متبقي ${hours} س`;
+}

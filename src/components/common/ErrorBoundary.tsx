@@ -46,21 +46,21 @@ export class ErrorBoundary extends React.Component<
       return (
         <div
           dir="rtl"
-          className="min-h-screen bg-[#0B0E14] text-[#EDF1F7] flex items-center justify-center p-4"
+          className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-4"
         >
-          <div className="max-w-md w-full bg-[#131822] border border-rose-500/40 rounded-2xl p-6 space-y-4 text-center">
-            <div className="w-12 h-12 rounded-xl bg-rose-500/15 text-rose-400 flex items-center justify-center mx-auto">
+          <div className="max-w-md w-full clean-card rounded-3xl p-6 space-y-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <h2 className="text-lg font-bold">تنبيه النظام السحابي</h2>
-            <p className="text-xs text-[#94A3B8] leading-relaxed">{friendly}</p>
+            <h2 className="text-lg font-bold font-display">تنبيه النظام السحابي</h2>
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">{friendly}</p>
             <button
               type="button"
               onClick={() => {
                 this.setState({ hasError: false, errorMessage: '' });
                 window.location.reload();
               }}
-              className="w-full min-h-[44px] rounded-xl bg-[#E5A93C] text-[#0B0E14] text-sm font-bold flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] rounded-xl btn-cta-emerald text-sm font-bold flex items-center justify-center gap-2"
             >
               <RotateCcw className="w-4 h-4" />
               <span>إعادة تحميل التطبيق</span>

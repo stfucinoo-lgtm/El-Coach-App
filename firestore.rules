@@ -60,7 +60,7 @@ service cloud.firestore {
       return url is string && (
         url == '' ||
         (
-          url.size() <= 240000 &&
+          url.size() <= 650000 &&
           url.matches('^data:audio/(webm|ogg|mp4|mpeg|wav|aac)(;codecs=[a-zA-Z0-9_.-]+)?;base64,[A-Za-z0-9+/=]+$')
         )
       );
@@ -452,7 +452,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'clubId', 'id', 'senderId', 'authorId', 'caption', 'imageUrl',
-          'districtName', 'createdLabel', 'reactions', 'createdAt', 'updatedAt'
+          'districtName', 'createdLabel', 'createdAtMs', 'expiresAtMs', 'reactions', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
         data.clubId == clubId &&
@@ -464,6 +464,8 @@ service cloud.firestore {
         isValidImageRef(data.imageUrl) &&
         data.districtName is string && data.districtName.size() <= 80 &&
         data.createdLabel is string && data.createdLabel.size() <= 40 &&
+        (!('createdAtMs' in data) || (data.createdAtMs is number && data.createdAtMs >= 0)) &&
+        (!('expiresAtMs' in data) || (data.expiresAtMs is number && data.expiresAtMs >= 0)) &&
         isValidSmallStringList(data.reactions, 3, 16) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -476,7 +478,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'clubId', 'id', 'authorSeatId', 'authorId', 'title', 'body',
-          'imageUrl', 'createdLabel', 'acknowledgedBy', 'createdAt', 'updatedAt'
+          'imageUrl', 'createdLabel', 'acknowledgedBy', 'likes', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
         data.clubId == clubId &&
@@ -489,6 +491,7 @@ service cloud.firestore {
         isValidImageRef(data.imageUrl) &&
         data.createdLabel is string && data.createdLabel.size() <= 40 &&
         isValidSmallStringList(data.acknowledgedBy, 3, 16) &&
+        (!('likes' in data) || isValidSmallStringList(data.likes, 3, 16)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -904,7 +907,13 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           (
             isAdmin() ||
-            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['acknowledgedBy', 'updatedAt']))
+            (
+              isClubMember(clubId) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['acknowledgedBy', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['likes', 'updatedAt'])
+              )
+            )
           );
         allow delete: if isAdmin() && isValidId(clubId) && isValidId(postId);
       }

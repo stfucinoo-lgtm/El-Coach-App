@@ -54,15 +54,15 @@ export function LeagueGoalsSection() {
   return (
     <div className="space-y-6">
       {/* League Standings Table */}
-      <section className="bg-[#131822] border border-[#242D3F] rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#242D3F] flex flex-wrap items-center justify-between gap-2">
+      <section className="clean-card rounded-3xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-[#E5A93C]" />
-            <h2 className="text-lg font-bold font-display text-[#EDF1F7]">
+            <Trophy className="w-5 h-5 text-[var(--accent-primary)]" />
+            <h2 className="text-lg font-bold font-display text-[var(--text-primary)]">
               جدول ترتيب الدوري الوهمي
             </h2>
           </div>
-          <span className="text-xs text-[#94A3B8]">
+          <span className="text-xs text-[var(--text-muted)]">
             يُحسب تلقائياً من الإنجازات + المساهمات + الكلمات + القلم الذهبي
           </span>
         </div>
@@ -70,23 +70,23 @@ export function LeagueGoalsSection() {
         <div className="overflow-x-auto">
           <table className="w-full text-right border-collapse">
             <thead>
-              <tr className="border-b border-[#242D3F] text-xs text-[#94A3B8] bg-[#0E131C]">
-                <th className="py-3 px-4 font-medium">المركز</th>
-                <th className="py-3 px-4 font-medium">العضو</th>
-                <th className="py-3 px-4 font-medium">تصويت الإنجازات</th>
-                <th className="py-3 px-4 font-medium">صندوق النقد الدولي</th>
-                <th className="py-3 px-4 font-medium">نقاط المعجم</th>
-                <th className="py-3 px-4 font-medium">مكافأة القلم</th>
-                <th className="py-3 px-4 font-medium">المجموع</th>
+              <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)] bg-[var(--bg-surface-soft)]">
+                <th className="py-3 px-4 font-semibold">المركز</th>
+                <th className="py-3 px-4 font-semibold">العضو</th>
+                <th className="py-3 px-4 font-semibold">تصويت الإنجازات</th>
+                <th className="py-3 px-4 font-semibold">صندوق النقد الدولي</th>
+                <th className="py-3 px-4 font-semibold">نقاط المعجم</th>
+                <th className="py-3 px-4 font-semibold">مكافأة القلم</th>
+                <th className="py-3 px-4 font-semibold">المجموع</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1E2636] text-sm">
+            <tbody className="divide-y divide-[var(--border-subtle)] text-sm">
               {leaderboard.map((row, idx) => {
                 const member = members.find((m) => m.id === row.memberId);
                 if (!member) return null;
                 return (
-                  <tr key={row.memberId} className="hover:bg-[#171E2B]/60 transition-colors">
-                    <td className="py-3.5 px-4 font-mono-nums font-bold text-[#E5A93C]">
+                  <tr key={row.memberId} className="hover:bg-[var(--bg-hover)] transition-colors">
+                    <td className="py-3.5 px-4 font-mono-nums font-bold text-[var(--accent-primary)]">
                       #{idx + 1}
                     </td>
                     <td className="py-3.5 px-4">
@@ -99,33 +99,33 @@ export function LeagueGoalsSection() {
                           hasGoldenPen={row.hasGoldenPen}
                         />
                         <div>
-                          <div className="font-semibold text-[#EDF1F7] flex items-center gap-1.5">
+                          <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
                             <span>{member.name}</span>
                             {row.hasGoldenPen && (
-                              <Feather className="w-3.5 h-3.5 text-[#E5A93C]" aria-label="القلم الذهبي" />
+                              <Feather className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-label="القلم الذهبي" />
                             )}
                           </div>
-                          <div className="text-xs text-[#94A3B8]">{member.loreTitle}</div>
+                          <div className="text-xs text-[var(--text-muted)]">{member.loreTitle}</div>
                         </div>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 font-mono-nums text-[#CBD5E1]">
+                    <td className="py-3.5 px-4 font-mono-nums text-[var(--text-secondary)]">
                       <span dir="ltr" className="inline-block">
                         {row.achievementPoints >= 0 ? `+${row.achievementPoints}` : row.achievementPoints}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 font-mono-nums text-emerald-400">
+                    <td className="py-3.5 px-4 font-mono-nums font-semibold text-emerald-700 dark:text-emerald-400">
                       <span dir="ltr" className="inline-block">+{row.walletDepositPoints}</span>
                     </td>
-                    <td className="py-3.5 px-4 font-mono-nums text-sky-400">
+                    <td className="py-3.5 px-4 font-mono-nums font-semibold text-sky-700 dark:text-sky-400">
                       <span dir="ltr" className="inline-block">+{row.wordPoints}</span>
                     </td>
-                    <td className="py-3.5 px-4 font-mono-nums text-[#E5A93C]">
+                    <td className="py-3.5 px-4 font-mono-nums font-semibold text-amber-700 dark:text-amber-400">
                       <span dir="ltr" className="inline-block">
                         {row.goldenPenBonus > 0 ? `+${row.goldenPenBonus}` : '—'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 font-mono-nums font-bold text-base text-[#EDF1F7]">
+                    <td className="py-3.5 px-4 font-mono-nums font-bold text-base text-[var(--text-primary)]">
                       {row.totalPoints}
                     </td>
                   </tr>
@@ -139,15 +139,15 @@ export function LeagueGoalsSection() {
       {/* Two-Column Split: Achievements History First + Shared Goals Board */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Achievements History & 3-Member Voting */}
-        <section className="xl:col-span-7 bg-[#131822] border border-[#242D3F] rounded-xl p-5 space-y-4">
+        <section className="xl:col-span-7 clean-card rounded-3xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Award className="w-5 h-5 text-[#E5A93C]" />
+            <div className="flex items-center gap-2.5">
+              <Award className="w-5 h-5 text-[var(--accent-primary)]" />
               <div>
-                <h3 className="text-base font-bold font-display text-[#EDF1F7]">
+                <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
                   سجل الإنجازات والتصويت الثلاثي ({achievements.length})
                 </h3>
-                <p className="text-xs text-[#94A3B8]">
+                <p className="text-xs text-[var(--text-muted)]">
                   الإنجازات السابقة والحالية للتصويت الفوري
                 </p>
               </div>
@@ -156,7 +156,7 @@ export function LeagueGoalsSection() {
             <button
               type="button"
               onClick={() => setShowAchModal(true)}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="btn-cta-emerald min-h-[40px] px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>إضافة إنجاز جديد</span>
@@ -166,7 +166,7 @@ export function LeagueGoalsSection() {
           {/* Achievements History List */}
           <div className="space-y-3">
             {achievements.length === 0 ? (
-              <div className="bg-[#0B0E14] border border-dashed border-[#242D3F] rounded-xl p-6 text-center text-xs text-[#94A3B8]">
+              <div className="bg-[var(--bg-surface-soft)] border border-dashed border-[var(--border-strong)] rounded-2xl p-6 text-center text-xs text-[var(--text-muted)]">
                 لا توجد إنجازات مسجلة بعد — أضف أول إنجاز ليصوّت عليه الثلاثي.
               </div>
             ) : achievements.map((ach) => {
@@ -177,12 +177,12 @@ export function LeagueGoalsSection() {
               return (
                 <article
                   key={ach.id}
-                  className="bg-[#0B0E14] border border-[#242D3F] rounded-xl p-4 space-y-3"
+                  className="clean-card-interactive rounded-2xl p-4 space-y-3"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
-                        <span className="text-[#E5A93C] font-medium">
+                      <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                        <span className="text-[var(--accent-primary)] font-semibold">
                           {author?.name}
                         </span>
                         <span aria-hidden="true">·</span>
@@ -190,25 +190,25 @@ export function LeagueGoalsSection() {
                         <span aria-hidden="true">·</span>
                         <span>{ach.createdAt}</span>
                       </div>
-                      <h4 className="text-base font-bold font-display text-[#EDF1F7]">
+                      <h4 className="text-base font-bold font-display text-[var(--text-primary)]">
                         {ach.title}
                       </h4>
-                      <p className="text-sm text-[#CBD5E1]">{ach.description}</p>
+                      <p className="text-sm text-[var(--text-secondary)]">{ach.description}</p>
                     </div>
 
                     <div className="text-left shrink-0">
                       <span
                         className={`text-base font-bold font-mono-nums ${
                           calc.netVotes > 0
-                            ? 'text-emerald-400'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : calc.netVotes < 0
-                              ? 'text-rose-400'
-                              : 'text-[#94A3B8]'
+                              ? 'text-rose-700 dark:text-rose-400'
+                              : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {calc.netVotes > 0 ? `+${calc.netVotes}` : calc.netVotes} نقطة
                       </span>
-                      <div className="text-[11px] text-[#94A3B8] mt-0.5">
+                      <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
                         {calc.status === 'approved'
                           ? 'معتمد'
                           : calc.status === 'rejected'
@@ -219,8 +219,8 @@ export function LeagueGoalsSection() {
                   </div>
 
                   {/* 3 Member Vote Breakdown + Interactive Vote Controls for Active Member */}
-                  <div className="pt-3 border-t border-[#1E2636] flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-[#94A3B8]">
+                  <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
                       {members.map((m) => {
                         const v = ach.votes[m.id];
                         return (
@@ -229,10 +229,10 @@ export function LeagueGoalsSection() {
                             <strong
                               className={
                                 v === 1
-                                  ? 'text-emerald-400'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
                                   : v === -1
-                                    ? 'text-rose-400'
-                                    : 'text-[#64748B]'
+                                    ? 'text-rose-700 dark:text-rose-400'
+                                    : 'text-[var(--text-faint)]'
                               }
                             >
                               {v === 1 ? '+1' : v === -1 ? '-1' : '—'}
@@ -247,10 +247,10 @@ export function LeagueGoalsSection() {
                         type="button"
                         aria-label={`تصويت إيجابي لإنجاز ${ach.title}`}
                         onClick={() => castVote(ach.id, activeMember.id, 1)}
-                        className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                           currentMemberVote === 1
-                            ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
-                            : 'bg-[#131822] border-[#242D3F] text-[#CBD5E1] hover:border-emerald-500/40'
+                            ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                            : 'btn-surface-pill'
                         }`}
                       >
                         <ThumbsUp className="w-3.5 h-3.5" />
@@ -261,10 +261,10 @@ export function LeagueGoalsSection() {
                         type="button"
                         aria-label={`تصويت سلبي لإنجاز ${ach.title}`}
                         onClick={() => castVote(ach.id, activeMember.id, -1)}
-                        className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                           currentMemberVote === -1
-                            ? 'bg-rose-500/15 border-rose-500/50 text-rose-300'
-                            : 'bg-[#131822] border-[#242D3F] text-[#CBD5E1] hover:border-rose-500/40'
+                            ? 'bg-rose-500/15 border-rose-500/50 text-rose-700 dark:text-rose-300'
+                            : 'btn-surface-pill'
                         }`}
                       >
                         <ThumbsDown className="w-3.5 h-3.5" />
@@ -287,6 +287,7 @@ export function LeagueGoalsSection() {
           />
         </div>
       </div>
+
       {/* Pop-up Modal: Add Achievement */}
       <ActionModal
         open={showAchModal}
@@ -297,7 +298,7 @@ export function LeagueGoalsSection() {
         <form onSubmit={handleAchievementSubmit} className="space-y-3.5">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
-              <label htmlFor="ach-title" className="block text-xs text-[#CBD5E1] mb-1">
+              <label htmlFor="ach-title" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                 عنوان الإنجاز
               </label>
               <input
@@ -308,18 +309,18 @@ export function LeagueGoalsSection() {
                 value={achTitle}
                 onChange={(e) => setAchTitle(e.target.value)}
                 placeholder="مثال: إنهاء مراجعة الأسبوع أو كشف منطقة جديدة"
-                className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+                className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
               />
             </div>
             <div>
-              <label htmlFor="ach-cat" className="block text-xs text-[#CBD5E1] mb-1">
+              <label htmlFor="ach-cat" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
                 التصنيف
               </label>
               <select
                 id="ach-cat"
                 value={achCategory}
                 onChange={(e) => setAchCategory(e.target.value as Achievement['category'])}
-                className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+                className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)]"
               >
                 <option value="field">ميداني</option>
                 <option value="finance">مالي وتداول</option>
@@ -330,7 +331,7 @@ export function LeagueGoalsSection() {
           </div>
 
           <div>
-            <label htmlFor="ach-desc" className="block text-xs text-[#CBD5E1] mb-1">
+            <label htmlFor="ach-desc" className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
               تفاصيل مختصرة
             </label>
             <input
@@ -339,20 +340,20 @@ export function LeagueGoalsSection() {
               value={achDesc}
               onChange={(e) => setAchDesc(e.target.value)}
               placeholder="السياق أو الدليل لإقناع العضوين الآخرين..."
-              className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+              className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-lg px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)]"
             />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2 text-xs text-[#CBD5E1]">
+            <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
               <span>تصويتك الأولي:</span>
               <button
                 type="button"
                 onClick={() => setSelfVote(1)}
-                className={`min-h-[36px] px-3 rounded-lg border font-mono-nums ${
+                className={`min-h-[36px] px-3 rounded-lg border font-mono-nums font-semibold ${
                   selfVote === 1
-                    ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
-                    : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                    ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                    : 'btn-surface-pill'
                 }`}
               >
                 إيجاب (+1)
@@ -360,10 +361,10 @@ export function LeagueGoalsSection() {
               <button
                 type="button"
                 onClick={() => setSelfVote(-1)}
-                className={`min-h-[36px] px-3 rounded-lg border font-mono-nums ${
+                className={`min-h-[36px] px-3 rounded-lg border font-mono-nums font-semibold ${
                   selfVote === -1
-                    ? 'bg-rose-500/15 border-rose-500/50 text-rose-300'
-                    : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                    ? 'bg-rose-500/15 border-rose-500/50 text-rose-700 dark:text-rose-300'
+                    : 'btn-surface-pill'
                 }`}
               >
                 سلب (-1)
@@ -374,14 +375,14 @@ export function LeagueGoalsSection() {
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[42px] px-5 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold transition-colors"
+              className="btn-cta-emerald flex-1 min-h-[42px] px-5 rounded-lg text-sm font-bold"
             >
               طرح للتصويت
             </button>
             <button
               type="button"
               onClick={() => setShowAchModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="btn-surface-pill min-h-[42px] px-4 rounded-lg text-xs font-semibold"
             >
               إلغاء
             </button>

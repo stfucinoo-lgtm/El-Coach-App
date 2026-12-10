@@ -39,18 +39,18 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
   return (
     <section
       aria-label="الملخص الشهري التلقائي"
-      className="rounded-3xl bg-[#121724]/82 backdrop-blur-xl border border-white/10 p-5 space-y-4"
+      className="clean-card rounded-3xl p-5 space-y-4 h-full flex flex-col justify-between"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-full bg-[#E5A93C]/15 border border-[#E5A93C]/35 flex items-center justify-center shrink-0">
-            <Sparkles className="w-4 h-4 text-[#E5A93C]" />
+          <div className="w-9 h-9 rounded-full bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] flex items-center justify-center shrink-0">
+            <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
           </div>
           <div>
-            <h2 className="text-base font-bold font-display text-[#EDF1F7]">
+            <h2 className="text-base font-bold font-display text-[var(--text-primary)]">
               ملخص {wrapped.monthLabel} (Wrapped)
             </h2>
-            <p className="text-xs text-[#94A3B8]">
+            <p className="text-xs text-[var(--text-muted)]">
               حصاد الثلاثي التلقائي · {wrapped.totalMessages} رسالة · {wrapped.totalResolutions} قرار أمم
             </p>
           </div>
@@ -59,37 +59,37 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
         <button
           type="button"
           onClick={() => void handleCopySummary()}
-          className="min-h-[38px] px-3.5 rounded-full bg-white/[0.05] hover:bg-white/[0.09] border border-white/12 text-xs font-medium text-[#CBD5E1] flex items-center gap-1.5 transition-colors"
+          className="min-h-[38px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-1.5"
         >
           {copied ? (
             <>
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-emerald-300">تم نسخ الملخص</span>
+              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span className="text-emerald-700 dark:text-emerald-300">تم نسخ الملخص</span>
             </>
           ) : (
             <>
-              <Copy className="w-3.5 h-3.5 text-[#E5A93C]" />
+              <Copy className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>نسخ الملخص</span>
             </>
           )}
         </button>
       </div>
 
-      {/* Unified Open Metric Strip with Hairline Dividers (No Nested Box Clutter) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x rtl:sm:divide-x-reverse divide-white/10 rounded-2xl bg-white/[0.03] border border-white/8 overflow-hidden">
+      {/* Unified Open Metric Strip with Hairline Dividers */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x rtl:sm:divide-x-reverse divide-[var(--border-subtle)] rounded-2xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] overflow-hidden">
         <button
           type="button"
           onClick={() => onNavigate?.('league')}
-          className="text-right hover:bg-white/[0.04] p-4 space-y-1 transition-colors"
+          className="text-right hover:bg-[var(--bg-hover)] p-4 space-y-1"
         >
-          <div className="flex items-center justify-between text-xs text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
             <span>متصدر الدوري</span>
-            <Trophy className="w-4 h-4 text-[#E5A93C]" />
+            <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
           </div>
-          <div className="text-base font-bold font-display text-[#EDF1F7] truncate">
+          <div className="text-base font-bold font-display text-[var(--text-primary)] truncate">
             {wrapped.leaderName}
           </div>
-          <div className="text-xs font-mono-nums text-[#E5A93C]">
+          <div className="text-xs font-mono-nums font-semibold text-[var(--accent-primary)]">
             {wrapped.leaderPoints} نقطة
           </div>
         </button>
@@ -97,16 +97,16 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
         <button
           type="button"
           onClick={() => onNavigate?.('lexicon')}
-          className="text-right hover:bg-white/[0.04] p-4 space-y-1 transition-colors"
+          className="text-right hover:bg-[var(--bg-hover)] p-4 space-y-1"
         >
-          <div className="flex items-center justify-between text-xs text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
             <span>أفضل كلمة</span>
-            <Feather className="w-4 h-4 text-sky-400" />
+            <Feather className="w-4 h-4 text-sky-600 dark:text-sky-400" />
           </div>
-          <div className="text-base font-bold font-display text-[#EDF1F7] truncate">
+          <div className="text-base font-bold font-display text-[var(--text-primary)] truncate">
             {wrapped.bestWordTerm}
           </div>
-          <div className="text-xs font-mono-nums text-sky-300 truncate">
+          <div className="text-xs font-mono-nums text-sky-700 dark:text-sky-300 truncate">
             {wrapped.bestWordScore > 0
               ? `${wrapped.bestWordScore}/100 · ${wrapped.bestWordAuthorName}`
               : 'أضف وقيّم كلمة'}
@@ -116,16 +116,16 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
         <button
           type="button"
           onClick={() => onNavigate?.('vault')}
-          className="text-right hover:bg-white/[0.04] p-4 space-y-1 transition-colors"
+          className="text-right hover:bg-[var(--bg-hover)] p-4 space-y-1"
         >
-          <div className="flex items-center justify-between text-xs text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
             <span>الرصيد المشترك</span>
-            <Landmark className="w-4 h-4 text-emerald-400" />
+            <Landmark className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
           </div>
-          <div className="text-base font-bold font-mono-nums text-[#EDF1F7] truncate">
+          <div className="text-base font-bold font-mono-nums text-[var(--text-primary)] truncate">
             {wrapped.sharedFundBalance.toLocaleString('en-US')} DA
           </div>
-          <div className="text-xs font-mono-nums text-emerald-300 truncate">
+          <div className="text-xs font-mono-nums text-emerald-700 dark:text-emerald-300 truncate">
             التداول: ${wrapped.tradingBalance.toLocaleString('en-US')}
           </div>
         </button>
@@ -133,16 +133,16 @@ export function MonthlyWrappedCard({ wrapped, onNavigate }: MonthlyWrappedCardPr
         <button
           type="button"
           onClick={() => onNavigate?.('map')}
-          className="text-right hover:bg-white/[0.04] p-4 space-y-1 transition-colors"
+          className="text-right hover:bg-[var(--bg-hover)] p-4 space-y-1"
         >
-          <div className="flex items-center justify-between text-xs text-[#94A3B8]">
+          <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
             <span>أكثر منطقة زرتموها</span>
-            <Compass className="w-4 h-4 text-amber-400" />
+            <Compass className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
           </div>
-          <div className="text-base font-bold font-display text-[#EDF1F7] truncate">
+          <div className="text-base font-bold font-display text-[var(--text-primary)] truncate">
             {wrapped.topDistrictName}
           </div>
-          <div className="text-xs text-[#94A3B8] truncate">
+          <div className="text-xs text-[var(--text-muted)] truncate">
             {wrapped.topDistrictVisits > 0
               ? `نشاط مسجل (${wrapped.topDistrictVisits} إشارات)`
               : 'سجلوا مواقعكم في وهران'}

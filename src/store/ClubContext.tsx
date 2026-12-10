@@ -33,6 +33,7 @@ import {
   determineGoldenPenWinner,
   getMemberMonthlyVetoUsage,
   latLngToMapPercent,
+  STORY_TTL_MS,
   type MemberLeagueStanding,
 } from '../logic/tacticalRules';
 import {
@@ -63,6 +64,7 @@ import {
   cloudUpdateMarker,
   cloudUpdateMessageReactions,
   cloudUpdatePostAck,
+  cloudUpdatePostLikes,
   cloudUpdateSeatBalance,
   cloudUpdateSeatLocation,
   cloudUpdateSeatPresence,
@@ -355,6 +357,7 @@ interface ClubContextValue extends PersistedState {
   toggleSnapReaction: (snapId: string) => void;
   addPrivatePost: (input: { title: string; body: string; imageUrl?: string }) => void;
   togglePostAcknowledge: (postId: string) => void;
+  togglePostLike: (postId: string) => void;
   callPeers: CallPeer[];
   callSignals: CallSignal[];
   joinCloudCall: (mode: 'audio' | 'video', micMuted: boolean, camOn: boolean, sessionId: string) => Promise<void>;
@@ -1950,13 +1953,16 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     imageUrl: string;
     districtName: string;
   }) => {
+    const nowMs = Date.now();
     const snap: InstantSnap = {
-      id: `sn_${Date.now()}`,
+      id: `sn_${nowMs}`,
       senderId: stateRef.current.activeMemberId,
       caption: input.caption,
       imageUrl: input.imageUrl,
       districtName: input.districtName,
       createdAt: 'الآن',
+      createdAtMs: nowMs,
+      expiresAtMs: nowMs + STORY_TTL_MS,
       reactions: [],
     };
     setState((prev) => ({ ...prev, snaps: [snap, ...prev.snaps] }));
@@ -1985,14 +1991,17 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
 
   const addPrivatePost = (input: { title: string; body: string; imageUrl?: string }) => {
     const activeId = stateRef.current.activeMemberId;
+    const nowMs = Date.now();
     const post: PrivatePost = {
-      id: `p_${Date.now()}`,
+      id: `p_${nowMs}`,
       authorId: activeId,
       title: input.title,
       body: input.body,
       imageUrl: input.imageUrl,
       createdAt: 'الآن',
+      createdAtMs: nowMs,
       acknowledgedBy: [activeId],
+      likes: [],
     };
     setState((prev) => ({ ...prev, posts: [post, ...prev.posts] }));
     if (cloudConnected && cloudUid) {
@@ -2017,6 +2026,27 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }));
     if (cloudConnected) {
       runCloud(cloudUpdatePostAck(postId, nextAck));
+    }
+  };
+
+  const togglePostLike = (postId: string) => {
+    const cur = stateRef.current;
+    const target = cur.posts.find((p) => p.id === postId);
+    if (!target) return;
+    const currentLikes = target.likes ?? [];
+    const exists = currentLikes.includes(cur.activeMemberId);
+    const nextLikes = exists
+      ? currentLikes.filter((id) => id !== cur.activeMemberId)
+      : [...currentLikes, cur.activeMemberId];
+
+    setState((prev) => ({
+      ...prev,
+      posts: prev.posts.map((p) =>
+        p.id === postId ? { ...p, likes: nextLikes } : p
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdatePostLikes(postId, nextLikes));
     }
   };
 
@@ -2482,6 +2512,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         toggleSnapReaction,
         addPrivatePost,
         togglePostAcknowledge,
+        togglePostLike,
         callPeers,
         callSignals,
         joinCloudCall,

@@ -73,7 +73,7 @@ export function sanitizeAudioDataUrl(url: string | undefined): string {
   if (!raw) return '';
   // Normalize browsers that emit spaces/quotes around codecs
   const cleaned = raw.replace(/\s+/g, '').replace(/"/g, '');
-  if (cleaned.length <= 240_000 && SAFE_BOUNDED_AUDIO_RE.test(cleaned)) {
+  if (cleaned.length <= 650_000 && SAFE_BOUNDED_AUDIO_RE.test(cleaned)) {
     return cleaned;
   }
   return '';
@@ -661,7 +661,7 @@ export function subscribeToClubWorkspace(
     )
   );
 
-  // 12. Instant Snaps
+  // 12. Instant Snaps (24h ephemeral stories)
   const snapsPath = `clubs/${CLUB_ID}/snaps`;
   unsubscribers.push(
     onSnapshot(
@@ -669,6 +669,17 @@ export function subscribeToClubWorkspace(
       (snap) => {
         const list = snap.docs.map((docSnap) => {
           const d = docSnap.data();
+          const serverTs = tsMillis(d.createdAt);
+          const createdAtMs =
+            typeof d.createdAtMs === 'number' && d.createdAtMs > 0
+              ? d.createdAtMs
+              : serverTs;
+          const expiresAtMs =
+            typeof d.expiresAtMs === 'number' && d.expiresAtMs > 0
+              ? d.expiresAtMs
+              : createdAtMs > 0
+                ? createdAtMs + 86_400_000
+                : 0;
           return {
             id: String(d.id ?? docSnap.id),
             senderId: d.senderId as MemberId,
@@ -676,8 +687,10 @@ export function subscribeToClubWorkspace(
             imageUrl: String(d.imageUrl ?? FALLBACK_SNAP),
             districtName: String(d.districtName ?? ''),
             createdAt: String(d.createdLabel ?? 'الآن'),
+            createdAtMs,
+            expiresAtMs,
             reactions: Array.isArray(d.reactions) ? (d.reactions as MemberId[]) : [],
-            _ts: tsMillis(d.createdAt),
+            _ts: createdAtMs || serverTs,
           };
         });
         list.sort((a, b) => b._ts - a._ts);
@@ -687,7 +700,7 @@ export function subscribeToClubWorkspace(
     )
   );
 
-  // 13. Private Posts
+  // 13. Private Posts (with Likes & Acknowledgements)
   const postsPath = `clubs/${CLUB_ID}/posts`;
   unsubscribers.push(
     onSnapshot(
@@ -695,6 +708,7 @@ export function subscribeToClubWorkspace(
       (snap) => {
         const list = snap.docs.map((docSnap) => {
           const d = docSnap.data();
+          const serverTs = tsMillis(d.createdAt);
           return {
             id: String(d.id ?? docSnap.id),
             authorId: d.authorSeatId as MemberId,
@@ -702,8 +716,10 @@ export function subscribeToClubWorkspace(
             body: String(d.body ?? ''),
             imageUrl: d.imageUrl ? String(d.imageUrl) : undefined,
             createdAt: String(d.createdLabel ?? 'الآن'),
+            createdAtMs: serverTs,
             acknowledgedBy: Array.isArray(d.acknowledgedBy) ? (d.acknowledgedBy as MemberId[]) : [],
-            _ts: tsMillis(d.createdAt),
+            likes: Array.isArray(d.likes) ? (d.likes as MemberId[]) : [],
+            _ts: serverTs,
           };
         });
         list.sort((a, b) => b._ts - a._ts);
@@ -1317,6 +1333,8 @@ export async function cloudUpdateMessageReactions(
 
 export async function cloudCreateSnap(uid: string, snap: InstantSnap): Promise<void> {
   const path = `clubs/${CLUB_ID}/snaps/${snap.id}`;
+  const nowMs = snap.createdAtMs && snap.createdAtMs > 0 ? snap.createdAtMs : Date.now();
+  const expMs = snap.expiresAtMs && snap.expiresAtMs > 0 ? snap.expiresAtMs : nowMs + 86_400_000;
   try {
     await setDoc(doc(db, 'clubs', CLUB_ID, 'snaps', snap.id), {
       clubId: CLUB_ID,
@@ -1327,6 +1345,8 @@ export async function cloudCreateSnap(uid: string, snap: InstantSnap): Promise<v
       imageUrl: sanitizeImageUrl(snap.imageUrl, FALLBACK_SNAP),
       districtName: clampText(snap.districtName, 80),
       createdLabel: clampText(snap.createdAt, 40, 'الآن'),
+      createdAtMs: nowMs,
+      expiresAtMs: expMs,
       reactions: snap.reactions.slice(0, 3),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1364,6 +1384,7 @@ export async function cloudCreatePost(uid: string, post: PrivatePost): Promise<v
       imageUrl: sanitizeImageUrl(post.imageUrl, ''),
       createdLabel: clampText(post.createdAt, 40, 'الآن'),
       acknowledgedBy: post.acknowledgedBy.slice(0, 3),
+      likes: (post.likes ?? []).slice(0, 3),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1380,6 +1401,21 @@ export async function cloudUpdatePostAck(
   try {
     await updateDoc(doc(db, 'clubs', CLUB_ID, 'posts', postId), {
       acknowledgedBy: acknowledgedBy.slice(0, 3),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudUpdatePostLikes(
+  postId: string,
+  likes: MemberId[]
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/posts/${postId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'posts', postId), {
+      likes: likes.slice(0, 3),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

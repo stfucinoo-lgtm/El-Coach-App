@@ -28,13 +28,19 @@ import {
   X,
 } from 'lucide-react';
 import { PRESENCE_META } from '../../data/seedData';
+import {
+  filterActiveStories,
+  formatRemainingStoryHours,
+} from '../../logic/tacticalRules';
 import { sanitizeAudioDataUrl } from '../../services/firestoreSync';
 import { SquadWebRtcMesh, startMicLevelMonitor } from '../../services/webrtcCall';
 import { useClub } from '../../store/ClubContext';
-import type { MemberId } from '../../types/club';
+import type { Member, MemberId, PrivatePost } from '../../types/club';
 import { compressPhotoFile } from '../../utils/imageResize';
 import { ActionModal } from '../common/ActionModal';
+import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { PostFeedCard } from '../common/PostFeedCard';
 
 type CommsTab = 'chat' | 'call' | 'instant' | 'posts';
 
@@ -62,8 +68,61 @@ const QUICK_POLL_TEMPLATES = [
   },
 ];
 
-const MAX_VOICE_SECONDS = 40;
+const MAX_VOICE_SECONDS = 32;
 const PLAYBACK_SPEEDS = [1, 1.5, 2] as const;
+
+const VOICE_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+  sampleRate: 48_000,
+  channelCount: 1,
+};
+
+const CALL_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
+  facingMode: 'user',
+  width: { ideal: 640 },
+  height: { ideal: 480 },
+};
+
+function createCrispVoiceRecorder(stream: MediaStream, mimeType: string): MediaRecorder {
+  const attempts: MediaRecorderOptions[] = mimeType
+    ? [
+        { mimeType, audioBitsPerSecond: 128_000 },
+        { mimeType, audioBitsPerSecond: 96_000 },
+        { mimeType },
+      ]
+    : [{ audioBitsPerSecond: 128_000 }, { audioBitsPerSecond: 96_000 }, {}];
+
+  for (const opts of attempts) {
+    try {
+      return new MediaRecorder(stream, opts);
+    } catch {
+      // Try next supported bitrate/container combination
+    }
+  }
+  return new MediaRecorder(stream);
+}
+
+function unlockIosAudioSession(): void {
+  if (typeof window === 'undefined') return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.resume().finally(() => {
+        void ctx.close().catch(() => undefined);
+      });
+    } else {
+      void ctx.close().catch(() => undefined);
+    }
+  } catch {
+    // Ignore AudioContext unlock error
+  }
+}
 
 function formatSeconds(sec: number): string {
   const clean = Math.max(0, Math.floor(sec));
@@ -134,10 +193,11 @@ function VoiceMessageBubble({
     totalDuration > 0 ? Math.min(100, Math.round((currentTime / totalDuration) * 100)) : 0;
 
   return (
-    <div className="bg-[#0B0E14]/90 border border-[#2F3B52] rounded-lg px-3 py-2 flex items-center gap-2.5 min-w-[210px]">
+    <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl px-3 py-2 flex items-center gap-2.5 min-w-[210px] shadow-xs">
       <audio
         ref={audioRef}
         src={audioUrl}
+        playsInline
         preload="metadata"
         onLoadedMetadata={(e) => {
           const dur = e.currentTarget.duration;
@@ -158,19 +218,19 @@ function VoiceMessageBubble({
         type="button"
         onClick={() => void togglePlay()}
         aria-label={playing ? 'إيقاف المقطع الصوتي' : 'تشغيل المقطع الصوتي'}
-        className="w-9 h-9 rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] flex items-center justify-center shrink-0 transition-colors"
+        className="w-9 h-9 rounded-xl btn-cta-emerald flex items-center justify-center shrink-0"
       >
         {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
       </button>
 
       <div className="flex-1 min-w-0 space-y-1">
-        <div className="h-1.5 rounded-full bg-[#1C2331] overflow-hidden">
+        <div className="h-1.5 rounded-full bg-[var(--bg-chip)] overflow-hidden">
           <div
-            className="h-full bg-[#E5A93C] transition-all"
+            className="h-full bg-[var(--accent-primary)] transition-all"
             style={{ width: `${progress}%` }}
           />
         </div>
-        <div className="flex items-center justify-between text-[10px] font-mono-nums text-[#94A3B8]">
+        <div className="flex items-center justify-between text-[10px] font-mono-nums text-[var(--text-muted)]">
           <span>{formatSeconds(playing ? currentTime : totalDuration)}</span>
           <span>رسالة صوتية</span>
         </div>
@@ -180,7 +240,7 @@ function VoiceMessageBubble({
         type="button"
         onClick={cycleSpeed}
         aria-label="تغيير سرعة التشغيل"
-        className="min-w-[38px] min-h-[30px] px-1.5 rounded-md bg-[#1A2130] border border-[#2F3B52] text-[11px] font-bold font-mono-nums text-[#E5A93C] hover:border-[#E5A93C] transition-colors shrink-0"
+        className="min-w-[38px] min-h-[30px] px-1.5 rounded-lg btn-surface-pill text-[11px] font-bold font-mono-nums text-[var(--accent-primary)] shrink-0"
       >
         x{speed}
       </button>
@@ -193,23 +253,38 @@ function RemoteStreamAudioVideo({
   muted,
   showVideo,
   memberName,
+  resumeTick,
+  onAudioBlocked,
 }: {
   stream: MediaStream;
   muted: boolean;
   showVideo: boolean;
   memberName: string;
+  resumeTick: number;
+  onAudioBlocked: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
-    if (videoRef.current && showVideo) {
-      videoRef.current.srcObject = stream;
+    const vEl = videoRef.current;
+    if (vEl && showVideo) {
+      vEl.srcObject = stream;
+      void vEl.play().catch(() => undefined);
     }
-    if (audioRef.current) {
-      audioRef.current.srcObject = stream;
+    const aEl = audioRef.current;
+    if (aEl) {
+      aEl.srcObject = stream;
+      aEl.muted = muted;
+      if (!muted) {
+        void aEl.play().catch((err) => {
+          if (err && typeof err === 'object' && 'name' in err && err.name === 'NotAllowedError') {
+            onAudioBlocked();
+          }
+        });
+      }
     }
-  }, [stream, showVideo]);
+  }, [stream, showVideo, muted, resumeTick, onAudioBlocked]);
 
   return (
     <>
@@ -221,7 +296,7 @@ function RemoteStreamAudioVideo({
           playsInline
           muted
           aria-label={`بث فيديو ${memberName}`}
-          className="w-full h-36 rounded-lg object-cover bg-[#0B0E14] border border-[#242D3F]"
+          className="w-full h-40 rounded-2xl object-cover bg-slate-950 border border-[var(--border-subtle)]"
         />
       )}
     </>
@@ -248,6 +323,8 @@ export function CommsSection() {
     toggleSnapReaction,
     addPrivatePost,
     togglePostAcknowledge,
+    togglePostLike,
+    openMemberProfile,
     joinCloudCall,
     updateCloudCallState,
     leaveCloudCall,
@@ -280,6 +357,9 @@ export function CommsSection() {
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(true);
   const [speakerOn, setSpeakerOn] = useState(true);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [audioResumeTick, setAudioResumeTick] = useState(0);
+  const [localStreamVersion, setLocalStreamVersion] = useState(0);
   const [callError, setCallError] = useState<string | null>(null);
   const [micLevel, setMicLevel] = useState(0);
   const [remoteStreams, setRemoteStreams] = useState<Partial<Record<MemberId, MediaStream>>>({});
@@ -292,6 +372,10 @@ export function CommsSection() {
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const meshRef = useRef<SquadWebRtcMesh | null>(null);
   const stopMicMonitorRef = useRef<(() => void) | null>(null);
+
+  // Lightbox Zoom state for posts
+  const [zoomPostId, setZoomPostId] = useState<string | null>(null);
+  const [zoomAuthor, setZoomAuthor] = useState<Member | undefined>(undefined);
 
   // Instant snap state
   const [showSnapModal, setShowSnapModal] = useState(false);
@@ -346,6 +430,7 @@ export function CommsSection() {
         localVideoRef.current.srcObject = null;
       }
       setMicLevel(0);
+      setAudioBlocked(false);
       setRemoteStreams({});
       setPeerConnStates({});
     },
@@ -365,10 +450,12 @@ export function CommsSection() {
 
   // Sync local video preview element whenever stream or camera state changes
   useEffect(() => {
-    if (localVideoRef.current && localStreamRef.current && !camOff) {
-      localVideoRef.current.srcObject = localStreamRef.current;
+    const el = localVideoRef.current;
+    if (el && localStreamRef.current && !camOff) {
+      el.srcObject = localStreamRef.current;
+      void el.play().catch(() => undefined);
     }
-  }, [inCall, camOff]);
+  }, [inCall, camOff, localStreamVersion]);
 
   // Sync WebRTC peers when Firestore callPeers update
   useEffect(() => {
@@ -411,7 +498,12 @@ export function CommsSection() {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: VOICE_AUDIO_CONSTRAINTS });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       recorderStreamRef.current = stream;
       recorderChunksRef.current = [];
       discardVoiceRef.current = false;
@@ -419,9 +511,7 @@ export function CommsSection() {
       setVoiceSeconds(0);
 
       const mimeType = pickSupportedAudioMime();
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 24_000 })
-        : new MediaRecorder(stream, { audioBitsPerSecond: 24_000 });
+      const recorder = createCrispVoiceRecorder(stream, mimeType);
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (ev) => {
@@ -455,7 +545,7 @@ export function CommsSection() {
           const rawUrl = typeof reader.result === 'string' ? reader.result : '';
           const cleanUrl = sanitizeAudioDataUrl(rawUrl);
           if (!cleanUrl) {
-            setVoiceError('حجم المقطع الصوتي كبير للحفظ — سجل رسالة أقصر (حتى 35 ثانية).');
+            setVoiceError('حجم المقطع الصوتي كبير للحفظ — سجل رسالة أقصر (حتى 32 ثانية).');
             return;
           }
           sendVoiceMessage(cleanUrl, duration);
@@ -490,31 +580,55 @@ export function CommsSection() {
 
   const handleStartCall = async (mode: 'audio' | 'video') => {
     setCallError(null);
+    setAudioBlocked(false);
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setCallError('المتصفح الحالي لا يدعم مكالمات WebRTC الصوتية.');
       return;
     }
 
+    // Unlock iOS Safari audio playback inside direct user tap gesture
+    unlockIosAudioSession();
+
     let stream: MediaStream;
     let actualMode = mode;
+    const crispAudio: MediaTrackConstraints = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: mode === 'video',
+        audio: crispAudio,
+        video: mode === 'video' ? CALL_VIDEO_CONSTRAINTS : false,
       });
     } catch {
       if (mode === 'video') {
         try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        } catch {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: crispAudio });
+            actualMode = 'audio';
+            setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
+          } catch {
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              actualMode = 'audio';
+              setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
+            } catch {
+              setCallError('تعذر الوصول للميكروفون — تحقق من أذونات الجهاز.');
+              return;
+            }
+          }
+        }
+      } else {
+        try {
           stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          actualMode = 'audio';
-          setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
         } catch {
           setCallError('تعذر الوصول للميكروفون — تحقق من أذونات الجهاز.');
           return;
         }
-      } else {
-        setCallError('تعذر الوصول للميكروفون — تحقق من أذونات الجهاز.');
-        return;
       }
     }
 
@@ -526,6 +640,7 @@ export function CommsSection() {
     setCallMode(actualMode);
     setMicMuted(false);
     setCamOff(!hasVideo);
+    setLocalStreamVersion((v) => v + 1);
     setInCall(true);
 
     let lastLevelAt = 0;
@@ -597,22 +712,32 @@ export function CommsSection() {
     const stream = localStreamRef.current;
 
     if (!nextCamOff && stream && stream.getVideoTracks().length === 0) {
+      let videoStream: MediaStream;
       try {
-        const videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
-        const vTrack = videoStream.getVideoTracks()[0];
-        if (vTrack) {
-          stream.addTrack(vTrack);
-          meshRef.current?.setLocalStream(stream);
-          setCallMode('video');
-        }
+        videoStream = await navigator.mediaDevices.getUserMedia({
+          video: CALL_VIDEO_CONSTRAINTS,
+        });
       } catch {
-        setCallError('تعذر تشغيل الكاميرا على هذا الجهاز.');
-        return;
+        try {
+          videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        } catch {
+          setCallError('تعذر تشغيل الكاميرا على هذا الجهاز — تحقق من إذن الكاميرا.');
+          return;
+        }
+      }
+
+      const vTrack = videoStream.getVideoTracks()[0];
+      if (vTrack) {
+        stream.addTrack(vTrack);
+        meshRef.current?.setLocalStream(stream);
+        setCallMode('video');
+        setLocalStreamVersion((v) => v + 1);
       }
     } else if (stream) {
       stream.getVideoTracks().forEach((t) => {
         t.enabled = !nextCamOff;
       });
+      setLocalStreamVersion((v) => v + 1);
     }
 
     setCamOff(nextCamOff);
@@ -699,14 +824,19 @@ export function CommsSection() {
     setShowPostModal(false);
   };
 
+  const activeSnaps = filterActiveStories(snaps);
+  const zoomedPost: PrivatePost | undefined = zoomPostId
+    ? posts.find((p) => p.id === zoomPostId)
+    : undefined;
+
   const activeRemotePeersCount = callPeers.filter(
     (p) => p.active && p.id !== activeMember.id
   ).length;
 
   return (
     <div className="space-y-5">
-      {/* Comms Sub-navigation Frosted Capsule Tabs */}
-      <div className="bg-white/[0.04] backdrop-blur-xl border border-white/10 rounded-full p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+      {/* Comms Sub-navigation Capsule Tabs */}
+      <div className="clean-card rounded-full p-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
         {[
           { id: 'chat', label: 'الدردشة', icon: MessageSquare },
           {
@@ -724,10 +854,10 @@ export function CommsSection() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id as CommsTab)}
-              className={`flex-1 min-h-[42px] px-4 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+              className={`flex-1 min-h-[42px] px-4 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
                 active
-                  ? 'bg-[#E5A93C] text-[#0B0E14] shadow-sm'
-                  : 'text-[#94A3B8] hover:text-[#EDF1F7] hover:bg-white/[0.06]'
+                  ? 'btn-cta-solid shadow-sm'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -739,15 +869,15 @@ export function CommsSection() {
 
       {/* 1. Private 3-Member Encrypted Chat (Text + Voice Notes + Quick Polls) */}
       {tab === 'chat' && (
-        <section className="bg-[#121724]/82 backdrop-blur-xl border border-white/10 rounded-3xl overflow-hidden flex flex-col min-h-[500px]">
-          <div className="px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 bg-[#0B0E14]/55">
+        <section className="clean-card rounded-3xl overflow-hidden flex flex-col min-h-[500px]">
+          <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface-soft)]">
             <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-[#E5A93C]" />
-              <h2 className="text-base font-bold font-display text-[#EDF1F7]">
+              <Lock className="w-4 h-4 text-[var(--accent-primary)]" />
+              <h2 className="text-base font-bold font-display text-[var(--text-primary)]">
                 غرفة الثلاثي الخاصة
               </h2>
             </div>
-            <div className="flex items-center gap-3 text-xs text-[#94A3B8]">
+            <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
               {members.map((m) => (
                 <span key={m.id} className={PRESENCE_META[m.presence].colorClass}>
                   {m.name.split(' ')[0]} · {PRESENCE_META[m.presence].label}
@@ -758,7 +888,7 @@ export function CommsSection() {
 
           <div className="flex-1 p-4 sm:p-5 space-y-3.5 overflow-y-auto max-h-[480px]">
             {messages.length === 0 ? (
-              <div className="h-full min-h-[260px] flex items-center justify-center text-center text-xs text-[#64748B]">
+              <div className="h-full min-h-[260px] flex items-center justify-center text-center text-xs text-[var(--text-faint)]">
                 لا توجد رسائل بعد — ابدأ المحادثة الأولى للثلاثي.
               </div>
             ) : (
@@ -781,18 +911,20 @@ export function CommsSection() {
                         avatarUrl={sender.avatarUrl}
                         accentColor={sender.accentColor}
                         size="sm"
+                        rounded="full"
+                        presence={sender.presence}
                       />
                     )}
                     <div
                       className={`max-w-[85%] sm:max-w-[70%] rounded-3xl px-4 py-3 border space-y-2 ${
                         isMine
-                          ? 'rounded-tl-md bg-[#E5A93C]/[0.11] border-[#E5A93C]/35'
-                          : 'rounded-tr-md bg-white/[0.04] border-white/10'
+                          ? 'rounded-tl-md bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)]'
+                          : 'rounded-tr-md bg-[var(--bg-surface-soft)] border-[var(--border-subtle)]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-4 text-[11px] text-[#94A3B8]">
+                      <div className="flex items-center justify-between gap-4 text-[11px] text-[var(--text-muted)]">
                         <span>
-                          <strong className="text-[#EDF1F7]">{sender?.name}</strong> ·{' '}
+                          <strong className="text-[var(--text-primary)]">{sender?.name}</strong> ·{' '}
                           <span className={pMeta?.colorClass}>{pMeta?.label}</span>
                         </span>
                         <span className="font-mono-nums">{msg.createdAt}</span>
@@ -805,8 +937,8 @@ export function CommsSection() {
                         />
                       ) : msg.kind === 'poll' && msg.poll ? (
                         <div className="space-y-2 min-w-[220px]">
-                          <div className="flex items-center gap-1.5 text-sm font-bold text-[#EDF1F7]">
-                            <BarChart2 className="w-4 h-4 text-[#E5A93C] shrink-0" />
+                          <div className="flex items-center gap-1.5 text-sm font-bold text-[var(--text-primary)]">
+                            <BarChart2 className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
                             <span>{msg.poll.question}</span>
                           </div>
                           <div className="space-y-1.5">
@@ -825,27 +957,27 @@ export function CommsSection() {
                                   key={opt.id}
                                   type="button"
                                   onClick={() => voteChatPoll(msg.id, opt.id)}
-                                  className={`w-full rounded-2xl border px-3 py-2 text-right transition-colors relative overflow-hidden ${
+                                  className={`w-full rounded-2xl border px-3 py-2 text-right relative overflow-hidden ${
                                     voted
-                                      ? 'border-[#E5A93C] bg-[#E5A93C]/12'
-                                      : 'border-white/10 bg-[#0B0E14]/55 hover:border-white/25'
+                                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
+                                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
                                   }`}
                                 >
                                   <div
-                                    className="absolute inset-y-0 right-0 bg-[#E5A93C]/15 transition-all pointer-events-none"
+                                    className="absolute inset-y-0 right-0 bg-[var(--accent-primary-soft)] transition-all pointer-events-none"
                                     style={{ width: `${pct}%` }}
                                   />
                                   <div className="relative flex items-center justify-between gap-2 text-xs">
-                                    <span className="font-semibold text-[#EDF1F7] flex items-center gap-1.5">
-                                      {voted && <Check className="w-3.5 h-3.5 text-[#E5A93C]" />}
+                                    <span className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                                      {voted && <Check className="w-3.5 h-3.5 text-[var(--accent-primary)]" />}
                                       <span>{opt.text}</span>
                                     </span>
-                                    <span className="font-mono-nums text-[11px] text-[#E5A93C]">
+                                    <span className="font-mono-nums text-[11px] font-bold text-[var(--accent-primary)]">
                                       {opt.votes.length} ({pct}%)
                                     </span>
                                   </div>
                                   {voterNames.length > 0 && (
-                                    <div className="relative text-[10px] text-[#94A3B8] mt-0.5">
+                                    <div className="relative text-[10px] text-[var(--text-muted)] mt-0.5">
                                       {voterNames.join('، ')}
                                     </div>
                                   )}
@@ -855,18 +987,18 @@ export function CommsSection() {
                           </div>
                         </div>
                       ) : (
-                        <p className="text-sm text-[#EDF1F7] leading-relaxed">{msg.text}</p>
+                        <p className="text-sm text-[var(--text-primary)] leading-relaxed">{msg.text}</p>
                       )}
 
-                      <div className="flex items-center justify-between gap-3 pt-1 text-[11px] text-[#64748B]">
+                      <div className="flex items-center justify-between gap-3 pt-1 text-[11px] text-[var(--text-faint)]">
                         <span>{msg.encryptedTag}</span>
                         <button
                           type="button"
                           onClick={() => toggleMessageReaction(msg.id)}
-                          className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full border transition-colors ${
+                          className={`flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
                             msg.reactions.includes(activeMember.id)
-                              ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                              : 'border-white/10 text-[#94A3B8] hover:text-[#EDF1F7]'
+                              ? 'bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                           }`}
                         >
                           <Heart className="w-3 h-3" />
@@ -883,7 +1015,7 @@ export function CommsSection() {
           {voiceError && (
             <div
               role="alert"
-              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300"
+              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
             >
               <span className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -892,7 +1024,7 @@ export function CommsSection() {
               <button
                 type="button"
                 onClick={() => setVoiceError(null)}
-                className="text-rose-200 hover:text-white"
+                className="text-rose-700 dark:text-rose-200 hover:opacity-75"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -900,13 +1032,13 @@ export function CommsSection() {
           )}
 
           {/* Chat Composer Bar */}
-          <div className="p-3.5 sm:p-4 border-t border-white/10 bg-[#0B0E14]/65 space-y-2">
+          <div className="p-3.5 sm:p-4 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] space-y-2">
             {voiceRecording ? (
-              <div className="flex items-center justify-between gap-3 bg-white/[0.04] border border-rose-500/45 rounded-full px-4 py-2">
-                <div className="flex items-center gap-2.5 text-xs text-rose-300 font-semibold">
+              <div className="flex items-center justify-between gap-3 bg-[var(--bg-surface)] border border-rose-500/45 rounded-full px-4 py-2">
+                <div className="flex items-center gap-2.5 text-xs text-rose-700 dark:text-rose-300 font-semibold">
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
                   <span>جاري التسجيل الصوتي...</span>
-                  <span className="font-mono-nums text-[#EDF1F7]">
+                  <span className="font-mono-nums text-[var(--text-primary)]">
                     {formatSeconds(voiceSeconds)} / {formatSeconds(MAX_VOICE_SECONDS)}
                   </span>
                 </div>
@@ -914,14 +1046,14 @@ export function CommsSection() {
                   <button
                     type="button"
                     onClick={() => stopVoiceRecording(true)}
-                    className="min-h-[36px] px-3 rounded-full bg-white/10 text-xs text-[#CBD5E1] hover:text-white"
+                    className="min-h-[36px] px-3 rounded-full btn-surface-pill text-xs font-medium"
                   >
                     إلغاء
                   </button>
                   <button
                     type="button"
                     onClick={() => stopVoiceRecording(false)}
-                    className="min-h-[36px] px-4 rounded-full bg-[#E5A93C] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5"
+                    className="min-h-[36px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
                   >
                     <Square className="w-3.5 h-3.5" />
                     <span>إرسال</span>
@@ -936,7 +1068,7 @@ export function CommsSection() {
                   value={msgText}
                   onChange={(e) => setMsgText(e.target.value)}
                   placeholder={`اكتب رسالة باسم ${activeMember.name}...`}
-                  className="flex-1 min-w-[180px] min-h-[44px] bg-white/[0.04] border border-white/10 focus:border-[#E5A93C]/50 rounded-full px-4 text-sm text-[#EDF1F7] outline-none"
+                  className="flex-1 min-w-[180px] min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-full px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
                 />
                 <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                   <button
@@ -944,9 +1076,9 @@ export function CommsSection() {
                     onClick={() => void startVoiceRecording()}
                     title="إرسال رسالة صوتية"
                     aria-label="تسجيل رسالة صوتية"
-                    className="min-h-[44px] px-3.5 rounded-full bg-white/[0.05] hover:bg-white/10 border border-white/10 text-[#EDF1F7] text-xs font-semibold flex items-center gap-1.5"
+                    className="min-h-[44px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-1.5"
                   >
-                    <Mic className="w-4 h-4 text-[#E5A93C]" />
+                    <Mic className="w-4 h-4 text-[var(--accent-primary)]" />
                     <span className="hidden sm:inline">صوت</span>
                   </button>
                   <button
@@ -954,14 +1086,14 @@ export function CommsSection() {
                     onClick={() => setShowPollModal(true)}
                     title="إنشاء استطلاع سريع"
                     aria-label="إنشاء استطلاع سريع"
-                    className="min-h-[44px] px-3.5 rounded-full bg-white/[0.05] hover:bg-white/10 border border-white/10 text-[#EDF1F7] text-xs font-semibold flex items-center gap-1.5"
+                    className="min-h-[44px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-1.5"
                   >
-                    <BarChart2 className="w-4 h-4 text-[#E5A93C]" />
+                    <BarChart2 className="w-4 h-4 text-[var(--accent-primary)]" />
                     <span>استطلاع</span>
                   </button>
                   <button
                     type="submit"
-                    className="min-h-[44px] px-5 rounded-full bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold flex items-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[44px] px-5 rounded-full btn-cta-emerald text-sm font-bold flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Send className="w-4 h-4" />
                     <span>إرسال</span>
@@ -975,14 +1107,14 @@ export function CommsSection() {
 
       {/* 2. Real WebRTC Audio/Video Call Room */}
       {tab === 'call' && (
-        <section className="bg-[#121724]/82 backdrop-blur-xl border border-white/10 rounded-3xl p-5 sm:p-6 space-y-5">
+        <section className="clean-card rounded-3xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="flex items-center gap-2 text-xs text-emerald-400">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 <Shield className="w-4 h-4" />
                 <span>اتصال مشفر WebRTC مباشر</span>
               </div>
-              <h2 className="text-lg font-bold font-display text-[#EDF1F7] mt-1">
+              <h2 className="text-lg font-bold font-display text-[var(--text-primary)] mt-1">
                 {inCall
                   ? `مكالمة ${callMode === 'video' ? 'مرئية' : 'صوتية'} نشطة للثلاثي`
                   : 'غرفة الاتصال الآمن للثلاثي'}
@@ -995,7 +1127,7 @@ export function CommsSection() {
                   <button
                     type="button"
                     onClick={() => void handleStartCall('audio')}
-                    className="min-h-[44px] px-4 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#0B0E14] text-xs font-bold flex items-center gap-2"
+                    className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-2"
                   >
                     <Phone className="w-4 h-4" />
                     <span>
@@ -1005,7 +1137,7 @@ export function CommsSection() {
                   <button
                     type="button"
                     onClick={() => void handleStartCall('video')}
-                    className="min-h-[44px] px-4 rounded-full bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-2"
+                    className="min-h-[44px] px-4 rounded-full btn-cta-solid text-xs font-bold flex items-center gap-2"
                   >
                     <Video className="w-4 h-4" />
                     <span>اتصال مرئي</span>
@@ -1015,7 +1147,7 @@ export function CommsSection() {
                 <button
                   type="button"
                   onClick={() => void handleHangUp()}
-                  className="min-h-[44px] px-4 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold flex items-center gap-2"
+                  className="min-h-[44px] px-4 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-2"
                 >
                   <PhoneOff className="w-4 h-4" />
                   <span>إنهاء المكالمة</span>
@@ -1027,7 +1159,7 @@ export function CommsSection() {
           {callError && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-2xl bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-300"
+              className="flex items-center gap-2 rounded-2xl bg-rose-500/10 border border-rose-500/35 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300"
             >
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{callError}</span>
@@ -1035,8 +1167,28 @@ export function CommsSection() {
           )}
 
           {!cloudConnected && (
-            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 leading-relaxed">
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
               تعمل المكالمات الصوتية الحقيقية بين الهواتف عبر المزامنة السحابية (Google). حالياً يمكنك تجربة الميكروفون والكاميرا محلياً، وعند ربط Google من الملف الشخصي سيتصل الثلاثي مباشرة.
+            </div>
+          )}
+
+          {inCall && audioBlocked && (
+            <div className="rounded-2xl bg-emerald-500/12 border border-emerald-500/35 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[var(--text-primary)]">
+                متصفح الآيفون حجب تشغيل الصوت التلقائي — اضغط للتفعيل الآن:
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  unlockIosAudioSession();
+                  setAudioBlocked(false);
+                  setAudioResumeTick((t) => t + 1);
+                }}
+                className="min-h-[38px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
+              >
+                <Volume2 className="w-4 h-4" />
+                <span>تفعيل سماعة الهاتف</span>
+              </button>
             </div>
           )}
 
@@ -1047,7 +1199,12 @@ export function CommsSection() {
               const remoteStream = remoteStreams[m.id];
               const connState = peerConnStates[m.id];
               const isPeerInCall = isMe ? inCall : Boolean(cloudPeer || remoteStream);
-              const showRemoteVideo = Boolean(remoteStream && cloudPeer?.camOn);
+              const hasRemoteVideoTrack = Boolean(
+                remoteStream?.getVideoTracks().some((t) => t.enabled && t.readyState === 'live')
+              );
+              const showRemoteVideo = Boolean(
+                remoteStream && (cloudPeer?.camOn || hasRemoteVideoTrack)
+              );
 
               let statusText = `الحالة: ${PRESENCE_META[m.presence].label}`;
               if (isMe && inCall) {
@@ -1069,8 +1226,8 @@ export function CommsSection() {
               return (
                 <div
                   key={m.id}
-                  className={`bg-[#0B0E14]/60 border rounded-3xl p-5 flex flex-col items-center text-center gap-3 ${
-                    isPeerInCall ? 'border-emerald-500/45' : 'border-white/10'
+                  className={`bg-[var(--bg-surface-soft)] border rounded-3xl p-5 flex flex-col items-center text-center gap-3 transition-colors ${
+                    isPeerInCall ? 'border-[var(--accent-primary-border)]' : 'border-[var(--border-subtle)]'
                   }`}
                 >
                   {isMe && inCall && !camOff ? (
@@ -1080,7 +1237,7 @@ export function CommsSection() {
                       muted
                       playsInline
                       aria-label="معاينة الكاميرا المحلية"
-                      className="w-full h-36 rounded-lg object-cover bg-[#131822] border border-[#242D3F]"
+                      className="w-full h-40 rounded-2xl object-cover bg-slate-950 border border-[var(--border-subtle)] -scale-x-100"
                     />
                   ) : !isMe && remoteStream ? (
                     <>
@@ -1089,6 +1246,8 @@ export function CommsSection() {
                         muted={!speakerOn}
                         showVideo={showRemoteVideo}
                         memberName={m.name}
+                        resumeTick={audioResumeTick}
+                        onAudioBlocked={() => setAudioBlocked(true)}
                       />
                       {!showRemoteVideo && (
                         <MemberAvatar
@@ -1096,6 +1255,8 @@ export function CommsSection() {
                           avatarUrl={m.avatarUrl}
                           accentColor={m.accentColor}
                           size="lg"
+                          rounded="full"
+                          presence={m.presence}
                         />
                       )}
                     </>
@@ -1105,34 +1266,36 @@ export function CommsSection() {
                       avatarUrl={m.avatarUrl}
                       accentColor={m.accentColor}
                       size="lg"
+                      rounded="full"
+                      presence={m.presence}
                     />
                   )}
 
                   <div>
-                    <div className="text-base font-bold text-[#EDF1F7]">{m.name}</div>
-                    <div className="text-xs text-[#94A3B8] mt-0.5">{m.deviceLabel}</div>
+                    <div className="text-base font-bold text-[var(--text-primary)]">{m.name}</div>
+                    <div className="text-xs text-[var(--text-muted)] mt-0.5">{m.deviceLabel}</div>
                   </div>
 
                   {isMe && inCall && (
                     <div className="w-full max-w-[180px] space-y-1">
-                      <div className="h-1.5 rounded-full bg-[#1C2331] overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-[var(--bg-chip)] overflow-hidden">
                         <div
                           className={`h-full transition-all ${
-                            micMuted ? 'bg-rose-500' : 'bg-emerald-400'
+                            micMuted ? 'bg-rose-500' : 'bg-[var(--accent-primary)]'
                           }`}
                           style={{ width: `${micMuted ? 0 : Math.max(6, micLevel)}%` }}
                         />
                       </div>
-                      <div className="text-[10px] text-[#64748B] flex items-center justify-center gap-1">
-                        <Radio className="w-3 h-3 text-emerald-400" />
+                      <div className="text-[10px] text-[var(--text-faint)] flex items-center justify-center gap-1">
+                        <Radio className="w-3 h-3 text-[var(--accent-primary)]" />
                         <span>مستوى الميكروفون المباشر</span>
                       </div>
                     </div>
                   )}
 
                   <div
-                    className={`text-xs font-medium ${
-                      isPeerInCall ? 'text-emerald-300' : 'text-[#94A3B8]'
+                    className={`text-xs font-semibold ${
+                      isPeerInCall ? 'text-emerald-700 dark:text-emerald-300' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     {statusText}
@@ -1147,10 +1310,10 @@ export function CommsSection() {
               <button
                 type="button"
                 onClick={handleToggleMicMute}
-                className={`min-h-[44px] px-4 rounded-full border text-xs font-medium flex items-center gap-2 ${
+                className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold flex items-center gap-2 ${
                   micMuted
-                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                    : 'bg-white/[0.04] border-white/10 text-[#EDF1F7]'
+                    ? 'bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                    : 'btn-surface-pill'
                 }`}
               >
                 {micMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -1160,10 +1323,10 @@ export function CommsSection() {
               <button
                 type="button"
                 onClick={() => void handleToggleCamera()}
-                className={`min-h-[44px] px-4 rounded-full border text-xs font-medium flex items-center gap-2 ${
+                className={`min-h-[44px] px-4 rounded-full border text-xs font-semibold flex items-center gap-2 ${
                   camOff
-                    ? 'bg-white/[0.04] border-white/10 text-[#94A3B8]'
-                    : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                    ? 'btn-surface-pill'
+                    : 'bg-sky-500/12 border-sky-500/35 text-sky-700 dark:text-sky-300'
                 }`}
               >
                 {camOff ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
@@ -1173,12 +1336,12 @@ export function CommsSection() {
               <button
                 type="button"
                 onClick={() => setSpeakerOn((v) => !v)}
-                className="min-h-[44px] px-4 rounded-full bg-white/[0.04] border border-white/10 text-xs font-medium text-[#EDF1F7] flex items-center gap-2"
+                className="min-h-[44px] px-4 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-2"
               >
                 {speakerOn ? (
-                  <Volume2 className="w-4 h-4 text-[#E5A93C]" />
+                  <Volume2 className="w-4 h-4 text-[var(--accent-primary)]" />
                 ) : (
-                  <VolumeX className="w-4 h-4 text-rose-300" />
+                  <VolumeX className="w-4 h-4 text-rose-600 dark:text-rose-300" />
                 )}
                 <span>{speakerOn ? 'السماعة: تعمل' : 'السماعة مكتومة'}</span>
               </button>
@@ -1187,25 +1350,25 @@ export function CommsSection() {
         </section>
       )}
 
-      {/* 3. Instant Photo Snaps (Full-Bleed Portrait BeReal Cards) */}
+      {/* 3. Instant Photo Snaps (24-Hour Ephemeral Stories) */}
       {tab === 'instant' && (
         <section className="space-y-4">
-          <div className="bg-[#121724]/82 backdrop-blur-xl border border-white/10 rounded-3xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="clean-card rounded-3xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Camera className="w-5 h-5 text-[#E5A93C]" />
+              <Camera className="w-5 h-5 text-[var(--accent-primary)]" />
               <div>
-                <h3 className="text-base font-bold font-display text-[#EDF1F7]">
-                  اللحظات الفورية ({snaps.length})
+                <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
+                  اللحظات الفورية · 24 ساعة ({activeSnaps.length})
                 </h3>
-                <p className="text-xs text-[#94A3B8]">
-                  لقطات ميدانية حية بين الثلاثي
+                <p className="text-xs text-[var(--text-muted)]">
+                  تظهر كقصة سريعة وتختفي تلقائياً بعد 24 ساعة
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setShowSnapModal(true)}
-              className="min-h-[42px] px-4 rounded-full bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[42px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>إرسال لحظة</span>
@@ -1213,18 +1376,18 @@ export function CommsSection() {
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {snaps.length === 0 ? (
-              <div className="col-span-2 lg:col-span-3 bg-[#121724]/60 border border-dashed border-white/10 rounded-3xl p-8 text-center text-xs text-[#94A3B8]">
-                لا توجد صور فورية بعد — التقط أول لحظة ميدانية.
+            {activeSnaps.length === 0 ? (
+              <div className="col-span-2 lg:col-span-3 clean-card border-dashed rounded-3xl p-8 text-center text-xs text-[var(--text-muted)]">
+                لا توجد لحظات نشطة خلال آخر 24 ساعة — التقط أول لحظة ميدانية.
               </div>
             ) : (
-              snaps.map((snap) => {
+              activeSnaps.map((snap) => {
                 const sender = members.find((m) => m.id === snap.senderId);
                 const reacted = snap.reactions.includes(activeMember.id);
                 return (
                   <article
                     key={snap.id}
-                    className="aspect-[3/4] rounded-3xl overflow-hidden relative border border-white/10 bg-[#0B0E14] group"
+                    className="clean-card-interactive aspect-[3/4] rounded-3xl overflow-hidden relative bg-[#0B0E14] group"
                   >
                     <img
                       src={snap.imageUrl}
@@ -1232,20 +1395,20 @@ export function CommsSection() {
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-black/35 pointer-events-none" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/30 pointer-events-none" />
 
                     {/* Top Row: Sender + Reaction */}
                     <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
-                      <span className="px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white truncate max-w-[68%]">
+                      <span className="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white truncate max-w-[68%]">
                         {sender?.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => toggleSnapReaction(snap.id)}
                         aria-label={`تفاعل على صورة ${sender?.name ?? ''}`}
-                        className={`min-h-[32px] px-2.5 rounded-full backdrop-blur-md border text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                        className={`min-h-[32px] px-2.5 rounded-full backdrop-blur-md border text-[11px] font-semibold flex items-center gap-1 ${
                           reacted
-                            ? 'bg-rose-500/80 border-rose-300/60 text-white'
+                            ? 'bg-rose-500/85 border-rose-300/60 text-white'
                             : 'bg-black/45 border-white/15 text-white/90 hover:bg-black/65'
                         }`}
                       >
@@ -1259,9 +1422,11 @@ export function CommsSection() {
                       <p className="text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
                         {snap.caption}
                       </p>
-                      <div className="flex items-center justify-between text-[10px] text-white/75">
+                      <div className="flex items-center justify-between text-[10px] text-white/80">
                         <span className="truncate">{snap.districtName}</span>
-                        <span className="shrink-0 font-mono-nums">{snap.createdAt}</span>
+                        <span className="shrink-0 font-mono-nums">
+                          {formatRemainingStoryHours(snap)}
+                        </span>
                       </div>
                     </div>
                   </article>
@@ -1272,25 +1437,25 @@ export function CommsSection() {
         </section>
       )}
 
-      {/* 4. Private 3-Member Posts & Diaries */}
+      {/* 4. Private 3-Member Posts & Diaries (Click image to zoom, double-tap to Like) */}
       {tab === 'posts' && (
         <section className="space-y-4">
-          <div className="bg-[#121724]/82 backdrop-blur-xl border border-white/10 rounded-3xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="clean-card rounded-3xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <FileText className="w-5 h-5 text-[#E5A93C]" />
+              <FileText className="w-5 h-5 text-[var(--accent-primary)]" />
               <div>
-                <h3 className="text-base font-bold font-display text-[#EDF1F7]">
+                <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
                   المنشورات واليوميات الخاصة ({posts.length})
                 </h3>
-                <p className="text-xs text-[#94A3B8]">
-                  تقارير ويوميات سرية للثلاثي فقط
+                <p className="text-xs text-[var(--text-muted)]">
+                  اضغط على الصورة للتكبير أو اضغط مرتين للإعجاب
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setShowPostModal(true)}
-              className="min-h-[42px] px-4 rounded-full bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[42px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>منشور جديد</span>
@@ -1299,70 +1464,26 @@ export function CommsSection() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {posts.length === 0 ? (
-              <div className="lg:col-span-2 bg-[#121724]/60 border border-dashed border-white/10 rounded-3xl p-8 text-center text-xs text-[#94A3B8]">
+              <div className="lg:col-span-2 clean-card border-dashed rounded-3xl p-8 text-center text-xs text-[var(--text-muted)]">
                 لا توجد منشورات خاصة بعد — أضف أول منشور للثلاثي.
               </div>
             ) : (
               posts.map((post) => {
                 const author = members.find((m) => m.id === post.authorId);
-                const acked = post.acknowledgedBy.includes(activeMember.id);
-
                 return (
-                  <article
+                  <PostFeedCard
                     key={post.id}
-                    className="bg-[#121724]/82 backdrop-blur-xl border border-white/10 rounded-3xl p-5 space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        {author && (
-                          <MemberAvatar
-                            name={author.name}
-                            avatarUrl={author.avatarUrl}
-                            accentColor={author.accentColor}
-                            size="sm"
-                          />
-                        )}
-                        <div>
-                          <h4 className="text-base font-bold font-display text-[#EDF1F7]">
-                            {post.title}
-                          </h4>
-                          <div className="text-xs text-[#94A3B8]">
-                            {author?.name} · {post.createdAt}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <p className="text-sm text-[#CBD5E1] leading-relaxed">{post.body}</p>
-
-                    {post.imageUrl && (
-                      <div className="aspect-[16/9] rounded-2xl overflow-hidden bg-[#0B0E14] border border-white/10">
-                        <img
-                          src={post.imageUrl}
-                          alt={post.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    )}
-
-                    <div className="pt-2.5 border-t border-white/[0.08] flex items-center justify-between text-xs text-[#94A3B8]">
-                      <span>
-                        اطّلع عليها: {post.acknowledgedBy.length} / 3 أعضاء
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => togglePostAcknowledge(post.id)}
-                        className={`min-h-[36px] px-3.5 rounded-full border transition-colors ${
-                          acked
-                            ? 'bg-[#E5A93C]/15 border-[#E5A93C]/50 text-[#E5A93C]'
-                            : 'bg-white/[0.04] border-white/10 text-[#CBD5E1]'
-                        }`}
-                      >
-                        {acked ? 'تم الاطلاع ✓' : 'تأكيد الاطلاع'}
-                      </button>
-                    </div>
-                  </article>
+                    post={post}
+                    author={author}
+                    activeMemberId={activeMember.id}
+                    onToggleLike={togglePostLike}
+                    onToggleAck={togglePostAcknowledge}
+                    onOpenAuthorProfile={openMemberProfile}
+                    onOpenZoom={(p, a) => {
+                      setZoomPostId(p.id);
+                      setZoomAuthor(a);
+                    }}
+                  />
                 );
               })
             )}
@@ -1387,7 +1508,7 @@ export function CommsSection() {
                   setPollQuestion(tpl.question);
                   setPollOptions(tpl.options);
                 }}
-                className="px-2.5 py-1 rounded-lg bg-[#0B0E14] border border-[#242D3F] hover:border-[#E5A93C]/50 text-[11px] text-[#CBD5E1]"
+                className="px-2.5 py-1 rounded-xl btn-surface-pill text-[11px] font-medium"
               >
                 قالب: {tpl.label}
               </button>
@@ -1403,7 +1524,7 @@ export function CommsSection() {
             value={pollQuestion}
             onChange={(e) => setPollQuestion(e.target.value)}
             placeholder="مثال: قهوة الليلة؟ أو أين نجتمع؟"
-            className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
           />
 
           <div className="space-y-2">
@@ -1421,7 +1542,7 @@ export function CommsSection() {
                     setPollOptions(next);
                   }}
                   placeholder={`الخيار ${idx + 1}`}
-                  className="flex-1 min-h-[40px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-xs text-[#EDF1F7]"
+                  className="flex-1 min-h-[40px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-xs text-[var(--text-primary)] outline-none"
                 />
                 {pollOptions.length > 2 && (
                   <button
@@ -1430,7 +1551,7 @@ export function CommsSection() {
                       setPollOptions(pollOptions.filter((_, itemIdx) => itemIdx !== idx))
                     }
                     aria-label={`حذف الخيار ${idx + 1}`}
-                    className="min-w-[38px] min-h-[40px] rounded-lg bg-[#1A2130] text-rose-300 flex items-center justify-center"
+                    className="min-w-[38px] min-h-[40px] rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 flex items-center justify-center"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1442,7 +1563,7 @@ export function CommsSection() {
               <button
                 type="button"
                 onClick={() => setPollOptions([...pollOptions, ''])}
-                className="text-xs font-semibold text-[#E5A93C] flex items-center gap-1 pt-1"
+                className="text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-1 pt-1"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>إضافة خيار</span>
@@ -1453,14 +1574,14 @@ export function CommsSection() {
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
-              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] text-[#0B0E14] text-sm font-bold"
+              className="flex-1 min-h-[42px] rounded-xl btn-cta-emerald text-sm font-bold"
             >
               نشر الاستطلاع في الدردشة
             </button>
             <button
               type="button"
               onClick={() => setShowPollModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="min-h-[42px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
             >
               إلغاء
             </button>
@@ -1476,7 +1597,7 @@ export function CommsSection() {
         subtitle={`باسم: ${activeMember.name}`}
       >
         <form onSubmit={handleSendSnap} className="space-y-3.5">
-          <div className="aspect-[4/3] rounded-lg overflow-hidden bg-[#0B0E14] border border-[#242D3F]">
+          <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-[var(--bg-input)] border border-[var(--border-subtle)]">
             <img
               src={snapImage}
               alt="معاينة الصورة الفورية"
@@ -1494,17 +1615,17 @@ export function CommsSection() {
                   setSnapImage(preset.url);
                   setSnapUploadError(null);
                 }}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs ${
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-medium ${
                   snapImage === preset.url
-                    ? 'bg-[#E5A93C]/15 border-[#E5A93C] text-[#E5A93C]'
-                    : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                    ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                    : 'btn-surface-pill'
                 }`}
               >
                 {preset.label}
               </button>
             ))}
-            <label className="px-2.5 py-1.5 rounded-lg border border-[#242D3F] bg-[#1A2130] hover:bg-[#232D42] text-xs text-[#EDF1F7] flex items-center gap-1.5 cursor-pointer">
-              <ImagePlus className="w-3.5 h-3.5 text-[#E5A93C]" />
+            <label className="px-2.5 py-1.5 rounded-xl btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+              <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>{snapUploading ? 'جاري ضغط الصورة...' : 'رفع من الجهاز'}</span>
               <input
                 type="file"
@@ -1519,7 +1640,7 @@ export function CommsSection() {
           {snapUploadError && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300"
+              className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
             >
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{snapUploadError}</span>
@@ -1530,7 +1651,7 @@ export function CommsSection() {
             aria-label="المنطقة"
             value={snapDistrict}
             onChange={(e) => setSnapDistrict(e.target.value)}
-            className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
           >
             {districts.length === 0 ? (
               <option value="ولاية وهران">ولاية وهران</option>
@@ -1551,21 +1672,21 @@ export function CommsSection() {
             value={snapCaption}
             onChange={(e) => setSnapCaption(e.target.value)}
             placeholder="ماذا يحدث الآن في هذه اللحظة؟"
-            className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
           />
 
           <div className="flex items-center gap-2 pt-1">
             <button
               type="submit"
               disabled={snapUploading}
-              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] disabled:opacity-60 text-[#0B0E14] text-sm font-bold"
+              className="flex-1 min-h-[42px] rounded-xl btn-cta-emerald disabled:opacity-60 text-sm font-bold"
             >
               بث اللحظة للثلاثي
             </button>
             <button
               type="button"
               onClick={() => setShowSnapModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="min-h-[42px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
             >
               إلغاء
             </button>
@@ -1589,7 +1710,7 @@ export function CommsSection() {
             value={postTitle}
             onChange={(e) => setPostTitle(e.target.value)}
             placeholder="عنوان الملاحظة أو اليومية"
-            className="w-full min-h-[42px] bg-[#0B0E14] border border-[#242D3F] rounded-lg px-3 text-sm text-[#EDF1F7]"
+            className="w-full min-h-[42px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
           />
           <textarea
             required
@@ -1598,17 +1719,17 @@ export function CommsSection() {
             value={postBody}
             onChange={(e) => setPostBody(e.target.value)}
             placeholder="اكتب التفاصيل التي لا يراها أحد غير الثلاثي..."
-            className="w-full bg-[#0B0E14] border border-[#242D3F] rounded-lg p-3 text-sm text-[#EDF1F7]"
+            className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl p-3 text-sm text-[var(--text-primary)] outline-none"
           />
 
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#CBD5E1]">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
                 إرفاق صورة (اختياري)
               </span>
               <div className="flex items-center gap-2">
-                <label className="min-h-[34px] px-3 rounded-lg bg-[#1A2130] hover:bg-[#232D42] border border-[#2F3B52] text-xs font-medium text-[#EDF1F7] flex items-center gap-1.5 cursor-pointer transition-colors">
-                  <ImagePlus className="w-3.5 h-3.5 text-[#E5A93C]" />
+                <label className="min-h-[34px] px-3 rounded-xl btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+                  <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                   <span>{postUploading ? 'جاري المعالجة...' : 'رفع صورة من الجهاز'}</span>
                   <input
                     id="post-image-upload"
@@ -1626,7 +1747,7 @@ export function CommsSection() {
                       setPostImage('');
                       setPostUploadError(null);
                     }}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-rose-500/10 border border-rose-500/35 text-xs text-rose-300 flex items-center gap-1"
+                    className="min-h-[34px] px-2.5 rounded-xl bg-rose-500/10 border border-rose-500/35 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>إزالة</span>
@@ -1636,7 +1757,7 @@ export function CommsSection() {
             </div>
 
             {postImage && (
-              <div className="aspect-[16/9] rounded-lg overflow-hidden bg-[#0B0E14] border border-[#242D3F]">
+              <div className="aspect-[16/9] rounded-xl overflow-hidden bg-[var(--bg-input)] border border-[var(--border-subtle)]">
                 <img
                   src={postImage}
                   alt="معاينة صورة المنشور"
@@ -1655,10 +1776,10 @@ export function CommsSection() {
                     setPostImage(img.url);
                     setPostUploadError(null);
                   }}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] ${
+                  className={`px-2.5 py-1 rounded-xl border text-[11px] font-medium ${
                     postImage === img.url
-                      ? 'bg-[#E5A93C]/15 border-[#E5A93C] text-[#E5A93C]'
-                      : 'bg-[#0B0E14] border-[#242D3F] text-[#94A3B8]'
+                      ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
+                      : 'btn-surface-pill'
                   }`}
                 >
                   {img.label}
@@ -1669,7 +1790,7 @@ export function CommsSection() {
             {postUploadError && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300"
+                className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
               >
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{postUploadError}</span>
@@ -1681,20 +1802,42 @@ export function CommsSection() {
             <button
               type="submit"
               disabled={postUploading}
-              className="flex-1 min-h-[42px] rounded-lg bg-[#E5A93C] hover:bg-[#d6992d] disabled:opacity-60 text-[#0B0E14] text-sm font-bold"
+              className="flex-1 min-h-[42px] rounded-xl btn-cta-emerald disabled:opacity-60 text-sm font-bold"
             >
               نشر للثلاثي فقط
             </button>
             <button
               type="button"
               onClick={() => setShowPostModal(false)}
-              className="min-h-[42px] px-4 rounded-lg bg-[#1A2130] text-xs text-[#CBD5E1]"
+              className="min-h-[42px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
             >
               إلغاء
             </button>
           </div>
         </form>
       </ActionModal>
+
+      <ImageLightboxModal
+        open={Boolean(zoomedPost?.imageUrl)}
+        onClose={() => setZoomPostId(null)}
+        imageUrl={zoomedPost?.imageUrl ?? ''}
+        title={zoomedPost?.title ?? ''}
+        subtitle={
+          zoomedPost
+            ? `${zoomAuthor?.name ?? ''} · ${zoomedPost.createdAt}`
+            : undefined
+        }
+        body={zoomedPost?.body}
+        liked={
+          zoomedPost
+            ? (zoomedPost.likes ?? []).includes(activeMember.id)
+            : false
+        }
+        likesCount={zoomedPost?.likes?.length ?? 0}
+        onToggleLike={
+          zoomedPost ? () => togglePostLike(zoomedPost.id) : undefined
+        }
+      />
     </div>
   );
 }

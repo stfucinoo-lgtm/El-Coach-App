@@ -269,7 +269,7 @@
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
         "kind": { "type": "string", "enum": ["text", "voice", "poll"] },
-        "audioUrl": { "type": "string", "maxLength": 240000 },
+        "audioUrl": { "type": "string", "maxLength": 650000 },
         "audioDurationSec": { "type": "number" },
         "poll": { "type": "object" },
         "createdLabel": { "type": "string", "maxLength": 40 },
@@ -328,6 +328,8 @@
         "imageUrl": { "type": "string", "maxLength": 240000 },
         "districtName": { "type": "string", "maxLength": 80 },
         "createdLabel": { "type": "string", "maxLength": 40 },
+        "createdAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
         "reactions": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -348,6 +350,7 @@
         "imageUrl": { "type": "string", "maxLength": 240000 },
         "createdLabel": { "type": "string", "maxLength": 40 },
         "acknowledgedBy": { "type": "array" },
+        "likes": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
