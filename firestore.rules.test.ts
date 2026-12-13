@@ -166,4 +166,9 @@ describe('Firestore Rules & Dirty Dozen Adversarial Audit', () => {
     assert.ok(rulesSource.includes("data.endpoint.matches('^https://[^\\\\s]+$')"));
     assert.match(rulesSource, /allow list: if false;/);
   });
+
+  it('enforces seat ownership on squadSeats profile and presence mutations', () => {
+    assert.match(rulesSource, /function isSeatOwner\(clubId, seatId\)/);
+    assert.match(rulesSource, /isSeatOwner\(clubId, seatId\) && incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(\['name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'updatedBy', 'updatedAt'\]\)/);
+  });
 });

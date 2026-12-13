@@ -528,15 +528,15 @@ export function computeMemberBadges(params: {
   const isLeagueLeader =
     Boolean(myStanding) && topScore > 0 && (myStanding?.totalPoints ?? 0) === topScore;
 
-  // 5. Oran Explorer
-  const calcExploreScore = (id: MemberId) => {
-    const revealed = params.districts.filter((d) => d.revealedBy.includes(id)).length;
-    const markersPlaced = params.markers.filter((mk) => mk.createdBy === id).length;
-    return revealed * 2 + markersPlaced;
-  };
-  const myExplore = calcExploreScore(memberId);
-  const maxExplore = Math.max(0, ...seatIds.map(calcExploreScore));
-  const isOranExplorer = myExplore > 0 && myExplore === maxExplore;
+  // 5. Oudna User (مستخدم العودنة)
+  const calcOudnaActivity = (id: MemberId) =>
+    params.posts.filter((p) => p.authorId === id).length +
+    params.snaps.filter((s) => s.senderId === id).length +
+    params.messages.filter((m) => m.senderId === id).length +
+    params.words.filter((w) => w.authorId === id).length +
+    params.achievements.filter((a) => a.authorId === id).length;
+  const myOudnaActivity = calcOudnaActivity(memberId);
+  const isOudnaUser = myOudnaActivity >= 3;
 
   // 6. Comms Spark
   const calcCommsCount = (id: MemberId) =>
@@ -588,19 +588,21 @@ export function computeMemberBadges(params: {
       earned: isLeagueLeader,
     },
     {
-      id: 'oran_explorer',
-      title: 'مستكشف وهران',
-      subtitle: 'الأكثر كشفاً للمناطق وتثبيتاً للنقاط على الخريطة',
-      metricLabel: myExplore > 0 ? `نشاط ميداني (${myExplore})` : 'اكشف منطقة أو أضف نقطة',
-      tier: 'sky',
-      earned: isOranExplorer,
+      id: 'oudna_user',
+      title: 'مستخدم العودنة',
+      subtitle: 'حضور نشط وتفاعل متواصل في منشورات وصور ودردشة الثلاثي',
+      metricLabel: isOudnaUser
+        ? `${myOudnaActivity} تفاعل مسجّل`
+        : `${myOudnaActivity} / 3 لفتح الوسام`,
+      tier: 'amber',
+      earned: isOudnaUser,
     },
     {
       id: 'comms_spark',
       title: 'شعلة التواصل',
       subtitle: 'الأكثر نشاطاً في الدردشة واللحظات الفورية',
       metricLabel: myComms > 0 ? `${myComms} مشاركة تفاعلية` : 'ابدأ التفاعل في الغرفة',
-      tier: 'amber',
+      tier: 'sky',
       earned: isCommsSpark,
     },
     {

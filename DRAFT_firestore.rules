@@ -42,6 +42,11 @@ service cloud.firestore {
       return isVerified() && exists(/databases/$(database)/documents/clubs/$(clubId)/memberships/$(request.auth.uid));
     }
 
+    function isSeatOwner(clubId, seatId) {
+      return isClubMember(clubId) &&
+        get(/databases/$(database)/documents/clubs/$(clubId)/memberships/$(request.auth.uid)).data.memberSeatId == seatId;
+    }
+
     function isValidImageRef(url) {
       return url is string && (
         (url.size() <= 1024 && !url.matches('^data:.*')) ||
@@ -683,8 +688,8 @@ service cloud.firestore {
             (
               isClubMember(clubId) &&
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'updatedBy', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly(['presence', 'customStatus', 'updatedBy', 'updatedAt']) ||
+                (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'updatedBy', 'updatedAt'])) ||
+                (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['presence', 'customStatus', 'updatedBy', 'updatedAt'])) ||
                 incoming().diff(existing()).affectedKeys().hasOnly(['personalBalance', 'updatedBy', 'updatedAt']) ||
                 incoming().diff(existing()).affectedKeys().hasOnly(['lat', 'lng', 'mapX', 'mapY', 'districtId', 'lorePlaceName', 'locationSource', 'locationUpdatedAt', 'updatedBy', 'updatedAt'])
               )

@@ -142,16 +142,9 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
     pushSubscribed,
   } = useClub();
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const [profileModalMemberId, setProfileModalMemberId] = useState<MemberId>(
-    activeMember.id
-  );
   const [profileModalTab, setProfileModalTab] = useState<ProfileTab>('info');
 
-  const openSettingsModal = (
-    memberId: MemberId = activeMember.id,
-    tab: ProfileTab = 'info'
-  ) => {
-    setProfileModalMemberId(memberId);
+  const openSettingsModal = (tab: ProfileTab = 'info') => {
     setProfileModalTab(tab);
     setShowProfileModal(true);
   };
@@ -242,7 +235,7 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
 
           <button
             type="button"
-            onClick={() => openSettingsModal(activeMember.id, 'badges')}
+            onClick={() => openSettingsModal('badges')}
             aria-label="إعدادات إشعارات الهاتف"
             title={
               pushSubscribed
@@ -276,7 +269,7 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
 
           <button
             type="button"
-            onClick={() => openSettingsModal(activeMember.id)}
+            onClick={() => openSettingsModal('info')}
             aria-label="إعدادات الحساب الشخصي"
             className="min-h-[40px] lg:min-h-[38px] max-w-[160px] sm:max-w-[210px] btn-surface-pill rounded-full px-2 sm:px-2.5 py-1 flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0"
           >
@@ -332,7 +325,7 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
             {activeSection === 'comms' && <CommsSection />}
             {activeSection === 'profile' && (
               <MemberProfileSection
-                onOpenSettings={(memberId) => openSettingsModal(memberId)}
+                onOpenSettings={() => openSettingsModal('info')}
               />
             )}
           </Suspense>
@@ -346,7 +339,7 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
         unreadCommsCount={commsUnread}
         onSelect={setActiveSection}
         onOpenOwnProfile={() => openMemberProfile(activeMember.id)}
-        onOpenSettings={() => openSettingsModal(activeMember.id)}
+        onOpenSettings={() => openSettingsModal('info')}
       />
 
       {/* Live Notification Toast Stack */}
@@ -396,7 +389,6 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
       <ProfileModal
         open={showProfileModal}
         onClose={() => setShowProfileModal(false)}
-        initialMemberId={profileModalMemberId}
         initialTab={profileModalTab}
         theme={theme}
         onToggleTheme={onToggleTheme}

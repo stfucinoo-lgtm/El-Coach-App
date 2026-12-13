@@ -244,7 +244,7 @@ export type BadgeId =
   | 'veto_king'
   | 'budget_captain'
   | 'league_leader'
-  | 'oran_explorer'
+  | 'oudna_user'
   | 'comms_spark'
   | 'goal_driver';
 

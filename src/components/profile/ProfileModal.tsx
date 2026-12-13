@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
-  Award,
   Bell,
   BellRing,
   Check,
@@ -21,7 +20,6 @@ import {
 } from 'lucide-react';
 import type { AppTheme } from '../../hooks/useTheme';
 import { useClub } from '../../store/ClubContext';
-import type { MemberId } from '../../types/club';
 import { compressAvatarFile } from '../../utils/imageResize';
 import { ActionModal } from '../common/ActionModal';
 import { BadgesGrid } from '../common/BadgesGrid';
@@ -33,7 +31,6 @@ export type ProfileTab = 'info' | 'badges' | 'security_sync';
 interface ProfileModalProps {
   open: boolean;
   onClose: () => void;
-  initialMemberId?: MemberId;
   initialTab?: ProfileTab;
   theme?: AppTheme;
   onToggleTheme?: () => void;
@@ -61,13 +58,10 @@ const PRESET_AVATARS = [
 export function ProfileModal({
   open,
   onClose,
-  initialMemberId,
   initialTab = 'info',
 }: ProfileModalProps) {
   const {
-    members,
     activeMember,
-    setActiveMemberId,
     updateMemberProfile,
     changeMemberPassword,
     logoutSession,
@@ -92,17 +86,12 @@ export function ProfileModal({
   } = useClub();
 
   const [tab, setTab] = useState<ProfileTab>(initialTab);
-  const [editingMemberId, setEditingMemberId] = useState<MemberId>(
-    initialMemberId ?? activeMember.id
-  );
-  const editingMember =
-    members.find((m) => m.id === editingMemberId) ?? activeMember;
 
-  const [draftName, setDraftName] = useState(editingMember.name);
-  const [draftLoreTitle, setDraftLoreTitle] = useState(editingMember.loreTitle);
-  const [draftDeviceLabel, setDraftDeviceLabel] = useState(editingMember.deviceLabel);
-  const [draftBio, setDraftBio] = useState(editingMember.bio ?? '');
-  const [draftAvatar, setDraftAvatar] = useState(editingMember.avatarUrl);
+  const [draftName, setDraftName] = useState(activeMember.name);
+  const [draftLoreTitle, setDraftLoreTitle] = useState(activeMember.loreTitle);
+  const [draftDeviceLabel, setDraftDeviceLabel] = useState(activeMember.deviceLabel);
+  const [draftBio, setDraftBio] = useState(activeMember.bio ?? '');
+  const [draftAvatar, setDraftAvatar] = useState(activeMember.avatarUrl);
   const [urlInput, setUrlInput] = useState('');
   const [showUrlField, setShowUrlField] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -125,14 +114,13 @@ export function ProfileModal({
   const [enablingNotify, setEnablingNotify] = useState(false);
   const [notifyFeedback, setNotifyFeedback] = useState<string | null>(null);
 
-  const syncDraftsFromMember = (targetId: MemberId) => {
-    const m = members.find((item) => item.id === targetId) ?? activeMember;
-    setDraftName(m.name);
-    setDraftLoreTitle(m.loreTitle);
-    setDraftDeviceLabel(m.deviceLabel);
-    setDraftBio(m.bio ?? '');
-    setDraftAvatar(m.avatarUrl);
-    setUrlInput(m.avatarUrl.startsWith('http') ? m.avatarUrl : '');
+  const syncDraftsFromActiveMember = () => {
+    setDraftName(activeMember.name);
+    setDraftLoreTitle(activeMember.loreTitle);
+    setDraftDeviceLabel(activeMember.deviceLabel);
+    setDraftBio(activeMember.bio ?? '');
+    setDraftAvatar(activeMember.avatarUrl);
+    setUrlInput(activeMember.avatarUrl.startsWith('http') ? activeMember.avatarUrl : '');
     setShowUrlField(false);
     setErrorMsg(null);
     setSavedNotice(false);
@@ -140,10 +128,8 @@ export function ProfileModal({
 
   useEffect(() => {
     if (open) {
-      const targetId = initialMemberId ?? activeMember.id;
       setTab(initialTab);
-      setEditingMemberId(targetId);
-      syncDraftsFromMember(targetId);
+      syncDraftsFromActiveMember();
       setCurrentPasscode('');
       setNewPasscode('');
       setShowCurrentPass(false);
@@ -155,12 +141,7 @@ export function ProfileModal({
       clearCloudAuthError();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, activeMember.id, initialMemberId, initialTab]);
-
-  const handleSelectEditingMember = (memberId: MemberId) => {
-    setEditingMemberId(memberId);
-    syncDraftsFromMember(memberId);
-  };
+  }, [open, activeMember.id, initialTab]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -209,7 +190,6 @@ export function ProfileModal({
     setSaving(true);
     try {
       const res = await updateMemberProfile(trimmedName, draftAvatar, {
-        targetMemberId: editingMemberId,
         loreTitle: draftLoreTitle,
         deviceLabel: draftDeviceLabel,
         bio: draftBio,
@@ -287,49 +267,25 @@ export function ProfileModal({
 
         {tab === 'info' && (
           <form onSubmit={handleSubmitProfile} className="space-y-4">
-            {/* Member selector */}
-            <div className="space-y-1.5">
-              <span className="block text-xs font-semibold text-[var(--text-muted)]">
-                تعديل بيانات العضو
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <Lock className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                <span>تعديل ملفك الشخصي ({activeMember.name})</span>
               </span>
-              <div className="grid grid-cols-3 gap-2">
-                {members.map((m) => {
-                  const selected = m.id === editingMemberId;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => handleSelectEditingMember(m.id)}
-                      className={`min-h-[44px] px-2.5 py-1.5 rounded-[12px] border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                        selected
-                          ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--accent-primary)]'
-                          : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      <MemberAvatar
-                        name={m.name}
-                        avatarUrl={m.avatarUrl}
-                        accentColor={m.accentColor}
-                        size="xs"
-                      />
-                      <span className="truncate">{m.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <span className="text-[var(--text-faint)]">حسابك فقط</span>
             </div>
 
             {/* Live Preview */}
             <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-[16px] p-3.5 flex items-center gap-3.5">
               <MemberAvatar
-                name={draftName || editingMember.name}
+                name={draftName || activeMember.name}
                 avatarUrl={draftAvatar}
-                accentColor={editingMember.accentColor}
+                accentColor={activeMember.accentColor}
                 size="lg"
               />
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="text-base font-bold font-display text-[var(--text-primary)] truncate">
-                  {draftName.trim() || editingMember.name}
+                  {draftName.trim() || activeMember.name}
                 </div>
                 <div className="text-xs text-[var(--accent-primary)] font-semibold truncate">
                   {draftLoreTitle.trim() || 'بدون لقب'} ·{' '}
@@ -802,33 +758,7 @@ export function ProfileModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              {members.map((m) => {
-                const selected = m.id === editingMemberId;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => handleSelectEditingMember(m.id)}
-                    className={`min-h-[44px] px-2 py-1 rounded-[12px] border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                      selected
-                        ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--accent-primary)]'
-                        : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <MemberAvatar
-                      name={m.name}
-                      avatarUrl={m.avatarUrl}
-                      accentColor={m.accentColor}
-                      size="xs"
-                    />
-                    <span className="truncate">{m.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <BadgesGrid badges={badgesByMember[editingMemberId] ?? []} />
+            <BadgesGrid badges={badgesByMember[activeMember.id] ?? []} />
           </div>
         )}
 
@@ -977,21 +907,11 @@ export function ProfileModal({
                       {cloudEmail}
                     </span>
                   </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {members.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setActiveMemberId(m.id)}
-                        className={`min-h-[36px] px-3 rounded-[10px] border text-xs font-semibold transition-colors ${
-                          m.id === activeMember.id
-                            ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--accent-primary)]'
-                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        أنا: {m.name}
-                      </button>
-                    ))}
+                  <div className="text-xs text-[var(--text-secondary)] font-medium">
+                    الحساب المرتبط حالياً:{' '}
+                    <span className="font-bold text-[var(--accent-primary)]">
+                      {activeMember.name}
+                    </span>
                   </div>
                   {isCloudOwnerOrAdmin && (
                     <button

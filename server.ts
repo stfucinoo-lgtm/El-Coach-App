@@ -10,6 +10,7 @@ import {
   hashPasscode,
   isValidMemberId,
   parseCookieHeader,
+  resolveOwnedProfileTarget,
   sanitizeMemberName,
   sanitizeOptionalProfileText,
   signSessionToken,
@@ -580,9 +581,12 @@ async function startServer(): Promise<void> {
     }
 
     const { targetMemberId, name, avatarUrl, loreTitle, deviceLabel, bio } = req.body ?? {};
-    const targetId: MemberId = isValidMemberId(targetMemberId)
-      ? targetMemberId
-      : session.memberId;
+    const targetCheck = resolveOwnedProfileTarget(session.memberId, targetMemberId);
+    if (!targetCheck.ok) {
+      res.status(targetCheck.status).json({ error: targetCheck.error });
+      return;
+    }
+    const targetId = targetCheck.memberId;
 
     const nameCheck = sanitizeMemberName(name);
     if (!nameCheck.ok) {

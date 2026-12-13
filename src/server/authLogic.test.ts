@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   hashPasscode,
   parseCookieHeader,
+  resolveOwnedProfileTarget,
   sanitizeMemberName,
   signSessionToken,
   validateAvatarUrl,
@@ -66,4 +67,24 @@ test('validateAvatarUrl permits local assets, https URLs, and safe raster data U
 test('validatePasscodeFormat enforces minimum length', () => {
   assert.equal(validatePasscodeFormat('123').ok, false);
   assert.deepEqual(validatePasscodeFormat(' 4321 '), { ok: true, value: '4321' });
+});
+
+test('resolveOwnedProfileTarget locks profile edits to the authenticated member only', () => {
+  assert.deepEqual(resolveOwnedProfileTarget('rashid', undefined), { ok: true, memberId: 'rashid' });
+  assert.deepEqual(resolveOwnedProfileTarget('rashid', 'rashid'), { ok: true, memberId: 'rashid' });
+  assert.deepEqual(resolveOwnedProfileTarget('rashid', 'sultan'), {
+    ok: false,
+    status: 403,
+    error: 'لا يمكنك تعديل الملف الشخصي لحساب عضو آخر.',
+  });
+  assert.deepEqual(resolveOwnedProfileTarget('sultan', 'fahad'), {
+    ok: false,
+    status: 403,
+    error: 'لا يمكنك تعديل الملف الشخصي لحساب عضو آخر.',
+  });
+  assert.deepEqual(resolveOwnedProfileTarget('rashid', 'unknown_user'), {
+    ok: false,
+    status: 400,
+    error: 'معرّف العضو غير صالح.',
+  });
 });

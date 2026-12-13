@@ -586,6 +586,49 @@ test('computeMemberBadges awards Golden Pen, Veto King, Budget Captain, League L
   assert.equal(sultanBadges.find((b) => b.id === 'budget_captain')?.earned, true);
   assert.equal(sultanBadges.find((b) => b.id === 'league_leader')?.earned, true);
   assert.equal(fahadBadges.find((b) => b.id === 'veto_king')?.earned, true);
+  assert.equal(
+    rashidBadges.some((b) => (b.id as string) === 'oran_explorer' || b.title === 'مستكشف وهران'),
+    false
+  );
+  assert.equal(rashidBadges.find((b) => b.id === 'oudna_user')?.title, 'مستخدم العودنة');
+  assert.equal(rashidBadges.find((b) => b.id === 'oudna_user')?.earned, false);
+
+  const activeRashidBadges = computeMemberBadges({
+    memberId: 'rashid',
+    members,
+    leaderboard,
+    achievements: [],
+    transactions,
+    words,
+    resolutions,
+    districts: [],
+    markers: [],
+    goals,
+    messages: [
+      {
+        id: 'm1',
+        senderId: 'rashid',
+        text: 'مرحبا',
+        kind: 'text',
+        createdAt: 'الآن',
+        encryptedTag: 'E2EE',
+        reactions: [],
+      },
+    ],
+    snaps: [],
+    posts: [
+      {
+        id: 'p1',
+        authorId: 'rashid',
+        title: 'منشور',
+        body: 'نص',
+        createdAt: 'الآن',
+        acknowledgedBy: [],
+      },
+    ],
+    activeMonthKey: '2026-12',
+  });
+  assert.equal(activeRashidBadges.find((b) => b.id === 'oudna_user')?.earned, true);
 
   const wrapped = computeMonthlyWrapped({
     members,

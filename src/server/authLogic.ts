@@ -142,6 +142,22 @@ export function sanitizeMemberName(raw: unknown): { ok: true; value: string } | 
   return { ok: true, value: cleaned };
 }
 
+export function resolveOwnedProfileTarget(
+  sessionMemberId: MemberId,
+  requestedTargetId: unknown
+): { ok: true; memberId: MemberId } | { ok: false; status: 400 | 403; error: string } {
+  if (requestedTargetId === undefined || requestedTargetId === null || requestedTargetId === '') {
+    return { ok: true, memberId: sessionMemberId };
+  }
+  if (!isValidMemberId(requestedTargetId)) {
+    return { ok: false, status: 400, error: 'معرّف العضو غير صالح.' };
+  }
+  if (requestedTargetId !== sessionMemberId) {
+    return { ok: false, status: 403, error: 'لا يمكنك تعديل الملف الشخصي لحساب عضو آخر.' };
+  }
+  return { ok: true, memberId: sessionMemberId };
+}
+
 export function sanitizeOptionalProfileText(raw: unknown, maxLength: number): string {
   if (typeof raw !== 'string') return '';
   const cleaned = raw.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();

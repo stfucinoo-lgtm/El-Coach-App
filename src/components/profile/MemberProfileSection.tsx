@@ -47,7 +47,7 @@ const PRESET_POST_IMAGES = [
 ];
 
 interface MemberProfileSectionProps {
-  onOpenSettings: (memberId: MemberId) => void;
+  onOpenSettings: () => void;
 }
 
 export function MemberProfileSection({
@@ -248,26 +248,29 @@ export function MemberProfileSection({
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {isOwnProfile && (
-                <button
-                  type="button"
-                  onClick={() => setShowPostModal(true)}
-                  className="btn-cta-emerald min-h-[44px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>منشور جديد</span>
-                </button>
-              )}
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowPostModal(true)}
+                    className="btn-cta-emerald min-h-[44px] px-3.5 sm:px-4 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>منشور جديد</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => onOpenSettings(member.id)}
-                className="btn-surface-pill min-h-[44px] px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Edit3 className="w-4 h-4 text-[var(--accent-primary)]" />
-                <span>تعديل الملف والأوسمة</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenSettings()}
+                    className="btn-surface-pill min-h-[44px] px-3 sm:px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Edit3 className="w-4 h-4 text-[var(--accent-primary)]" />
+                    <span className="sm:hidden">تعديل الملف</span>
+                    <span className="hidden sm:inline">تعديل الملف الشخصي</span>
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -370,26 +373,39 @@ export function MemberProfileSection({
               </div>
             </div>
           </div>
-
-          {/* 3. Compact Horizontal Badges Showcase */}
-          <div className="space-y-2.5 pt-1">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-[var(--accent-primary)]" />
-                <span>أوسمة وألقاب {member.name}</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAllBadgesModal(true)}
-                className="min-h-[36px] px-2 text-xs font-semibold text-[var(--accent-primary)] hover:underline flex items-center gap-0.5"
-              >
-                <span>عرض الكل</span>
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            </div>
-            <BadgesGrid badges={memberBadges} variant="horizontal" />
-          </div>
         </div>
+      </section>
+
+      {/* 3. Clean Badges Showcase */}
+      <section className="rounded-[24px] clean-card p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Award className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+            <h3 className="text-sm font-bold font-display text-[var(--text-primary)] truncate">
+              أوسمة {member.name.split(' ')[0]}
+            </h3>
+            <span
+              dir="ltr"
+              className="text-xs font-mono-nums font-bold text-[var(--accent-primary)] shrink-0"
+            >
+              {earnedBadgesCount}/{memberBadges.length}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAllBadgesModal(true)}
+            className="min-h-[36px] px-2.5 rounded-full hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-0.5 shrink-0 transition-colors"
+          >
+            <span>عرض الكل</span>
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        </div>
+
+        <BadgesGrid
+          badges={memberBadges}
+          variant="profile"
+          onShowAll={() => setShowAllBadgesModal(true)}
+        />
       </section>
 
       {/* 4. Member Content Feed */}

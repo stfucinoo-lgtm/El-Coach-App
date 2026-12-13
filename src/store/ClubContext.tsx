@@ -328,7 +328,6 @@ interface ClubContextValue extends PersistedState {
     name: string,
     avatarUrl: string,
     details?: {
-      targetMemberId?: MemberId;
       loreTitle?: string;
       deviceLabel?: string;
       bio?: string;
@@ -2549,7 +2548,6 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     name: string,
     avatarUrl: string,
     details?: {
-      targetMemberId?: MemberId;
       loreTitle?: string;
       deviceLabel?: string;
       bio?: string;
@@ -2559,7 +2557,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     if (cleanName.length < 2) {
       return { ok: false, error: 'يجب أن يتكون الاسم من حرفين على الأقل.' };
     }
-    const targetSeatId = details?.targetMemberId ?? stateRef.current.activeMemberId;
+    const targetSeatId = stateRef.current.activeMemberId;
     const prevSeat = stateRef.current.members.find((m) => m.id === targetSeatId);
     const nextLoreTitle =
       details?.loreTitle !== undefined ? details.loreTitle.trim().slice(0, 60) : prevSeat?.loreTitle ?? '';

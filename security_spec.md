@@ -12,6 +12,7 @@
 9. Voice notes in `/messages` only accept `data:audio/(webm|ogg|mp4|mpeg|wav|aac)` payloads `<= 240KB`, and quick polls only allow 2–4 options with bounded vote arrays (`<= 3` members).
 10. WebRTC signaling (`callPeers` / `callSignals`) is restricted exclusively to verified club members (`isClubMember`) with bounded payload size (`<= 16KB`).
 11. Web Push metadata (`pushMeta`) denies blanket listing (`allow list: if false`) and restricts `metaId` to `'vapid_v1'` with immutable key material for non-admins; `pushDevices` requires `https://` endpoints and verified club membership (`isClubMember`).
+12. Cross-account profile edits are blocked: non-admin club members may update profile details (`name`, `loreTitle`, `deviceLabel`, `bio`, `avatarUrl`) and presence/status only on their own bound `squadSeats/{seatId}` (`isSeatOwner`).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 1. **Unauthenticated Read/Write**: `auth = null` attempting `get/write` on `/clubs/el-coach-main/squadSeats/rashid` -> `PERMISSION_DENIED`.
