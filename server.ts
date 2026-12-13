@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import * as webpush from 'web-push';
 import type { MemberId } from './src/types/club.ts';
 import {
   hashPasscode,
@@ -20,6 +21,17 @@ import {
   type MemberProfilesMap,
   type SessionPayload,
 } from './src/server/authLogic.ts';
+import {
+  isExpiredPushStatusCode,
+  normalizeNotificationPrefs,
+  sanitizePushDispatchInput,
+  selectTargetSubscriptions,
+  upsertPushSubscription,
+  validatePushSubscription,
+  verifyFirebaseIdTokenJwt,
+  type PushDispatchPayload,
+  type StoredPushSubscription,
+} from './src/server/pushLogic.ts';
 
 dotenv.config();
 
@@ -31,6 +43,15 @@ const SESSION_SECRET = process.env.SESSION_SECRET
   : crypto.randomBytes(32);
 
 const BASE_DIR = path.resolve(process.cwd());
+const FIREBASE_PROJECT_ID: string = (() => {
+  try {
+    const raw = fs.readFileSync(path.resolve(BASE_DIR, 'firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { projectId?: string };
+    return parsed.projectId || '';
+  } catch {
+    return '';
+  }
+})();
 const STORE_PATH = path.resolve(BASE_DIR, '.coach-server-data.json');
 if (!STORE_PATH.startsWith(BASE_DIR + path.sep)) {
   throw new Error('Invalid server store path');
@@ -53,9 +74,16 @@ const DEFAULT_PROFILES: MemberProfilesMap = {
 
 type MemberPasscodeHashes = Partial<Record<MemberId, string>>;
 
+interface ServerVapidKeys {
+  publicKey: string;
+  privateKey: string;
+}
+
 interface ServerAuthStore {
   passcodeHashes: MemberPasscodeHashes;
   profiles: MemberProfilesMap;
+  vapidKeys?: ServerVapidKeys;
+  pushSubscriptions?: StoredPushSubscription[];
 }
 
 function loadStore(): ServerAuthStore {
@@ -68,6 +96,7 @@ function loadStore(): ServerAuthStore {
           sultan: { ...DEFAULT_PROFILES.sultan },
           fahad: { ...DEFAULT_PROFILES.fahad },
         },
+        pushSubscriptions: [],
       };
     }
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
@@ -77,6 +106,23 @@ function loadStore(): ServerAuthStore {
     if (typeof rawHashes.rashid === 'string') passcodeHashes.rashid = rawHashes.rashid;
     if (typeof rawHashes.sultan === 'string') passcodeHashes.sultan = rawHashes.sultan;
     if (typeof rawHashes.fahad === 'string') passcodeHashes.fahad = rawHashes.fahad;
+
+    const vapidKeys =
+      parsed.vapidKeys &&
+      typeof parsed.vapidKeys.publicKey === 'string' &&
+      typeof parsed.vapidKeys.privateKey === 'string'
+        ? {
+            publicKey: parsed.vapidKeys.publicKey,
+            privateKey: parsed.vapidKeys.privateKey,
+          }
+        : undefined;
+
+    const pushSubscriptions = Array.isArray(parsed.pushSubscriptions)
+      ? parsed.pushSubscriptions.filter(
+          (item): item is StoredPushSubscription =>
+            Boolean(item && typeof item.endpoint === 'string' && isValidMemberId(item.memberId))
+        )
+      : [];
 
     return {
       passcodeHashes,
@@ -103,6 +149,8 @@ function loadStore(): ServerAuthStore {
           bio: parsed.profiles?.fahad?.bio,
         },
       },
+      vapidKeys,
+      pushSubscriptions,
     };
   } catch {
     return {
@@ -112,12 +160,160 @@ function loadStore(): ServerAuthStore {
         sultan: { ...DEFAULT_PROFILES.sultan },
         fahad: { ...DEFAULT_PROFILES.fahad },
       },
+      pushSubscriptions: [],
     };
   }
 }
 
 function saveStore(store: ServerAuthStore): void {
   fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), { mode: 0o600 });
+}
+
+const GOOGLE_SECURETOKEN_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+let cachedFirebaseCerts: { certs: Record<string, string>; expiresAtMs: number } = {
+  certs: {},
+  expiresAtMs: 0,
+};
+
+async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (now < cachedFirebaseCerts.expiresAtMs && Object.keys(cachedFirebaseCerts.certs).length > 0) {
+    return cachedFirebaseCerts.certs;
+  }
+  const resp = await fetch(GOOGLE_SECURETOKEN_CERTS_URL);
+  if (!resp.ok) {
+    return cachedFirebaseCerts.certs;
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 60 * 60 * 1000;
+  cachedFirebaseCerts = {
+    certs,
+    expiresAtMs: now + Math.max(60_000, maxAgeMs),
+  };
+  return certs;
+}
+
+function ensureVapidKeysConfigured(): ServerVapidKeys {
+  const envPublic = (process.env.VAPID_PUBLIC_KEY || '').trim();
+  const envPrivate = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  const subject = (process.env.VAPID_SUBJECT || 'mailto:admin@elcoach.app').trim();
+
+  if (envPublic && envPrivate) {
+    webpush.setVapidDetails(subject, envPublic, envPrivate);
+    return { publicKey: envPublic, privateKey: envPrivate };
+  }
+
+  const store = loadStore();
+  let keys = store.vapidKeys;
+  if (!keys) {
+    const generated = webpush.generateVAPIDKeys();
+    keys = {
+      publicKey: generated.publicKey,
+      privateKey: generated.privateKey,
+    };
+    saveStore({ ...store, vapidKeys: keys });
+  }
+
+  webpush.setVapidDetails(subject, keys.publicKey, keys.privateKey);
+  return keys;
+}
+
+async function resolvePushAuthMember(req: Request): Promise<MemberId | null> {
+  const cookieSession = getAuthenticatedSession(req);
+  if (cookieSession) {
+    return cookieSession.memberId;
+  }
+
+  const authHeader = req.get('Authorization') || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) return null;
+
+  try {
+    const certs = await getFirebasePublicCerts();
+    const verified = verifyFirebaseIdTokenJwt(idToken, {
+      projectId: FIREBASE_PROJECT_ID,
+      certsByKid: certs,
+    });
+    if (!verified) return null;
+
+    const candidateMember =
+      (req.body && typeof req.body === 'object' ? (req.body as { memberId?: unknown }).memberId : undefined) ??
+      req.get('X-Member-Id');
+    if (isValidMemberId(candidateMember)) {
+      return candidateMember;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function deliverPushToTargets(
+  targets: StoredPushSubscription[],
+  payload: PushDispatchPayload
+): Promise<{ sent: number; failed: number; removed: number }> {
+  if (targets.length === 0) {
+    return { sent: 0, failed: 0, removed: 0 };
+  }
+
+  ensureVapidKeysConfigured();
+  const wirePayload = JSON.stringify({
+    title: payload.title,
+    body: payload.body,
+    section: payload.section,
+    tag: payload.tag,
+    category: payload.category,
+    urgent: payload.urgent,
+    url: `/?section=${encodeURIComponent(payload.section)}`,
+  });
+
+  const expiredEndpoints = new Set<string>();
+  let sent = 0;
+  let failed = 0;
+
+  await Promise.all(
+    targets.map(async (target) => {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: target.endpoint,
+            expirationTime: target.expirationTime,
+            keys: target.keys,
+          },
+          wirePayload,
+          {
+            TTL: payload.urgent ? 60 : 86400,
+            urgency: payload.urgent ? 'high' : 'normal',
+            topic: payload.tag.slice(0, 32),
+          }
+        );
+        sent += 1;
+      } catch (err) {
+        failed += 1;
+        const statusCode = (err as { statusCode?: number } | null)?.statusCode;
+        if (isExpiredPushStatusCode(statusCode)) {
+          expiredEndpoints.add(target.endpoint);
+        }
+      }
+    })
+  );
+
+  if (expiredEndpoints.size > 0) {
+    const store = loadStore();
+    const nextSubs = (store.pushSubscriptions ?? []).filter(
+      (s) => !expiredEndpoints.has(s.endpoint)
+    );
+    saveStore({ ...store, pushSubscriptions: nextSubs });
+  }
+
+  return { sent, failed, removed: expiredEndpoints.size };
 }
 
 function getConfiguredEnvPasscode(): string {
@@ -383,6 +579,191 @@ async function startServer(): Promise<void> {
       memberId: targetId,
       profiles: nextStore.profiles,
     });
+  });
+
+  // Web Push public VAPID configuration (public key only)
+  app.get('/api/push/config', (_req, res) => {
+    const keys = ensureVapidKeysConfigured();
+    const store = loadStore();
+    res.json({
+      configured: true,
+      publicKey: keys.publicKey,
+      subscriptionsCount: (store.pushSubscriptions ?? []).length,
+    });
+  });
+
+  // Register or refresh a device's Web Push subscription
+  app.post('/api/push/subscribe', verifyMutationCsrf, async (req, res) => {
+    const memberId = await resolvePushAuthMember(req);
+    if (!memberId) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+
+    const { subscription, prefs, deviceLabel } = req.body ?? {};
+    const subCheck = validatePushSubscription(subscription);
+    if (!subCheck.ok) {
+      res.status(400).json({ error: subCheck.error });
+      return;
+    }
+
+    const normalizedPrefs = normalizeNotificationPrefs(prefs);
+    const store = loadStore();
+    const nextSubs = upsertPushSubscription(store.pushSubscriptions ?? [], {
+      memberId,
+      endpoint: subCheck.value.endpoint,
+      expirationTime: subCheck.value.expirationTime,
+      keys: subCheck.value.keys,
+      prefs: normalizedPrefs,
+      deviceLabel: typeof deviceLabel === 'string' ? deviceLabel : 'جهاز عضو',
+    });
+
+    saveStore({ ...store, pushSubscriptions: nextSubs });
+    res.json({
+      ok: true,
+      memberId,
+      devicesForMember: nextSubs.filter((s) => s.memberId === memberId).length,
+      totalClubDevices: nextSubs.length,
+    });
+  });
+
+  // Sync notification category preferences for subscribed device(s)
+  app.patch('/api/push/prefs', verifyMutationCsrf, async (req, res) => {
+    const memberId = await resolvePushAuthMember(req);
+    if (!memberId) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+
+    const { endpoint, prefs } = req.body ?? {};
+    const normalizedPrefs = normalizeNotificationPrefs(prefs);
+    const store = loadStore();
+    let updated = 0;
+    const nextSubs = (store.pushSubscriptions ?? []).map((item) => {
+      const matchesEndpoint = typeof endpoint === 'string' && endpoint ? item.endpoint === endpoint : true;
+      if (item.memberId === memberId && matchesEndpoint) {
+        updated += 1;
+        return { ...item, prefs: normalizedPrefs, updatedAtMs: Date.now() };
+      }
+      return item;
+    });
+
+    if (updated > 0) {
+      saveStore({ ...store, pushSubscriptions: nextSubs });
+    }
+    res.json({ ok: true, updated });
+  });
+
+  // Unsubscribe device endpoint cleanly
+  app.delete('/api/push/subscribe', verifyMutationCsrf, async (req, res) => {
+    const memberId = await resolvePushAuthMember(req);
+    if (!memberId) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+
+    const { endpoint } = req.body ?? {};
+    if (typeof endpoint !== 'string' || !endpoint.trim()) {
+      res.status(400).json({ error: 'رابط الاشتراك مطلوب.' });
+      return;
+    }
+
+    const store = loadStore();
+    const nextSubs = (store.pushSubscriptions ?? []).filter(
+      (item) => !(item.memberId === memberId && item.endpoint === endpoint.trim())
+    );
+    saveStore({ ...store, pushSubscriptions: nextSubs });
+    res.json({ ok: true, remaining: nextSubs.length });
+  });
+
+  // Broadcast real Web Push notification to other club members' registered devices
+  app.post('/api/push/send', verifyMutationCsrf, async (req, res) => {
+    const memberId = await resolvePushAuthMember(req);
+    if (!memberId) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+
+    const dispatchCheck = sanitizePushDispatchInput(req.body);
+    if (!dispatchCheck.ok) {
+      res.status(400).json({ error: dispatchCheck.error });
+      return;
+    }
+
+    const senderEndpoint =
+      req.body && typeof req.body === 'object' && typeof (req.body as { senderEndpoint?: unknown }).senderEndpoint === 'string'
+        ? (req.body as { senderEndpoint: string }).senderEndpoint
+        : undefined;
+
+    const store = loadStore();
+    const targets = selectTargetSubscriptions(store.pushSubscriptions ?? [], {
+      senderMemberId: memberId,
+      senderEndpoint,
+      category: dispatchCheck.value.category,
+    });
+
+    const stats = await deliverPushToTargets(targets, dispatchCheck.value);
+    res.json({ ok: true, ...stats, targetsCount: targets.length });
+  });
+
+  // Send a real server-initiated Web Push test notification (supports optional delaySec for testing while app is closed)
+  app.post('/api/push/test', verifyMutationCsrf, async (req, res) => {
+    const memberId = await resolvePushAuthMember(req);
+    if (!memberId) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+
+    const { endpoint, delaySec, memberName } = req.body ?? {};
+    const store = loadStore();
+    const allSubs = store.pushSubscriptions ?? [];
+    const ownSubs = allSubs.filter((s) => s.memberId === memberId);
+    const matchingEndpoint =
+      typeof endpoint === 'string' && endpoint.trim()
+        ? ownSubs.filter((s) => s.endpoint === endpoint.trim())
+        : [];
+    const targets = matchingEndpoint.length > 0 ? matchingEndpoint : ownSubs;
+
+    if (targets.length === 0) {
+      res.status(404).json({
+        error: 'هذا الجهاز غير مسجل لإشعارات الخلفية بعد. اضغط «تفعيل إشعارات الخلفية» أولاً.',
+      });
+      return;
+    }
+
+    const cleanDelay =
+      typeof delaySec === 'number' && Number.isFinite(delaySec)
+        ? Math.max(0, Math.min(15, Math.round(delaySec)))
+        : 0;
+    const cleanName =
+      typeof memberName === 'string' && memberName.trim()
+        ? memberName.trim().slice(0, 32)
+        : store.profiles[memberId]?.name ?? 'عضو الثلاثي';
+
+    const payload: PushDispatchPayload = {
+      category: 'test',
+      title: 'El Coach App — إشعار خارج التطبيق',
+      body: `مرحباً ${cleanName}! تصلك هذه الرسالة بنجاح حتى عند إغلاق التطبيق.`,
+      section: 'overview',
+      tag: `test_push_${Date.now()}`,
+      urgent: true,
+    };
+
+    if (cleanDelay > 0) {
+      setTimeout(() => {
+        void deliverPushToTargets(targets, payload);
+      }, cleanDelay * 1000);
+      res.json({
+        ok: true,
+        scheduled: true,
+        delaySec: cleanDelay,
+        targetsCount: targets.length,
+      });
+      return;
+    }
+
+    const stats = await deliverPushToTargets(targets, payload);
+    res.json({ ok: true, scheduled: false, ...stats, targetsCount: targets.length });
   });
 
   const httpServer = http.createServer(app);

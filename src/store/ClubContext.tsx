@@ -85,10 +85,18 @@ import {
   subscribeToClubWorkspace,
 } from '../services/firestoreSync';
 import {
+  dispatchBackgroundPush,
+  getActivePushEndpoint,
   getNotificationPermissionState,
+  isAppleMobileDevice,
+  isStandalonePwa,
+  isWebPushSupported,
   loadNotificationPrefs,
   requestBrowserNotificationPermission,
+  requestServerTestPush,
   saveNotificationPrefs,
+  subscribeDeviceToWebPush,
+  syncNotificationPrefsToServer,
   triggerSystemNotification,
   type BrowserPermissionState,
   type ClubToastNotification,
@@ -121,6 +129,29 @@ import type {
 } from '../types/club';
 
 const STORAGE_KEY = 'el_coach_app_clean_v7';
+const VALID_SECTIONS: readonly NavSection[] = [
+  'overview',
+  'map',
+  'league',
+  'vault',
+  'un',
+  'lexicon',
+  'comms',
+  'profile',
+];
+
+function getInitialSectionFromUrl(): NavSection {
+  if (typeof window === 'undefined') return 'overview';
+  try {
+    const param = new URLSearchParams(window.location.search).get('section');
+    if (param && (VALID_SECTIONS as readonly string[]).includes(param)) {
+      return param as NavSection;
+    }
+  } catch {
+    // ignore URL errors
+  }
+  return 'overview';
+}
 
 interface PersistedState {
   activeMemberId: MemberId;
@@ -378,11 +409,20 @@ interface ClubContextValue extends PersistedState {
   consumeWebRtcSignal: (signalId: string) => void;
   notificationPrefs: NotificationPrefs;
   notificationPermission: BrowserPermissionState;
+  pushSubscribed: boolean;
+  pushSupported: boolean;
+  pushNeedsIosInstall: boolean;
+  pushStatusError: string | null;
   activeToasts: ClubToastNotification[];
   dismissToast: (id: string) => void;
   enableBrowserNotifications: () => Promise<BrowserPermissionState>;
   updateNotificationPrefs: (patch: Partial<NotificationPrefs>) => void;
-  sendTestNotification: () => Promise<void>;
+  sendTestNotification: (options?: { delaySec?: number }) => Promise<{
+    ok: boolean;
+    scheduled?: boolean;
+    delaySec?: number;
+    error?: string;
+  }>;
   resetDemoData: () => void;
 }
 
@@ -393,7 +433,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef<PersistedState>(state);
   stateRef.current = state;
 
-  const [activeSection, setActiveSection] = useState<NavSection>('overview');
+  const [activeSection, setActiveSection] = useState<NavSection>(getInitialSectionFromUrl);
   const [selectedProfileId, setSelectedProfileId] = useState<MemberId>(state.activeMemberId);
   const [serverSessionReady, setServerSessionReady] = useState<boolean>(false);
   const [firebaseAuthReady, setFirebaseAuthReady] = useState<boolean>(false);
@@ -418,11 +458,17 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const [notificationPermission, setNotificationPermission] = useState<BrowserPermissionState>(
     getNotificationPermissionState
   );
+  const [pushSubscribed, setPushSubscribed] = useState<boolean>(false);
+  const [pushStatusError, setPushStatusError] = useState<string | null>(null);
+  const pushSupported = isWebPushSupported();
+  const pushNeedsIosInstall = isAppleMobileDevice() && !isStandalonePwa();
   const [activeToasts, setActiveToasts] = useState<ClubToastNotification[]>([]);
 
   const seenMessageIdsRef = useRef<Set<string> | null>(null);
   const seenResolutionIdsRef = useRef<Set<string> | null>(null);
   const seenSnapIdsRef = useRef<Set<string> | null>(null);
+  const seenPostIdsRef = useRef<Set<string> | null>(null);
+  const seenCommentIdsRef = useRef<Set<string> | null>(null);
   const seenCallSeatsRef = useRef<Set<MemberId> | null>(null);
 
   const pushClubNotification = (params: {
@@ -700,9 +746,57 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({ ...prev, snaps }));
       },
       onPosts: (posts) => {
+        if (seenPostIdsRef.current === null) {
+          seenPostIdsRef.current = new Set(posts.map((p) => p.id));
+        } else {
+          const prefs = notificationPrefsRef.current;
+          const activeId = stateRef.current.activeMemberId;
+          for (const post of posts) {
+            if (!seenPostIdsRef.current.has(post.id)) {
+              seenPostIdsRef.current.add(post.id);
+              if (
+                post.authorId !== activeId &&
+                (prefs.enabled ? prefs.notifyPosts ?? true : true)
+              ) {
+                const authorName =
+                  stateRef.current.members.find((m) => m.id === post.authorId)?.name ?? 'عضو';
+                pushClubNotification({
+                  title: `منشور جديد من ${authorName}`,
+                  body: post.title,
+                  tag: `post_${post.id}`,
+                  section: 'overview',
+                });
+              }
+            }
+          }
+        }
         setState((prev) => ({ ...prev, posts }));
       },
       onPostComments: (postComments) => {
+        if (seenCommentIdsRef.current === null) {
+          seenCommentIdsRef.current = new Set(postComments.map((c) => c.id));
+        } else {
+          const prefs = notificationPrefsRef.current;
+          const activeId = stateRef.current.activeMemberId;
+          for (const comment of postComments) {
+            if (!seenCommentIdsRef.current.has(comment.id)) {
+              seenCommentIdsRef.current.add(comment.id);
+              if (
+                comment.authorId !== activeId &&
+                (prefs.enabled ? prefs.notifyPosts ?? true : true)
+              ) {
+                const authorName =
+                  stateRef.current.members.find((m) => m.id === comment.authorId)?.name ?? 'عضو';
+                pushClubNotification({
+                  title: `تعليق جديد من ${authorName}`,
+                  body: comment.text || 'أرفق صورة في التعليقات',
+                  tag: `comment_${comment.id}`,
+                  section: 'overview',
+                });
+              }
+            }
+          }
+        }
         setState((prev) => ({ ...prev, postComments }));
       },
     });
@@ -721,12 +815,13 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
             if (!seenCallSeatsRef.current.has(seat)) {
               seenCallSeatsRef.current.add(seat);
               if (prefs.enabled ? prefs.notifyCalls : true) {
+                const peerInfo = peers.find((p) => p.id === seat);
                 const callerName =
                   stateRef.current.members.find((m) => m.id === seat)?.name ?? 'عضو';
                 pushClubNotification({
                   title: 'مكالمة نشطة للثلاثي',
                   body: `${callerName} انضم إلى غرفة الاتصال الصوتي/المرئي الآن`,
-                  tag: `call_${seat}`,
+                  tag: peerInfo?.sessionId ? `call_${seat}_${peerInfo.sessionId}` : `call_${seat}`,
                   section: 'comms',
                 });
               }
@@ -748,6 +843,8 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       seenMessageIdsRef.current = null;
       seenResolutionIdsRef.current = null;
       seenSnapIdsRef.current = null;
+      seenPostIdsRef.current = null;
+      seenCommentIdsRef.current = null;
       seenCallSeatsRef.current = null;
     };
   }, [firebaseAuthReady, cloudUid, cloudVerified, cloudMembershipReady]);
@@ -756,9 +853,14 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const handler = (event: MessageEvent) => {
-      const data = event.data as { type?: string; data?: { section?: NavSection } } | null;
-      if (data?.type === 'EL_COACH_NOTIFY_CLICK' && data.data?.section) {
-        setActiveSection(data.data.section);
+      const data = event.data as {
+        type?: string;
+        section?: NavSection;
+        data?: { section?: NavSection };
+      } | null;
+      const targetSection = data?.section ?? data?.data?.section;
+      if (data?.type === 'EL_COACH_NOTIFY_CLICK' && targetSection) {
+        setActiveSection(targetSection);
       }
     };
     navigator.serviceWorker.addEventListener('message', handler);
@@ -776,6 +878,42 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const cloudConnected = Boolean(firebaseUser && cloudVerified && cloudMembershipReady);
   const authLoading = !serverSessionReady || !firebaseAuthReady;
   const authenticated = localAuthenticated || cloudConnected;
+
+  // Auto-sync Web Push subscription to backend whenever authenticated + permission already granted
+  useEffect(() => {
+    if (!authenticated) {
+      setPushSubscribed(false);
+      return;
+    }
+    let cancelled = false;
+    async function syncExistingPushSubscription() {
+      const perm = getNotificationPermissionState();
+      setNotificationPermission(perm);
+      const existingEndpoint = await getActivePushEndpoint();
+      if (cancelled) return;
+      if (perm === 'granted' && (existingEndpoint || notificationPrefsRef.current.enabled)) {
+        const res = await subscribeDeviceToWebPush({
+          memberId: stateRef.current.activeMemberId,
+          prefs: { ...notificationPrefsRef.current, enabled: true },
+        });
+        if (!cancelled) {
+          setPushSubscribed(res.subscribed);
+          setPushStatusError(res.ok ? null : res.error ?? null);
+          if (res.ok && !notificationPrefsRef.current.enabled) {
+            const nextPrefs = { ...notificationPrefsRef.current, enabled: true };
+            setNotificationPrefs(nextPrefs);
+            saveNotificationPrefs(nextPrefs);
+          }
+        }
+      } else {
+        setPushSubscribed(Boolean(existingEndpoint));
+      }
+    }
+    void syncExistingPushSubscription();
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, state.activeMemberId]);
 
   const activeMember = useMemo(
     () => state.members.find((m) => m.id === state.activeMemberId) ?? state.members[0],
@@ -1617,6 +1755,16 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateResolution(cloudUid, next));
     }
+    const authorName =
+      stateRef.current.members.find((m) => m.id === activeId)?.name ?? 'عضو';
+    void dispatchBackgroundPush({
+      memberId: activeId,
+      category: 'un',
+      title: 'قرار أمم متحدة جديد',
+      body: `${authorName} طرح: ${cleanTitle}`,
+      tag: `un_${next.id}`,
+      section: 'un',
+    });
   };
 
   const voteResolution = (resolutionId: string, choice: UnVoteChoice) => {
@@ -1834,12 +1982,13 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const sendMessage = (text: string) => {
     const clean = text.trim();
     if (!clean) return;
+    const senderId = stateRef.current.activeMemberId;
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     const msg: ChatMessage = {
       id: `m_${Date.now()}`,
-      senderId: stateRef.current.activeMemberId,
+      senderId,
       text: clean,
       kind: 'text',
       createdAt: `${hh}:${mm}`,
@@ -1850,18 +1999,29 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateMessage(cloudUid, msg));
     }
+    const senderName =
+      stateRef.current.members.find((m) => m.id === senderId)?.name ?? 'عضو';
+    void dispatchBackgroundPush({
+      memberId: senderId,
+      category: 'chat',
+      title: `رسالة جديدة من ${senderName}`,
+      body: clean,
+      tag: `msg_${msg.id}`,
+      section: 'comms',
+    });
   };
 
   const sendVoiceMessage = (audioUrl: string, durationSec: number) => {
     const cleanAudio = sanitizeAudioDataUrl(audioUrl);
     if (!cleanAudio) return;
+    const senderId = stateRef.current.activeMemberId;
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     const cleanDuration = Math.max(1, Math.min(180, Math.round(durationSec)));
     const msg: ChatMessage = {
       id: `mv_${Date.now()}`,
-      senderId: stateRef.current.activeMemberId,
+      senderId,
       text: `رسالة صوتية (${cleanDuration} ث)`,
       kind: 'voice',
       audioUrl: cleanAudio,
@@ -1874,6 +2034,16 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateMessage(cloudUid, msg));
     }
+    const senderName =
+      stateRef.current.members.find((m) => m.id === senderId)?.name ?? 'عضو';
+    void dispatchBackgroundPush({
+      memberId: senderId,
+      category: 'chat',
+      title: `رسالة صوتية من ${senderName}`,
+      body: `أرسل رسالة صوتية (${cleanDuration} ثانية)`,
+      tag: `msg_${msg.id}`,
+      section: 'comms',
+    });
   };
 
   const sendPollMessage = (question: string, options: string[]) => {
@@ -1884,12 +2054,13 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       .slice(0, 4);
     if (!cleanQuestion || cleanOptions.length < 2) return;
 
+    const senderId = stateRef.current.activeMemberId;
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     const msg: ChatMessage = {
       id: `mp_${Date.now()}`,
-      senderId: stateRef.current.activeMemberId,
+      senderId,
       text: cleanQuestion,
       kind: 'poll',
       poll: {
@@ -1908,6 +2079,16 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateMessage(cloudUid, msg));
     }
+    const senderName =
+      stateRef.current.members.find((m) => m.id === senderId)?.name ?? 'عضو';
+    void dispatchBackgroundPush({
+      memberId: senderId,
+      category: 'chat',
+      title: `استطلاع جديد من ${senderName}`,
+      body: cleanQuestion,
+      tag: `msg_${msg.id}`,
+      section: 'comms',
+    });
   };
 
   const voteChatPoll = (messageId: string, optionId: string) => {
@@ -1968,9 +2149,10 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     districtName: string;
   }) => {
     const nowMs = Date.now();
+    const senderId = stateRef.current.activeMemberId;
     const snap: InstantSnap = {
       id: `sn_${nowMs}`,
-      senderId: stateRef.current.activeMemberId,
+      senderId,
       caption: input.caption,
       imageUrl: input.imageUrl,
       districtName: input.districtName,
@@ -1983,6 +2165,16 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateSnap(cloudUid, snap));
     }
+    const senderName =
+      stateRef.current.members.find((m) => m.id === senderId)?.name ?? 'عضو';
+    void dispatchBackgroundPush({
+      memberId: senderId,
+      category: 'snaps',
+      title: 'صورة فورية جديدة (Instant)',
+      body: `${senderName}: ${input.caption}`,
+      tag: `snap_${snap.id}`,
+      section: 'comms',
+    });
   };
 
   const toggleSnapReaction = (snapId: string) => {
@@ -2022,6 +2214,16 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreatePost(cloudUid, post));
     }
+    const authorName =
+      stateRef.current.members.find((m) => m.id === activeId)?.name ?? 'عضو';
+    void dispatchBackgroundPush({
+      memberId: activeId,
+      category: 'posts',
+      title: `منشور جديد من ${authorName}`,
+      body: input.title,
+      tag: `post_${post.id}`,
+      section: 'overview',
+    });
   };
 
   const togglePostAcknowledge = (postId: string) => {
@@ -2119,6 +2321,16 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreatePostComment(cloudUid, comment));
     }
+    const authorName =
+      stateRef.current.members.find((m) => m.id === cur.activeMemberId)?.name ?? 'عضو';
+    void dispatchBackgroundPush({
+      memberId: cur.activeMemberId,
+      category: 'posts',
+      title: `تعليق جديد من ${authorName}`,
+      body: cleanText || 'أرفق صورة في التعليقات',
+      tag: `comment_${comment.id}`,
+      section: 'overview',
+    });
   };
 
   const toggleCommentLike = (commentId: string) => {
@@ -2449,8 +2661,20 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     camOn: boolean,
     sessionId: string
   ): Promise<void> => {
+    const activeId = stateRef.current.activeMemberId;
+    const callerName =
+      stateRef.current.members.find((m) => m.id === activeId)?.name ?? 'عضو';
+    void dispatchBackgroundPush({
+      memberId: activeId,
+      category: 'calls',
+      title: mode === 'video' ? `مكالمة فيديو من ${callerName}` : `مكالمة صوتية من ${callerName}`,
+      body: `${callerName} بدأ اتصالاً في غرفة الثلاثي الآن`,
+      tag: `call_${activeId}_${sessionId}`,
+      section: 'comms',
+      urgent: true,
+    });
     if (!cloudConnected || !cloudUid) return;
-    await cloudUpsertCallPeer(cloudUid, stateRef.current.activeMemberId, {
+    await cloudUpsertCallPeer(cloudUid, activeId, {
       sessionId,
       mode,
       micMuted,
@@ -2508,6 +2732,13 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   };
 
   const enableBrowserNotifications = async (): Promise<BrowserPermissionState> => {
+    setPushStatusError(null);
+    if (isAppleMobileDevice() && !isStandalonePwa()) {
+      setPushStatusError(
+        'على أجهزة iPhone: أضف التطبيق إلى الشاشة الرئيسية أولاً عبر زر المشاركة (Share) ← Add to Home Screen ثم افتحه لتفعيل إشعارات الخلفية.'
+      );
+    }
+
     const perm = await requestBrowserNotificationPermission();
     setNotificationPermission(perm);
     const next: NotificationPrefs = {
@@ -2516,10 +2747,22 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     };
     setNotificationPrefs(next);
     saveNotificationPrefs(next);
+
     if (perm === 'granted') {
+      const syncRes = await subscribeDeviceToWebPush({
+        memberId: stateRef.current.activeMemberId,
+        prefs: next,
+      });
+      setPushSubscribed(syncRes.subscribed);
+      setPushStatusError(syncRes.ok ? null : syncRes.error ?? null);
+
       pushClubNotification({
-        title: 'تم تفعيل إشعارات El Coach App',
-        body: 'ستصلك تنبيهات قرارات الأمم المتحدة، الصور الفورية، والرسائل الجديدة فوراً.',
+        title: syncRes.subscribed
+          ? 'تم تفعيل إشعارات الهاتف (خارج التطبيق)'
+          : 'تم تفعيل التنبيهات المحلية',
+        body: syncRes.subscribed
+          ? 'سيصلك إشعار على الهاتف عند وصول رسائل أو منشورات أو مكالمات حتى لو كان التطبيق مغلقاً.'
+          : 'ستصلك التنبيهات أثناء فتح التطبيق.',
         tag: `enable_${Date.now()}`,
         section: 'overview',
       });
@@ -2534,21 +2777,70 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     };
     setNotificationPrefs(next);
     saveNotificationPrefs(next);
+    void syncNotificationPrefsToServer({
+      memberId: stateRef.current.activeMemberId,
+      prefs: next,
+    });
   };
 
-  const sendTestNotification = async (): Promise<void> => {
+  const sendTestNotification = async (options?: {
+    delaySec?: number;
+  }): Promise<{ ok: boolean; scheduled?: boolean; delaySec?: number; error?: string }> => {
+    const delaySec = options?.delaySec ?? 0;
     const perm = getNotificationPermissionState();
     setNotificationPermission(perm);
+
     if (perm === 'default') {
-      await enableBrowserNotifications();
-      return;
+      const nextPerm = await enableBrowserNotifications();
+      if (nextPerm !== 'granted') {
+        return { ok: false, error: 'يرجى السماح بالإشعارات أولاً.' };
+      }
+    } else if (perm === 'denied') {
+      return {
+        ok: false,
+        error: 'الإشعارات مرفوضة من إعدادات المتصفح أو الهاتف، فعّلها من إعدادات الموقع.',
+      };
     }
-    pushClubNotification({
-      title: 'اختبار تنبيهات El Coach App',
-      body: `التنبيهات جاهزة لحساب ${activeMember.name}.`,
-      tag: `test_${Date.now()}`,
-      section: 'comms',
+
+    if (!pushSubscribed) {
+      const subRes = await subscribeDeviceToWebPush({
+        memberId: stateRef.current.activeMemberId,
+        prefs: { ...notificationPrefsRef.current, enabled: true },
+      });
+      setPushSubscribed(subRes.subscribed);
+      if (!subRes.ok) {
+        setPushStatusError(subRes.error ?? null);
+        if (delaySec > 0) {
+          return { ok: false, error: subRes.error };
+        }
+      }
+    }
+
+    const activeName =
+      stateRef.current.members.find((m) => m.id === stateRef.current.activeMemberId)?.name ??
+      'عضو';
+    const serverRes = await requestServerTestPush({
+      memberId: stateRef.current.activeMemberId,
+      memberName: activeName,
+      delaySec,
     });
+
+    if (serverRes.ok) {
+      setPushStatusError(null);
+      return serverRes;
+    }
+
+    if (delaySec === 0) {
+      pushClubNotification({
+        title: 'اختبار تنبيهات El Coach App',
+        body: `التنبيهات جاهزة لحساب ${activeName}.`,
+        tag: `test_${Date.now()}`,
+        section: 'comms',
+      });
+      return { ok: true, scheduled: false };
+    }
+
+    return { ok: false, error: serverRes.error };
   };
 
   const openMemberProfile = (memberId: MemberId) => {
@@ -2641,6 +2933,10 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         consumeWebRtcSignal,
         notificationPrefs,
         notificationPermission,
+        pushSubscribed,
+        pushSupported,
+        pushNeedsIosInstall,
+        pushStatusError,
         activeToasts,
         dismissToast,
         enableBrowserNotifications,

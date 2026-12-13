@@ -25,7 +25,7 @@ import { MemberAvatar } from './components/common/MemberAvatar';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { PWAInstallButton } from './components/common/PWAInstallButton';
 import { OverviewSection } from './components/overview/OverviewSection';
-import { ProfileModal } from './components/profile/ProfileModal';
+import { ProfileModal, type ProfileTab } from './components/profile/ProfileModal';
 import { SectionSkeleton } from './components/ui/StudioPrimitives';
 import { useTheme, type AppTheme } from './hooks/useTheme';
 import { ClubProvider, useClub } from './store/ClubContext';
@@ -139,23 +139,34 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
     openMemberProfile,
     activeToasts,
     dismissToast,
+    pushSubscribed,
   } = useClub();
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileModalMemberId, setProfileModalMemberId] = useState<MemberId>(
     activeMember.id
   );
+  const [profileModalTab, setProfileModalTab] = useState<ProfileTab>('info');
 
-  const openSettingsModal = (memberId: MemberId = activeMember.id) => {
+  const openSettingsModal = (
+    memberId: MemberId = activeMember.id,
+    tab: ProfileTab = 'info'
+  ) => {
     setProfileModalMemberId(memberId);
+    setProfileModalTab(tab);
     setShowProfileModal(true);
   };
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const handleSwMessage = (event: MessageEvent) => {
-      const payload = event.data as { type?: string; section?: NavSection } | null;
-      if (payload?.type === 'EL_COACH_NOTIFY_CLICK' && payload.section) {
-        setActiveSection(payload.section);
+      const payload = event.data as {
+        type?: string;
+        section?: NavSection;
+        data?: { section?: NavSection };
+      } | null;
+      const targetSection = payload?.section ?? payload?.data?.section;
+      if (payload?.type === 'EL_COACH_NOTIFY_CLICK' && targetSection) {
+        setActiveSection(targetSection);
       }
     };
     navigator.serviceWorker.addEventListener('message', handleSwMessage);
@@ -228,6 +239,26 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
           <div className="hidden xl:flex items-center">
             <PWAInstallButton compact />
           </div>
+
+          <button
+            type="button"
+            onClick={() => openSettingsModal(activeMember.id, 'badges')}
+            aria-label="إعدادات إشعارات الهاتف"
+            title={
+              pushSubscribed
+                ? 'إشعارات الخلفية مفعّلة'
+                : 'تفعيل إشعارات الهاتف (خارج التطبيق)'
+            }
+            className="relative w-10 h-10 lg:w-9 lg:h-9 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
+          >
+            <Bell className="w-4 h-4 text-[var(--text-secondary)]" />
+            <span
+              aria-hidden="true"
+              className={`absolute top-2 right-2 w-2 h-2 rounded-full ring-2 ring-[var(--bg-surface)] ${
+                pushSubscribed ? 'bg-[var(--accent-primary)]' : 'bg-[var(--gold)]'
+              }`}
+            />
+          </button>
 
           <button
             type="button"
@@ -366,6 +397,7 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
         open={showProfileModal}
         onClose={() => setShowProfileModal(false)}
         initialMemberId={profileModalMemberId}
+        initialTab={profileModalTab}
         theme={theme}
         onToggleTheme={onToggleTheme}
       />

@@ -28,15 +28,16 @@ import { BadgesGrid } from '../common/BadgesGrid';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { SegmentedControl } from '../ui/StudioPrimitives';
 
+export type ProfileTab = 'info' | 'badges' | 'security_sync';
+
 interface ProfileModalProps {
   open: boolean;
   onClose: () => void;
   initialMemberId?: MemberId;
+  initialTab?: ProfileTab;
   theme?: AppTheme;
   onToggleTheme?: () => void;
 }
-
-type ProfileTab = 'info' | 'badges' | 'security_sync';
 
 const PRESET_AVATARS = [
   {
@@ -61,6 +62,7 @@ export function ProfileModal({
   open,
   onClose,
   initialMemberId,
+  initialTab = 'info',
 }: ProfileModalProps) {
   const {
     members,
@@ -80,12 +82,16 @@ export function ProfileModal({
     badgesByMember,
     notificationPrefs,
     notificationPermission,
+    pushSubscribed,
+    pushSupported,
+    pushNeedsIosInstall,
+    pushStatusError,
     enableBrowserNotifications,
     updateNotificationPrefs,
     sendTestNotification,
   } = useClub();
 
-  const [tab, setTab] = useState<ProfileTab>('info');
+  const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [editingMemberId, setEditingMemberId] = useState<MemberId>(
     initialMemberId ?? activeMember.id
   );
@@ -116,6 +122,8 @@ export function ProfileModal({
   const [googleLinking, setGoogleLinking] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [testingNotify, setTestingNotify] = useState(false);
+  const [enablingNotify, setEnablingNotify] = useState(false);
+  const [notifyFeedback, setNotifyFeedback] = useState<string | null>(null);
 
   const syncDraftsFromMember = (targetId: MemberId) => {
     const m = members.find((item) => item.id === targetId) ?? activeMember;
@@ -133,7 +141,7 @@ export function ProfileModal({
   useEffect(() => {
     if (open) {
       const targetId = initialMemberId ?? activeMember.id;
-      setTab('info');
+      setTab(initialTab);
       setEditingMemberId(targetId);
       syncDraftsFromMember(targetId);
       setCurrentPasscode('');
@@ -143,10 +151,11 @@ export function ProfileModal({
       setPassError(null);
       setPassSaved(false);
       setGoogleError(null);
+      setNotifyFeedback(null);
       clearCloudAuthError();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, activeMember.id, initialMemberId]);
+  }, [open, activeMember.id, initialMemberId, initialTab]);
 
   const handleSelectEditingMember = (memberId: MemberId) => {
     setEditingMemberId(memberId);
@@ -271,8 +280,8 @@ export function ProfileModal({
           onChange={setTab}
           options={[
             { id: 'info', label: 'المعلومات', icon: User },
-            { id: 'badges', label: 'الأوسمة', icon: Award },
-            { id: 'security_sync', label: 'الأمان والمزامنة', icon: KeyRound },
+            { id: 'badges', label: 'التنبيهات', icon: Bell },
+            { id: 'security_sync', label: 'الأمان', icon: KeyRound },
           ]}
         />
 
@@ -576,6 +585,191 @@ export function ProfileModal({
 
         {tab === 'badges' && (
           <div className="space-y-4">
+            {/* Background Push Notifications Panel */}
+            <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-[16px] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                  <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <span>تنبيهات الهاتف (خارج التطبيق)</span>
+                </div>
+                <span
+                  className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                    pushSubscribed && notificationPermission === 'granted'
+                      ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                      : notificationPermission === 'denied'
+                        ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                        : pushNeedsIosInstall
+                          ? 'bg-[var(--gold-soft)] text-[var(--gold)]'
+                          : 'bg-[var(--bg-chip)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  {pushSubscribed && notificationPermission === 'granted'
+                    ? 'متصل خارج التطبيق'
+                    : pushNeedsIosInstall
+                      ? 'يتطلب تثبيت التطبيق'
+                      : notificationPermission === 'denied'
+                        ? 'مرفوض من المتصفح'
+                        : notificationPermission === 'granted'
+                          ? 'مفعّل محلياً'
+                          : 'بانتظار التفعيل'}
+                </span>
+              </div>
+
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                تصلك إشعارات الرسائل، المنشورات، الصور الفورية والمكالمات على شاشة الهاتف حتى عند الخروج من التطبيق أو قفل الشاشة.
+              </p>
+
+              {notificationPermission === 'denied' && (
+                <div className="rounded-[12px] bg-[var(--danger-soft)] border border-[var(--danger-border)] p-3 text-xs text-[var(--danger)] space-y-1 leading-relaxed">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>الإشعارات محظورة من المتصفح</span>
+                  </div>
+                  <p className="text-[var(--text-secondary)]">
+                    لتفعيل إشعارات الخلفية، افتح إعدادات الموقع من شريط العنوان (أيقونة القفل/الإعدادات) أو إعدادات الهاتف ← الإشعارات ← السماح، ثم حدّث التطبيق.
+                  </p>
+                </div>
+              )}
+
+              {pushNeedsIosInstall && (
+                <div className="rounded-[12px] bg-[var(--gold-soft)] border border-[var(--gold-border)] p-3 text-xs text-[var(--text-primary)] space-y-1 leading-relaxed">
+                  <div className="font-bold flex items-center gap-1.5 text-[var(--gold)]">
+                    <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                    <span>مطلوب لأجهزة iPhone / iPad</span>
+                  </div>
+                  <p className="text-[var(--text-secondary)]">
+                    اضغط زر <strong>المشاركة (Share)</strong> في Safari ثم اختر <strong>إضافة إلى الشاشة الرئيسية (Add to Home Screen)</strong>، وبعدها افتح التطبيق من أيقونته لتفعيل إشعارات الخلفية.
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                {[
+                  { key: 'notifyChat' as const, label: 'الرسائل والصوتيات' },
+                  { key: 'notifyPosts' as const, label: 'المنشورات والتعليقات' },
+                  { key: 'notifySnaps' as const, label: 'اللحظات الفورية' },
+                  { key: 'notifyUn' as const, label: 'قرارات الأمم المتحدة' },
+                  { key: 'notifyCalls' as const, label: 'المكالمات الصوتية والمرئية' },
+                ].map((item) => {
+                  const checked =
+                    item.key === 'notifyPosts'
+                      ? (notificationPrefs.notifyPosts ?? true)
+                      : notificationPrefs[item.key];
+                  return (
+                    <label
+                      key={item.key}
+                      className="min-h-[44px] px-3 py-2 rounded-[12px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="text-xs text-[var(--text-secondary)]">
+                        {item.label}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          updateNotificationPrefs({ [item.key]: e.target.checked })
+                        }
+                        className="accent-[var(--accent-primary)] w-4 h-4 shrink-0"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+
+              {(pushStatusError || notifyFeedback) && (
+                <div
+                  role={pushStatusError ? 'alert' : 'status'}
+                  className={`rounded-[12px] border px-3 py-2 text-xs flex items-start gap-2 leading-relaxed ${
+                    pushStatusError
+                      ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
+                      : 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
+                  }`}
+                >
+                  {pushStatusError ? (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{pushStatusError ?? notifyFeedback}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {(!pushSubscribed || notificationPermission !== 'granted') &&
+                  notificationPermission !== 'denied' &&
+                  (pushSupported || pushNeedsIosInstall) && (
+                    <button
+                      type="button"
+                      disabled={enablingNotify}
+                      onClick={async () => {
+                        setEnablingNotify(true);
+                        setNotifyFeedback(null);
+                        try {
+                          const perm = await enableBrowserNotifications();
+                          if (perm === 'granted') {
+                            setNotifyFeedback('تم ربط الجهاز بإشعارات الخلفية بنجاح.');
+                          }
+                        } finally {
+                          setEnablingNotify(false);
+                        }
+                      }}
+                      className="btn-cta-emerald min-h-[44px] px-3.5 rounded-[12px] text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <BellRing className="w-4 h-4" />
+                      <span>
+                        {enablingNotify ? 'جاري التفعيل...' : 'تفعيل إشعارات الخلفية'}
+                      </span>
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  disabled={testingNotify}
+                  onClick={async () => {
+                    setTestingNotify(true);
+                    setNotifyFeedback(null);
+                    try {
+                      const res = await sendTestNotification({ delaySec: 0 });
+                      if (res.ok) {
+                        setNotifyFeedback('تم إرسال الإشعار التجريبي الآن.');
+                      } else if (res.error) {
+                        setNotifyFeedback(null);
+                      }
+                    } finally {
+                      setTestingNotify(false);
+                    }
+                  }}
+                  className="btn-surface-pill min-h-[44px] px-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <span>{testingNotify ? 'جاري الإرسال...' : 'تنبيه فوري'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={testingNotify}
+                  onClick={async () => {
+                    setTestingNotify(true);
+                    setNotifyFeedback(null);
+                    try {
+                      const res = await sendTestNotification({ delaySec: 5 });
+                      if (res.ok && res.scheduled) {
+                        setNotifyFeedback(
+                          'مجدول! اخرج من التطبيق أو اقفل الشاشة الآن — سيصلك الإشعار خلال 5 ثوانٍ.'
+                        );
+                      }
+                    } finally {
+                      setTestingNotify(false);
+                    }
+                  }}
+                  className="btn-surface-pill min-h-[44px] px-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Smartphone className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <span>اختبار خارج التطبيق (5 ثوانٍ)</span>
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-3 gap-2">
               {members.map((m) => {
                 const selected = m.id === editingMemberId;
@@ -603,93 +797,6 @@ export function ProfileModal({
             </div>
 
             <BadgesGrid badges={badgesByMember[editingMemberId] ?? []} />
-
-            {/* Push Notifications Panel */}
-            <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-[16px] p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
-                  <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
-                  <span>تنبيهات الهاتف</span>
-                </div>
-                <span
-                  className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                    notificationPermission === 'granted'
-                      ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                      : notificationPermission === 'denied'
-                        ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                        : 'bg-[var(--bg-chip)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  {notificationPermission === 'granted'
-                    ? 'مفعّل'
-                    : notificationPermission === 'denied'
-                      ? 'مرفوض'
-                      : notificationPermission === 'unsupported'
-                        ? 'داخل التطبيق'
-                        : 'بانتظار التفعيل'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                {[
-                  { key: 'notifyUn' as const, label: 'قرارات الأمم المتحدة' },
-                  { key: 'notifySnaps' as const, label: 'اللحظات الفورية' },
-                  { key: 'notifyChat' as const, label: 'الرسائل والصوتيات' },
-                  { key: 'notifyCalls' as const, label: 'المكالمات الصوتية' },
-                ].map((item) => {
-                  const checked = notificationPrefs[item.key];
-                  return (
-                    <label
-                      key={item.key}
-                      className="min-h-[44px] px-3 py-2 rounded-[12px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 cursor-pointer"
-                    >
-                      <span className="text-xs text-[var(--text-secondary)]">
-                        {item.label}
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          updateNotificationPrefs({ [item.key]: e.target.checked })
-                        }
-                        className="accent-[var(--accent-primary)] w-4 h-4 shrink-0"
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {notificationPermission !== 'granted' &&
-                  notificationPermission !== 'unsupported' && (
-                    <button
-                      type="button"
-                      onClick={() => void enableBrowserNotifications()}
-                      className="btn-cta-emerald min-h-[44px] px-3.5 rounded-[12px] text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <BellRing className="w-4 h-4" />
-                      <span>تفعيل الإشعارات</span>
-                    </button>
-                  )}
-
-                <button
-                  type="button"
-                  disabled={testingNotify}
-                  onClick={async () => {
-                    setTestingNotify(true);
-                    try {
-                      await sendTestNotification();
-                    } finally {
-                      setTestingNotify(false);
-                    }
-                  }}
-                  className="btn-surface-pill min-h-[44px] px-3.5 rounded-[12px] text-xs font-semibold flex items-center gap-1.5"
-                >
-                  <Bell className="w-4 h-4 text-[var(--accent-primary)]" />
-                  <span>{testingNotify ? 'جاري الإرسال...' : 'تنبيه تجريبي'}</span>
-                </button>
-              </div>
-            </div>
           </div>
         )}
 

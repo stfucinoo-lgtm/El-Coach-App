@@ -300,6 +300,7 @@ export interface CallSignal {
 export interface NotificationPrefs {
   enabled: boolean;
   notifyChat: boolean;
+  notifyPosts?: boolean;
   notifyUn: boolean;
   notifySnaps: boolean;
   notifyCalls: boolean;
