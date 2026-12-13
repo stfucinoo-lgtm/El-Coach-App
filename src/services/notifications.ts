@@ -27,7 +27,70 @@ export interface PushSyncResult {
   ok: boolean;
   subscribed: boolean;
   endpoint?: string | null;
+  requiresCloudAuth?: boolean;
   error?: string;
+}
+
+let sharedAudioCtx: AudioContext | null = null;
+
+function getNotificationAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  if (!sharedAudioCtx) {
+    try {
+      sharedAudioCtx = new Ctor();
+    } catch {
+      return null;
+    }
+  }
+  return sharedAudioCtx;
+}
+
+export function unlockNotificationAudio(): void {
+  const ctx = getNotificationAudioContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
+    void ctx.resume().catch(() => undefined);
+  }
+}
+
+export function playNotificationChime(urgent = false): void {
+  if (typeof window === 'undefined') return;
+  if ('vibrate' in navigator) {
+    try {
+      navigator.vibrate(urgent ? [220, 90, 220, 90, 280] : [160, 70, 160]);
+    } catch {
+      // ignore vibration block
+    }
+  }
+  const ctx = getNotificationAudioContext();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
+    void ctx.resume().catch(() => undefined);
+  }
+  try {
+    const now = ctx.currentTime;
+    const notes = urgent ? [660, 880, 1046.5] : [659.25, 880];
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.11;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.26);
+    });
+  } catch {
+    // ignore Web Audio autoplay/device restrictions
+  }
 }
 
 export function getNotificationPermissionState(): BrowserPermissionState {
@@ -193,22 +256,40 @@ export async function subscribeDeviceToWebPush(params: {
   }
 
   try {
-    const cfgRes = await fetch('/api/push/config', { credentials: 'same-origin' });
+    const authHeaders = await buildPushAuthHeaders(params.memberId);
+    const cfgRes = await fetch('/api/push/config', {
+      credentials: 'same-origin',
+      headers: authHeaders,
+    });
     const ct = cfgRes.headers.get('content-type') || '';
     if (!cfgRes.ok || !ct.includes('application/json')) {
       return {
         ok: false,
         subscribed: false,
-        error: 'خادم الإشعارات غير متاح في هذه النسخة الساكنة.',
+        error: 'خادم الإشعارات غير متاح في هذه النسخة الساكنة. يرجى تحديث/إعادة نشر النسخة.',
       };
     }
 
-    const cfg = (await cfgRes.json()) as { configured?: boolean; publicKey?: string };
+    const cfg = (await cfgRes.json()) as {
+      configured?: boolean;
+      requiresCloudAuth?: boolean;
+      publicKey?: string | null;
+      error?: string;
+    };
+    if (cfg.requiresCloudAuth) {
+      return {
+        ok: false,
+        subscribed: false,
+        requiresCloudAuth: true,
+        error:
+          'لتفعيل إشعارات الخلفية خارج التطبيق، اربط حساب Google (المزامنة السحابية) أولاً.',
+      };
+    }
     if (!cfg.publicKey) {
       return {
         ok: false,
         subscribed: false,
-        error: 'تعذر الحصول على مفتاح الإشعارات العام من الخادم.',
+        error: cfg.error || 'تعذر الحصول على مفتاح الإشعارات العام من الخادم.',
       };
     }
 
@@ -350,6 +431,7 @@ export async function requestServerTestPush(params: {
     const res = await fetch('/api/push/test', {
       method: 'POST',
       credentials: 'same-origin',
+      keepalive: true,
       headers,
       body: JSON.stringify({
         memberId: params.memberId,
@@ -360,7 +442,10 @@ export async function requestServerTestPush(params: {
     });
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('application/json')) {
-      return { ok: false, error: 'الخادم الخلفي للإشعارات غير متاح.' };
+      return {
+        ok: false,
+        error: 'خادم الإشعارات غير متاح في هذه النسخة — أعد نشر/تحديث التطبيق لتفعيل إشعارات الخلفية.',
+      };
     }
     const data = (await res.json()) as {
       ok?: boolean;
@@ -401,6 +486,7 @@ export async function triggerSystemNotification(params: {
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag: params.tag,
+    silent: false,
     dir: 'rtl',
     lang: 'ar',
     data: { url: `/?section=${encodeURIComponent(params.section)}`, section: params.section },

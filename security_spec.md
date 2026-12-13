@@ -11,6 +11,7 @@
 8. No oversized base64 blobs (> 240KB) or non-image `data:` payloads (e.g. `data:text/html`) may be stored in Firestore image URLs.
 9. Voice notes in `/messages` only accept `data:audio/(webm|ogg|mp4|mpeg|wav|aac)` payloads `<= 240KB`, and quick polls only allow 2–4 options with bounded vote arrays (`<= 3` members).
 10. WebRTC signaling (`callPeers` / `callSignals`) is restricted exclusively to verified club members (`isClubMember`) with bounded payload size (`<= 16KB`).
+11. Web Push metadata (`pushMeta`) denies blanket listing (`allow list: if false`) and restricts `metaId` to `'vapid_v1'` with immutable key material for non-admins; `pushDevices` requires `https://` endpoints and verified club membership (`isClubMember`).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 1. **Unauthenticated Read/Write**: `auth = null` attempting `get/write` on `/clubs/el-coach-main/squadSeats/rashid` -> `PERMISSION_DENIED`.

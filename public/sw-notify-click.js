@@ -49,6 +49,7 @@ self.addEventListener('push', function (event) {
     badge: '/pwa-192x192.png',
     tag: payload.tag || 'el_coach_' + section,
     renotify: true,
+    silent: false,
     requireInteraction: isUrgent,
     vibrate: isUrgent ? [240, 120, 240, 120, 320] : [180, 90, 180],
     timestamp: Date.now(),

@@ -213,3 +213,67 @@ test('verifyFirebaseIdTokenJwt validates RS256 signature, issuer, audience, and 
     null
   );
 });
+
+import {
+  firestoreRestUrl,
+  fromFirestorePushDeviceDoc,
+  fromFirestorePushMetaDoc,
+  pushDeviceDocId,
+  toFirestorePushDeviceFields,
+  toFirestorePushMetaFields,
+} from './pushLogic.ts';
+
+test('Firestore REST push helpers generate safe doc IDs and round-trip PushMetaDoc & PushDeviceDoc cleanly', () => {
+  const ep = 'https://web.push.apple.com/QABCD_1234567890';
+  const docId = pushDeviceDocId(ep);
+  assert.match(docId, /^pd_[0-9a-f]{24}$/);
+  assert.equal(pushDeviceDocId(ep), docId);
+
+  const url = firestoreRestUrl('proj-1', 'db-1', '/clubs/el-coach-main/pushMeta/vapid_v1');
+  assert.equal(
+    url,
+    'https://firestore.googleapis.com/v1/projects/proj-1/databases/db-1/documents/clubs/el-coach-main/pushMeta/vapid_v1'
+  );
+
+  const metaFields = toFirestorePushMetaFields({
+    clubId: 'el-coach-main',
+    id: 'vapid_v1',
+    publicKey: 'BPubKeyExample1234567890',
+    privateKey: 'PrivKeyExample1234567890',
+    authorId: 'uid_admin_1',
+  });
+  assert.deepEqual(fromFirestorePushMetaDoc({ fields: metaFields }), {
+    publicKey: 'BPubKeyExample1234567890',
+    privateKey: 'PrivKeyExample1234567890',
+  });
+
+  const devFields = toFirestorePushDeviceFields({
+    clubId: 'el-coach-main',
+    deviceId: docId,
+    memberId: 'fahad',
+    authorId: 'uid_fahad',
+    sub: {
+      endpoint: ep,
+      expirationTime: null,
+      keys: {
+        p256dh: 'BO7kG_3r8s9t0u1v2w3x4y5z6A7B8C9D0E1F2G3H4I5J',
+        auth: 'k9LmNoPqRsTuVwXy',
+      },
+    },
+    prefs: normalizeNotificationPrefs({ enabled: true, notifyChat: true, notifyCalls: false }),
+    deviceLabel: 'iPhone PWA',
+    createdAtMs: 1700000000000,
+    updatedAtMs: 1700000500000,
+  });
+
+  const decoded = fromFirestorePushDeviceDoc({ fields: devFields });
+  assert.ok(decoded);
+  assert.equal(decoded.id, docId);
+  assert.equal(decoded.memberId, 'fahad');
+  assert.equal(decoded.endpoint, ep);
+  assert.equal(decoded.prefs.enabled, true);
+  assert.equal(decoded.prefs.notifyCalls, false);
+  assert.equal(decoded.deviceLabel, 'iPhone PWA');
+  assert.equal(decoded.createdAtMs, 1700000000000);
+  assert.equal(decoded.updatedAtMs, 1700000500000);
+});

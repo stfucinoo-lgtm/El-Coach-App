@@ -376,6 +376,51 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["clubId", "id", "postId", "authorSeatId", "authorId", "text", "imageUrl", "createdLabel", "likes", "dislikes", "createdAt", "updatedAt"]
+    },
+    "PushMetaDoc": {
+      "title": "PushMetaDoc",
+      "description": "Shared VAPID Web Push keypair for background push delivery.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "enum": ["vapid_v1"] },
+        "publicKey": { "type": "string", "minLength": 60, "maxLength": 160 },
+        "privateKey": { "type": "string", "minLength": 32, "maxLength": 160 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "publicKey", "privateKey", "authorId", "createdAt", "updatedAt"]
+    },
+    "PushDeviceDoc": {
+      "title": "PushDeviceDoc",
+      "description": "Registered member phone/PWA Web Push subscription and per-category preferences.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "endpoint": { "type": "string", "minLength": 16, "maxLength": 1024 },
+        "p256dh": { "type": "string", "minLength": 20, "maxLength": 256 },
+        "authKey": { "type": "string", "minLength": 12, "maxLength": 256 },
+        "deviceLabel": { "type": "string", "maxLength": 80 },
+        "prefsEnabled": { "type": "boolean" },
+        "notifyChat": { "type": "boolean" },
+        "notifyPosts": { "type": "boolean" },
+        "notifyUn": { "type": "boolean" },
+        "notifySnaps": { "type": "boolean" },
+        "notifyCalls": { "type": "boolean" },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clubId", "id", "memberId", "authorId", "endpoint", "p256dh", "authKey",
+        "deviceLabel", "prefsEnabled", "notifyChat", "notifyPosts", "notifyUn",
+        "notifySnaps", "notifyCalls", "createdAtMs", "updatedAtMs", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -450,6 +495,14 @@
     "/clubs/{clubId}/postComments/{commentId}": {
       "schema": { "$ref": "#/entities/PostCommentDoc" },
       "description": "Comments (text + optional image) and like/dislike reactions on squad posts."
+    },
+    "/clubs/{clubId}/pushMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/PushMetaDoc" },
+      "description": "Shared VAPID Web Push keypair for background notification delivery."
+    },
+    "/clubs/{clubId}/pushDevices/{deviceId}": {
+      "schema": { "$ref": "#/entities/PushDeviceDoc" },
+      "description": "Registered member Web Push device endpoints and notification preferences."
     }
   }
 }

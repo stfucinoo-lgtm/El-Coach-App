@@ -679,20 +679,46 @@ export function ProfileModal({
               {(pushStatusError || notifyFeedback) && (
                 <div
                   role={pushStatusError ? 'alert' : 'status'}
-                  className={`rounded-[12px] border px-3 py-2 text-xs flex items-start gap-2 leading-relaxed ${
+                  className={`rounded-[12px] border px-3 py-2 text-xs flex flex-col gap-2 leading-relaxed ${
                     pushStatusError
                       ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
                       : 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
                   }`}
                 >
-                  {pushStatusError ? (
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  ) : (
-                    <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div className="flex items-start gap-2">
+                    {pushStatusError ? (
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    ) : (
+                      <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                    )}
+                    <span>{pushStatusError ?? notifyFeedback}</span>
+                  </div>
+                  {pushStatusError && !cloudConnected && pushStatusError.includes('Google') && (
+                    <button
+                      type="button"
+                      disabled={googleLinking}
+                      onClick={async () => {
+                        setGoogleLinking(true);
+                        try {
+                          const gRes = await loginWithGoogle(activeMember.id);
+                          if (gRes.ok) {
+                            await enableBrowserNotifications();
+                          }
+                        } finally {
+                          setGoogleLinking(false);
+                        }
+                      }}
+                      className="self-start btn-surface-pill min-h-[36px] px-3 rounded-[10px] text-xs font-bold text-[var(--text-primary)]"
+                    >
+                      {googleLinking ? 'جاري ربط Google...' : 'ربط Google الآن'}
+                    </button>
                   )}
-                  <span>{pushStatusError ?? notifyFeedback}</span>
                 </div>
               )}
+
+              <p className="text-[11px] text-[var(--text-faint)] leading-relaxed">
+                لظهور الصوت على iPhone: أوقف وضع التركيز / عدم الإزعاج (🌙) والوضع الصامت الجانبي؛ تنبيهات الخلفية تصلك بصوت عند الخروج من التطبيق.
+              </p>
 
               <div className="flex flex-wrap items-center gap-2">
                 {(!pushSubscribed || notificationPermission !== 'granted') &&
@@ -750,13 +776,19 @@ export function ProfileModal({
                   disabled={testingNotify}
                   onClick={async () => {
                     setTestingNotify(true);
-                    setNotifyFeedback(null);
+                    setNotifyFeedback(
+                      'بدء العد التنازلي (5 ثوانٍ)... اخرج من التطبيق أو اقفل الشاشة الآن ليصلك الإشعار!'
+                    );
                     try {
                       const res = await sendTestNotification({ delaySec: 5 });
-                      if (res.ok && res.scheduled) {
+                      if (res.ok) {
                         setNotifyFeedback(
-                          'مجدول! اخرج من التطبيق أو اقفل الشاشة الآن — سيصلك الإشعار خلال 5 ثوانٍ.'
+                          res.scheduled
+                            ? 'مجدول! اخرج من التطبيق أو اقفل الشاشة الآن — سيصلك الإشعار خلال 5 ثوانٍ.'
+                            : 'تم إرسال إشعار الخلفية بنجاح!'
                         );
+                      } else {
+                        setNotifyFeedback(null);
                       }
                     } finally {
                       setTestingNotify(false);

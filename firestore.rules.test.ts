@@ -156,4 +156,14 @@ describe('Firestore Rules & Dirty Dozen Adversarial Audit', () => {
     assert.match(rulesSource, /affectedKeys\(\)\.hasOnly\(\['poll', 'updatedAt'\]\)/);
     assert.match(rulesSource, /allow update: if false;/); // callSignals are immutable once created
   });
+
+  it('validates Web Push pushMeta and pushDevices rules (strict https, no list leak, verified club member gate)', () => {
+    assert.match(rulesSource, /function isValidPushMeta\(data, clubId, metaId\)/);
+    assert.match(rulesSource, /function isValidPushDevice\(data, clubId, deviceId\)/);
+    assert.match(rulesSource, /match \/pushMeta\/\{metaId\}/);
+    assert.match(rulesSource, /match \/pushDevices\/\{deviceId\}/);
+    assert.match(rulesSource, /metaId == 'vapid_v1'/);
+    assert.ok(rulesSource.includes("data.endpoint.matches('^https://[^\\\\s]+$')"));
+    assert.match(rulesSource, /allow list: if false;/);
+  });
 });

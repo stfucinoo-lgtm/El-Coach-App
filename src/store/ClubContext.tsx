@@ -92,12 +92,14 @@ import {
   isStandalonePwa,
   isWebPushSupported,
   loadNotificationPrefs,
+  playNotificationChime,
   requestBrowserNotificationPermission,
   requestServerTestPush,
   saveNotificationPrefs,
   subscribeDeviceToWebPush,
   syncNotificationPrefsToServer,
   triggerSystemNotification,
+  unlockNotificationAudio,
   type BrowserPermissionState,
   type ClubToastNotification,
 } from '../services/notifications';
@@ -476,6 +478,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     body: string;
     tag: string;
     section: NavSection;
+    urgent?: boolean;
   }) => {
     const toast: ClubToastNotification = {
       id: `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -489,6 +492,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       setActiveToasts((prev) => prev.filter((t) => t.id !== toast.id));
     }, 6500);
     if (notificationPrefsRef.current.enabled) {
+      playNotificationChime(Boolean(params.urgent || params.section === 'comms'));
       void triggerSystemNotification(params);
     }
   };
@@ -913,7 +917,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [authenticated, state.activeMemberId]);
+  }, [authenticated, cloudConnected, state.activeMemberId]);
 
   const activeMember = useMemo(
     () => state.members.find((m) => m.id === state.activeMemberId) ?? state.members[0],
@@ -2732,6 +2736,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   };
 
   const enableBrowserNotifications = async (): Promise<BrowserPermissionState> => {
+    unlockNotificationAudio();
     setPushStatusError(null);
     if (isAppleMobileDevice() && !isStandalonePwa()) {
       setPushStatusError(
@@ -2786,6 +2791,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const sendTestNotification = async (options?: {
     delaySec?: number;
   }): Promise<{ ok: boolean; scheduled?: boolean; delaySec?: number; error?: string }> => {
+    unlockNotificationAudio();
     const delaySec = options?.delaySec ?? 0;
     const perm = getNotificationPermissionState();
     setNotificationPermission(perm);

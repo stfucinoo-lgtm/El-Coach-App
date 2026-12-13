@@ -32,6 +32,15 @@ import {
   type PushDispatchPayload,
   type StoredPushSubscription,
 } from './src/server/pushLogic.ts';
+import {
+  deleteClubPushDeviceInFirestore,
+  ensureClubVapidKeysFromFirestore,
+  listClubPushDevicesFromFirestore,
+  updateClubPushDevicePrefsInFirestore,
+  upsertClubPushDeviceInFirestore,
+  verifyFirebaseBearerToken,
+  type VerifiedCallerToken,
+} from './src/server/firestorePushStore.ts';
 
 dotenv.config();
 
@@ -222,48 +231,78 @@ function ensureVapidKeysConfigured(): ServerVapidKeys {
   return keys;
 }
 
-async function resolvePushAuthMember(req: Request): Promise<MemberId | null> {
+async function resolveVapidKeys(callerToken?: VerifiedCallerToken | null): Promise<ServerVapidKeys> {
+  if (callerToken) {
+    try {
+      const cloudKeys = await ensureClubVapidKeysFromFirestore(
+        callerToken.idToken,
+        callerToken.uid
+      );
+      const store = loadStore();
+      if (
+        !store.vapidKeys ||
+        store.vapidKeys.publicKey !== cloudKeys.publicKey ||
+        store.vapidKeys.privateKey !== cloudKeys.privateKey
+      ) {
+        saveStore({ ...store, vapidKeys: cloudKeys });
+      }
+      const subject = (process.env.VAPID_SUBJECT || 'mailto:admin@elcoach.app').trim();
+      webpush.setVapidDetails(subject, cloudKeys.publicKey, cloudKeys.privateKey);
+      return cloudKeys;
+    } catch {
+      // Fallback cleanly to local/env VAPID keys if Firestore is unreachable
+    }
+  }
+  return ensureVapidKeysConfigured();
+}
+
+function mergePushSubscriptionsByEndpoint(
+  primary: StoredPushSubscription[],
+  secondary: StoredPushSubscription[]
+): StoredPushSubscription[] {
+  const map = new Map<string, StoredPushSubscription>();
+  for (const sub of secondary) {
+    map.set(sub.endpoint, sub);
+  }
+  for (const sub of primary) {
+    const existing = map.get(sub.endpoint);
+    if (!existing || sub.updatedAtMs >= existing.updatedAtMs) {
+      map.set(sub.endpoint, sub);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+}
+
+async function resolvePushAuthContext(req: Request): Promise<{
+  memberId: MemberId;
+  cloudToken: VerifiedCallerToken | null;
+} | null> {
+  const cloudToken = await verifyFirebaseBearerToken(req.get('Authorization'));
   const cookieSession = getAuthenticatedSession(req);
   if (cookieSession) {
-    return cookieSession.memberId;
+    return { memberId: cookieSession.memberId, cloudToken };
   }
 
-  const authHeader = req.get('Authorization') || '';
-  if (!authHeader.startsWith('Bearer ')) {
-    return null;
+  if (!cloudToken) return null;
+  const candidateMember =
+    (req.body && typeof req.body === 'object' ? (req.body as { memberId?: unknown }).memberId : undefined) ??
+    req.get('X-Member-Id');
+  if (isValidMemberId(candidateMember)) {
+    return { memberId: candidateMember, cloudToken };
   }
-  const idToken = authHeader.slice(7).trim();
-  if (!idToken) return null;
-
-  try {
-    const certs = await getFirebasePublicCerts();
-    const verified = verifyFirebaseIdTokenJwt(idToken, {
-      projectId: FIREBASE_PROJECT_ID,
-      certsByKid: certs,
-    });
-    if (!verified) return null;
-
-    const candidateMember =
-      (req.body && typeof req.body === 'object' ? (req.body as { memberId?: unknown }).memberId : undefined) ??
-      req.get('X-Member-Id');
-    if (isValidMemberId(candidateMember)) {
-      return candidateMember;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 async function deliverPushToTargets(
   targets: StoredPushSubscription[],
-  payload: PushDispatchPayload
+  payload: PushDispatchPayload,
+  cloudToken?: VerifiedCallerToken | null
 ): Promise<{ sent: number; failed: number; removed: number }> {
   if (targets.length === 0) {
     return { sent: 0, failed: 0, removed: 0 };
   }
 
-  ensureVapidKeysConfigured();
+  await resolveVapidKeys(cloudToken);
   const wirePayload = JSON.stringify({
     title: payload.title,
     body: payload.body,
@@ -271,6 +310,7 @@ async function deliverPushToTargets(
     tag: payload.tag,
     category: payload.category,
     urgent: payload.urgent,
+    silent: false,
     url: `/?section=${encodeURIComponent(payload.section)}`,
   });
 
@@ -311,6 +351,13 @@ async function deliverPushToTargets(
       (s) => !expiredEndpoints.has(s.endpoint)
     );
     saveStore({ ...store, pushSubscriptions: nextSubs });
+    if (cloudToken) {
+      await Promise.all(
+        Array.from(expiredEndpoints).map((ep) =>
+          deleteClubPushDeviceInFirestore(cloudToken.idToken, ep).catch(() => false)
+        )
+      );
+    }
   }
 
   return { sent, failed, removed: expiredEndpoints.size };
@@ -582,8 +629,9 @@ async function startServer(): Promise<void> {
   });
 
   // Web Push public VAPID configuration (public key only)
-  app.get('/api/push/config', (_req, res) => {
-    const keys = ensureVapidKeysConfigured();
+  app.get('/api/push/config', async (req, res) => {
+    const cloudToken = await verifyFirebaseBearerToken(req.get('Authorization'));
+    const keys = await resolveVapidKeys(cloudToken);
     const store = loadStore();
     res.json({
       configured: true,
@@ -594,8 +642,8 @@ async function startServer(): Promise<void> {
 
   // Register or refresh a device's Web Push subscription
   app.post('/api/push/subscribe', verifyMutationCsrf, async (req, res) => {
-    const memberId = await resolvePushAuthMember(req);
-    if (!memberId) {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
       res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
       return;
     }
@@ -608,29 +656,48 @@ async function startServer(): Promise<void> {
     }
 
     const normalizedPrefs = normalizeNotificationPrefs(prefs);
+    const cleanLabel = typeof deviceLabel === 'string' ? deviceLabel : 'جهاز عضو';
     const store = loadStore();
     const nextSubs = upsertPushSubscription(store.pushSubscriptions ?? [], {
-      memberId,
+      memberId: authCtx.memberId,
       endpoint: subCheck.value.endpoint,
       expirationTime: subCheck.value.expirationTime,
       keys: subCheck.value.keys,
       prefs: normalizedPrefs,
-      deviceLabel: typeof deviceLabel === 'string' ? deviceLabel : 'جهاز عضو',
+      deviceLabel: cleanLabel,
     });
 
     saveStore({ ...store, pushSubscriptions: nextSubs });
+
+    if (authCtx.cloudToken) {
+      try {
+        await upsertClubPushDeviceInFirestore(
+          authCtx.cloudToken.idToken,
+          authCtx.cloudToken.uid,
+          {
+            memberId: authCtx.memberId,
+            sub: subCheck.value,
+            prefs: normalizedPrefs,
+            deviceLabel: cleanLabel,
+          }
+        );
+      } catch {
+        // Keep local server store active even if Firestore sync encounters transient error
+      }
+    }
+
     res.json({
       ok: true,
-      memberId,
-      devicesForMember: nextSubs.filter((s) => s.memberId === memberId).length,
+      memberId: authCtx.memberId,
+      devicesForMember: nextSubs.filter((s) => s.memberId === authCtx.memberId).length,
       totalClubDevices: nextSubs.length,
     });
   });
 
   // Sync notification category preferences for subscribed device(s)
   app.patch('/api/push/prefs', verifyMutationCsrf, async (req, res) => {
-    const memberId = await resolvePushAuthMember(req);
-    if (!memberId) {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
       res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
       return;
     }
@@ -641,7 +708,7 @@ async function startServer(): Promise<void> {
     let updated = 0;
     const nextSubs = (store.pushSubscriptions ?? []).map((item) => {
       const matchesEndpoint = typeof endpoint === 'string' && endpoint ? item.endpoint === endpoint : true;
-      if (item.memberId === memberId && matchesEndpoint) {
+      if (item.memberId === authCtx.memberId && matchesEndpoint) {
         updated += 1;
         return { ...item, prefs: normalizedPrefs, updatedAtMs: Date.now() };
       }
@@ -651,13 +718,25 @@ async function startServer(): Promise<void> {
     if (updated > 0) {
       saveStore({ ...store, pushSubscriptions: nextSubs });
     }
+    if (authCtx.cloudToken) {
+      try {
+        const cloudUpdated = await updateClubPushDevicePrefsInFirestore(authCtx.cloudToken.idToken, {
+          memberId: authCtx.memberId,
+          endpoint: typeof endpoint === 'string' && endpoint ? endpoint : undefined,
+          prefs: normalizedPrefs,
+        });
+        updated = Math.max(updated, cloudUpdated);
+      } catch {
+        // Non-blocking
+      }
+    }
     res.json({ ok: true, updated });
   });
 
   // Unsubscribe device endpoint cleanly
   app.delete('/api/push/subscribe', verifyMutationCsrf, async (req, res) => {
-    const memberId = await resolvePushAuthMember(req);
-    if (!memberId) {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
       res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
       return;
     }
@@ -670,16 +749,21 @@ async function startServer(): Promise<void> {
 
     const store = loadStore();
     const nextSubs = (store.pushSubscriptions ?? []).filter(
-      (item) => !(item.memberId === memberId && item.endpoint === endpoint.trim())
+      (item) => !(item.memberId === authCtx.memberId && item.endpoint === endpoint.trim())
     );
     saveStore({ ...store, pushSubscriptions: nextSubs });
+    if (authCtx.cloudToken) {
+      await deleteClubPushDeviceInFirestore(authCtx.cloudToken.idToken, endpoint.trim()).catch(
+        () => false
+      );
+    }
     res.json({ ok: true, remaining: nextSubs.length });
   });
 
   // Broadcast real Web Push notification to other club members' registered devices
   app.post('/api/push/send', verifyMutationCsrf, async (req, res) => {
-    const memberId = await resolvePushAuthMember(req);
-    if (!memberId) {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
       res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
       return;
     }
@@ -696,28 +780,46 @@ async function startServer(): Promise<void> {
         : undefined;
 
     const store = loadStore();
-    const targets = selectTargetSubscriptions(store.pushSubscriptions ?? [], {
-      senderMemberId: memberId,
+    let allSubs = store.pushSubscriptions ?? [];
+    if (authCtx.cloudToken) {
+      try {
+        const cloudSubs = await listClubPushDevicesFromFirestore(authCtx.cloudToken.idToken);
+        allSubs = mergePushSubscriptionsByEndpoint(cloudSubs, allSubs);
+      } catch {
+        // Fallback to local store
+      }
+    }
+
+    const targets = selectTargetSubscriptions(allSubs, {
+      senderMemberId: authCtx.memberId,
       senderEndpoint,
       category: dispatchCheck.value.category,
     });
 
-    const stats = await deliverPushToTargets(targets, dispatchCheck.value);
+    const stats = await deliverPushToTargets(targets, dispatchCheck.value, authCtx.cloudToken);
     res.json({ ok: true, ...stats, targetsCount: targets.length });
   });
 
   // Send a real server-initiated Web Push test notification (supports optional delaySec for testing while app is closed)
   app.post('/api/push/test', verifyMutationCsrf, async (req, res) => {
-    const memberId = await resolvePushAuthMember(req);
-    if (!memberId) {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
       res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
       return;
     }
 
     const { endpoint, delaySec, memberName } = req.body ?? {};
     const store = loadStore();
-    const allSubs = store.pushSubscriptions ?? [];
-    const ownSubs = allSubs.filter((s) => s.memberId === memberId);
+    let allSubs = store.pushSubscriptions ?? [];
+    if (authCtx.cloudToken) {
+      try {
+        const cloudSubs = await listClubPushDevicesFromFirestore(authCtx.cloudToken.idToken);
+        allSubs = mergePushSubscriptionsByEndpoint(cloudSubs, allSubs);
+      } catch {
+        // Fallback to local store
+      }
+    }
+    const ownSubs = allSubs.filter((s) => s.memberId === authCtx.memberId);
     const matchingEndpoint =
       typeof endpoint === 'string' && endpoint.trim()
         ? ownSubs.filter((s) => s.endpoint === endpoint.trim())
@@ -738,7 +840,7 @@ async function startServer(): Promise<void> {
     const cleanName =
       typeof memberName === 'string' && memberName.trim()
         ? memberName.trim().slice(0, 32)
-        : store.profiles[memberId]?.name ?? 'عضو الثلاثي';
+        : store.profiles[authCtx.memberId]?.name ?? 'عضو الثلاثي';
 
     const payload: PushDispatchPayload = {
       category: 'test',
@@ -751,7 +853,7 @@ async function startServer(): Promise<void> {
 
     if (cleanDelay > 0) {
       setTimeout(() => {
-        void deliverPushToTargets(targets, payload);
+        void deliverPushToTargets(targets, payload, authCtx.cloudToken);
       }, cleanDelay * 1000);
       res.json({
         ok: true,
@@ -762,7 +864,7 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const stats = await deliverPushToTargets(targets, payload);
+    const stats = await deliverPushToTargets(targets, payload, authCtx.cloudToken);
     res.json({ ok: true, scheduled: false, ...stats, targetsCount: targets.length });
   });
 

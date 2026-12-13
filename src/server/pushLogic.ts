@@ -379,3 +379,165 @@ export function verifyFirebaseIdTokenJwt(
     email: typeof payload.email === 'string' ? payload.email : '',
   };
 }
+
+export function pushDeviceDocId(endpoint: string): string {
+  return `pd_${crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 24)}`;
+}
+
+export function firestoreRestUrl(
+  projectId: string,
+  databaseId: string,
+  suffix: string
+): string {
+  const cleanSuffix = suffix.replace(/^\/+/, '');
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents${cleanSuffix ? `/${cleanSuffix}` : ''}`;
+}
+
+export type FirestoreFieldValue =
+  | { stringValue: string }
+  | { booleanValue: boolean }
+  | { doubleValue: number }
+  | { integerValue: string }
+  | { timestampValue: string }
+  | { nullValue: null };
+
+export interface FirestoreRestDoc {
+  name?: string;
+  fields?: Record<string, FirestoreFieldValue | undefined>;
+  createTime?: string;
+  updateTime?: string;
+}
+
+function readFsString(fields: Record<string, FirestoreFieldValue | undefined>, key: string): string {
+  const v = fields[key];
+  if (v && 'stringValue' in v && typeof v.stringValue === 'string') {
+    return v.stringValue;
+  }
+  return '';
+}
+
+function readFsBool(
+  fields: Record<string, FirestoreFieldValue | undefined>,
+  key: string,
+  fallback: boolean
+): boolean {
+  const v = fields[key];
+  if (v && 'booleanValue' in v && typeof v.booleanValue === 'boolean') {
+    return v.booleanValue;
+  }
+  return fallback;
+}
+
+function readFsNumber(
+  fields: Record<string, FirestoreFieldValue | undefined>,
+  key: string,
+  fallback = 0
+): number {
+  const v = fields[key];
+  if (!v) return fallback;
+  if ('doubleValue' in v && typeof v.doubleValue === 'number' && Number.isFinite(v.doubleValue)) {
+    return v.doubleValue;
+  }
+  if ('integerValue' in v && typeof v.integerValue === 'string') {
+    const parsed = Number(v.integerValue);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+  return fallback;
+}
+
+export function toFirestorePushMetaFields(params: {
+  clubId: string;
+  id: 'vapid_v1';
+  publicKey: string;
+  privateKey: string;
+  authorId: string;
+}): Record<string, FirestoreFieldValue> {
+  return {
+    clubId: { stringValue: params.clubId },
+    id: { stringValue: params.id },
+    publicKey: { stringValue: params.publicKey },
+    privateKey: { stringValue: params.privateKey },
+    authorId: { stringValue: params.authorId },
+  };
+}
+
+export function fromFirestorePushMetaDoc(
+  doc: FirestoreRestDoc | null | undefined
+): { publicKey: string; privateKey: string } | null {
+  const fields = doc?.fields;
+  if (!fields) return null;
+  const publicKey = readFsString(fields, 'publicKey');
+  const privateKey = readFsString(fields, 'privateKey');
+  if (!publicKey || !privateKey) return null;
+  return { publicKey, privateKey };
+}
+
+export function toFirestorePushDeviceFields(params: {
+  clubId: string;
+  deviceId: string;
+  memberId: MemberId;
+  authorId: string;
+  sub: WebPushSubscriptionInput;
+  prefs: NotificationPrefs;
+  deviceLabel: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}): Record<string, FirestoreFieldValue> {
+  return {
+    clubId: { stringValue: params.clubId },
+    id: { stringValue: params.deviceId },
+    memberId: { stringValue: params.memberId },
+    authorId: { stringValue: params.authorId },
+    endpoint: { stringValue: params.sub.endpoint },
+    p256dh: { stringValue: params.sub.keys.p256dh },
+    authKey: { stringValue: params.sub.keys.auth },
+    deviceLabel: { stringValue: cleanPushText(params.deviceLabel, 80) || 'جهاز عضو' },
+    prefsEnabled: { booleanValue: Boolean(params.prefs.enabled) },
+    notifyChat: { booleanValue: Boolean(params.prefs.notifyChat) },
+    notifyPosts: { booleanValue: Boolean(params.prefs.notifyPosts ?? true) },
+    notifyUn: { booleanValue: Boolean(params.prefs.notifyUn) },
+    notifySnaps: { booleanValue: Boolean(params.prefs.notifySnaps) },
+    notifyCalls: { booleanValue: Boolean(params.prefs.notifyCalls) },
+    createdAtMs: { doubleValue: Math.max(0, Number(params.createdAtMs) || 0) },
+    updatedAtMs: { doubleValue: Math.max(0, Number(params.updatedAtMs) || 0) },
+  };
+}
+
+export function fromFirestorePushDeviceDoc(
+  doc: FirestoreRestDoc | null | undefined
+): StoredPushSubscription | null {
+  const fields = doc?.fields;
+  if (!fields) return null;
+  const memberId = readFsString(fields, 'memberId');
+  if (memberId !== 'rashid' && memberId !== 'sultan' && memberId !== 'fahad') {
+    return null;
+  }
+  const endpoint = readFsString(fields, 'endpoint');
+  const p256dh = readFsString(fields, 'p256dh');
+  const authKey = readFsString(fields, 'authKey');
+  if (!endpoint || !p256dh || !authKey) {
+    return null;
+  }
+  const id = readFsString(fields, 'id') || pushDeviceDocId(endpoint);
+  return {
+    id,
+    memberId,
+    endpoint,
+    expirationTime: null,
+    keys: {
+      p256dh,
+      auth: authKey,
+    },
+    prefs: normalizeNotificationPrefs({
+      enabled: readFsBool(fields, 'prefsEnabled', true),
+      notifyChat: readFsBool(fields, 'notifyChat', true),
+      notifyPosts: readFsBool(fields, 'notifyPosts', true),
+      notifyUn: readFsBool(fields, 'notifyUn', true),
+      notifySnaps: readFsBool(fields, 'notifySnaps', true),
+      notifyCalls: readFsBool(fields, 'notifyCalls', true),
+    }),
+    deviceLabel: readFsString(fields, 'deviceLabel') || 'جهاز عضو',
+    createdAtMs: readFsNumber(fields, 'createdAtMs', 0),
+    updatedAtMs: readFsNumber(fields, 'updatedAtMs', 0),
+  };
+}
