@@ -69,7 +69,6 @@ export function MemberProfileSection({
     words,
     achievements,
     addPrivatePost,
-    togglePostAcknowledge,
     togglePostLike,
     togglePostDislike,
     addPostComment,
@@ -482,7 +481,6 @@ export function MemberProfileSection({
                   activeMemberId={activeMember.id}
                   onToggleLike={togglePostLike}
                   onToggleDislike={togglePostDislike}
-                  onToggleAck={togglePostAcknowledge}
                   onAddComment={addPostComment}
                   onToggleCommentLike={toggleCommentLike}
                   onToggleCommentDislike={toggleCommentDislike}

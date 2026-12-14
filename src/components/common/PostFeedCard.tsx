@@ -24,7 +24,6 @@ interface PostFeedCardProps {
   activeMemberId: MemberId;
   onToggleLike: (postId: string, options?: { fromDoubleTap?: boolean }) => void;
   onToggleDislike?: (postId: string) => void;
-  onToggleAck: (postId: string) => void;
   onAddComment?: (postId: string, input: { text: string; imageUrl?: string }) => void;
   onToggleCommentLike?: (commentId: string) => void;
   onToggleCommentDislike?: (commentId: string) => void;
@@ -41,7 +40,6 @@ export function PostFeedCard({
   activeMemberId,
   onToggleLike,
   onToggleDislike,
-  onToggleAck,
   onAddComment,
   onToggleCommentLike,
   onToggleCommentDislike,
@@ -65,7 +63,6 @@ export function PostFeedCard({
   const dislikes = post.dislikes ?? [];
   const isLiked = likes.includes(activeMemberId);
   const isDisliked = dislikes.includes(activeMemberId);
-  const acked = post.acknowledgedBy.includes(activeMemberId);
 
   const sortedComments = [...comments].sort(
     (a, b) => (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0) || a.id.localeCompare(b.id)
@@ -322,25 +319,7 @@ export function PostFeedCard({
               <span className="font-mono-nums">{sortedComments.length}</span>
             </button>
           )}
-
-          <span className="text-xs text-[var(--text-muted)] px-1 font-mono-nums">
-            اطّلع: {post.acknowledgedBy.length}/3
-          </span>
         </div>
-
-        <button
-          type="button"
-          onClick={() => onToggleAck(post.id)}
-          aria-pressed={acked}
-          className={`min-h-[44px] lg:min-h-[36px] px-3.5 rounded-full border font-semibold flex items-center gap-1.5 transition-colors ${
-            acked
-              ? 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
-              : 'btn-surface-pill text-[var(--text-secondary)]'
-          }`}
-        >
-          {acked && <Check className="w-4 h-4" />}
-          <span>{acked ? 'تم الاطلاع' : 'تأكيد الاطلاع'}</span>
-        </button>
       </div>
 
       {/* Hairline-Divided Comments (No Cards-Inside-Cards) */}

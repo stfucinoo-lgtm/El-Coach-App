@@ -63,7 +63,6 @@ export function OverviewSection(_props: OverviewSectionProps) {
     monthlyWrapped,
     updateMemberPresence,
     addPrivatePost,
-    togglePostAcknowledge,
     togglePostLike,
     togglePostDislike,
     addPostComment,
@@ -105,9 +104,10 @@ export function OverviewSection(_props: OverviewSectionProps) {
   >(null);
 
   useEffect(() => {
+    if (showStatusModal) return;
     setDraftPresence(activeMember.presence);
     setCustomInput(activeMember.customStatus);
-  }, [activeMember.id, activeMember.presence, activeMember.customStatus]);
+  }, [activeMember.id, activeMember.presence, activeMember.customStatus, showStatusModal]);
 
   const otherMembers = members.filter((m) => m.id !== activeMember.id);
   const orderedPulseMembers = [activeMember, ...otherMembers];
@@ -413,7 +413,6 @@ export function OverviewSection(_props: OverviewSectionProps) {
                     activeMemberId={activeMember.id}
                     onToggleLike={togglePostLike}
                     onToggleDislike={togglePostDislike}
-                    onToggleAck={togglePostAcknowledge}
                     onAddComment={addPostComment}
                     onToggleCommentLike={toggleCommentLike}
                     onToggleCommentDislike={toggleCommentDislike}

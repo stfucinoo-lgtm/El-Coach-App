@@ -320,7 +320,6 @@ export function CommsSection() {
     sendInstantSnap,
     toggleSnapReaction,
     addPrivatePost,
-    togglePostAcknowledge,
     togglePostLike,
     togglePostDislike,
     addPostComment,
@@ -1465,7 +1464,6 @@ export function CommsSection() {
                     activeMemberId={activeMember.id}
                     onToggleLike={togglePostLike}
                     onToggleDislike={togglePostDislike}
-                    onToggleAck={togglePostAcknowledge}
                     onAddComment={addPostComment}
                     onToggleCommentLike={toggleCommentLike}
                     onToggleCommentDislike={toggleCommentDislike}

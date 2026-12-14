@@ -19,6 +19,8 @@ export function ActionModal({
 }: ActionModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -30,6 +32,7 @@ export function ActionModal({
     const focusTimer = window.setTimeout(() => {
       const root = dialogRef.current;
       if (!root) return;
+      if (document.activeElement && root.contains(document.activeElement)) return;
       const autoEl = root.querySelector<HTMLElement>('[autofocus], input, textarea, button');
       if (autoEl) autoEl.focus();
     }, 20);
@@ -37,7 +40,7 @@ export function ActionModal({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -63,9 +66,12 @@ export function ActionModal({
       window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
-      previousFocusRef.current?.focus?.();
+      const prevEl = previousFocusRef.current;
+      if (prevEl && prevEl.isConnected) {
+        prevEl.focus?.();
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
 
