@@ -12,7 +12,7 @@ import {
 import type { ComponentType } from 'react';
 import type { BadgeId, MemberBadge } from '../../types/club';
 
-function HorseIcon({ className }: { className?: string }) {
+export function HorseIcon({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"

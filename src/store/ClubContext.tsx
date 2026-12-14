@@ -1,6 +1,5 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ACTIVE_MONTH_KEY,
   INITIAL_ACHIEVEMENTS,
   INITIAL_DISTRICTS,
   INITIAL_GOALS,
@@ -25,6 +24,12 @@ import {
   type User,
 } from '../firebase';
 import {
+  filterFreshCallPeers,
+  isMemberOnlineNow,
+  mergeCallPeers,
+  mergeCallSignals,
+} from '../logic/callSignalingLogic';
+import {
   applyDoubleTapLike,
   computeLeaderboard,
   computeMemberBadges,
@@ -32,13 +37,17 @@ import {
   computePolygonCentroid,
   DEFAULT_SCORING_RULES,
   determineGoldenPenWinner,
+  determineOudnaWinner,
+  getCurrentMonthKey,
   getMemberMonthlyVetoUsage,
   latLngToMapPercent,
   STORY_TTL_MS,
   toggleReactionVote,
   type MemberLeagueStanding,
+  type OudnaMonthlyResult,
 } from '../logic/tacticalRules';
 import {
+  cloudCastOudnaVote,
   cloudContributeToGoal,
   cloudCreateAchievement,
   cloudCreateDistrict,
@@ -71,6 +80,7 @@ import {
   cloudUpdatePostReactions,
   cloudUpdateSeatBalance,
   cloudUpdateSeatLocation,
+  cloudUpdateSeatOnlineHeartbeat,
   cloudUpdateSeatPresence,
   cloudUpdateSeatProfile,
   cloudUpdateSnapReactions,
@@ -84,6 +94,7 @@ import {
   subscribeToCallRoom,
   subscribeToClubWorkspace,
 } from '../services/firestoreSync';
+import { SquadWebRtcMesh, startMicLevelMonitor } from '../services/webrtcCall';
 import {
   dispatchBackgroundPush,
   getActivePushEndpoint,
@@ -119,6 +130,7 @@ import type {
   MonthlyWrappedSummary,
   NavSection,
   NotificationPrefs,
+  OudnaVote,
   PostComment,
   PresenceCode,
   PrivatePost,
@@ -155,6 +167,33 @@ function getInitialSectionFromUrl(): NavSection {
   return 'overview';
 }
 
+const CALL_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
+  facingMode: 'user',
+  width: { ideal: 640 },
+  height: { ideal: 480 },
+};
+
+function unlockAudioPlaybackSession(): void {
+  if (typeof window === 'undefined') return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.resume().finally(() => {
+        void ctx.close().catch(() => undefined);
+      });
+    } else {
+      void ctx.close().catch(() => undefined);
+    }
+  } catch {
+    // Ignore AudioContext unlock errors
+  }
+}
+
 interface PersistedState {
   activeMemberId: MemberId;
   members: Member[];
@@ -172,6 +211,7 @@ interface PersistedState {
   snaps: InstantSnap[];
   posts: PrivatePost[];
   postComments: PostComment[];
+  oudnaVotes: OudnaVote[];
   scoringRules: ScoringRulesConfig;
 }
 
@@ -192,6 +232,7 @@ const DEFAULT_STATE: PersistedState = {
   snaps: INITIAL_SNAPS,
   posts: INITIAL_POSTS,
   postComments: [],
+  oudnaVotes: [],
   scoringRules: DEFAULT_SCORING_RULES,
 };
 
@@ -339,8 +380,12 @@ interface ClubContextValue extends PersistedState {
   setSelectedProfileId: (memberId: MemberId) => void;
   openMemberProfile: (memberId: MemberId) => void;
   activeMember: Member;
+  activeMonthKey: string;
+  onlineByMember: Record<MemberId, boolean>;
   leaderboard: MemberLeagueStanding[];
   badgesByMember: Record<MemberId, MemberBadge[]>;
+  oudnaMonthlyResult: OudnaMonthlyResult;
+  castOudnaVote: (nomineeId: MemberId) => void;
   monthlyWrapped: MonthlyWrappedSummary;
   sharedWalletBalance: number;
   goldenPenInfo: ReturnType<typeof determineGoldenPenWinner>;
@@ -403,6 +448,28 @@ interface ClubContextValue extends PersistedState {
   toggleCommentDislike: (commentId: string) => void;
   callPeers: CallPeer[];
   callSignals: CallSignal[];
+  inCall: boolean;
+  callMode: 'audio' | 'video';
+  micMuted: boolean;
+  camOff: boolean;
+  speakerOn: boolean;
+  audioBlocked: boolean;
+  audioResumeTick: number;
+  localStream: MediaStream | null;
+  localStreamVersion: number;
+  callError: string | null;
+  micLevel: number;
+  remoteStreams: Partial<Record<MemberId, MediaStream>>;
+  peerConnStates: Partial<Record<MemberId, RTCPeerConnectionState>>;
+  startCall: (mode: 'audio' | 'video') => Promise<void>;
+  hangUpCall: () => Promise<void>;
+  toggleMicMute: () => void;
+  toggleCamera: () => Promise<void>;
+  toggleSpeaker: () => void;
+  reconnectCallPeer: (seatId: MemberId) => Promise<void>;
+  markAudioBlocked: () => void;
+  resumeBlockedAudio: () => void;
+  clearCallError: () => void;
   joinCloudCall: (mode: 'audio' | 'video', micMuted: boolean, camOn: boolean, sessionId: string) => Promise<void>;
   updateCloudCallState: (patch: { mode: 'audio' | 'video'; micMuted: boolean; camOn: boolean; sessionId: string }) => void;
   leaveCloudCall: () => Promise<void>;
@@ -450,9 +517,40 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const [cloudAsyncError, setCloudAsyncError] = useState<Error | null>(null);
   const preferredSeatRef = useRef<MemberId>(state.activeMemberId);
 
-  // Live Call Room & Notification state
-  const [callPeers, setCallPeers] = useState<CallPeer[]>([]);
-  const [callSignals, setCallSignals] = useState<CallSignal[]>([]);
+  // Live Call Room, Online Presence & Notification state
+  const [cloudCallPeers, setCloudCallPeers] = useState<CallPeer[]>([]);
+  const [cloudCallSignals, setCloudCallSignals] = useState<CallSignal[]>([]);
+  const [serverCallPeers, setServerCallPeers] = useState<CallPeer[]>([]);
+  const [serverCallSignals, setServerCallSignals] = useState<CallSignal[]>([]);
+  const [serverOnlineBySeat, setServerOnlineBySeat] = useState<Partial<Record<MemberId, number>>>({});
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+
+  const [inCall, setInCall] = useState(false);
+  const inCallRef = useRef(false);
+  inCallRef.current = inCall;
+  const [callMode, setCallMode] = useState<'audio' | 'video'>('audio');
+  const [micMuted, setMicMuted] = useState(false);
+  const [camOff, setCamOff] = useState(true);
+  const [speakerOn, setSpeakerOn] = useState(true);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [audioResumeTick, setAudioResumeTick] = useState(0);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [localStreamVersion, setLocalStreamVersion] = useState(0);
+  const [callError, setCallError] = useState<string | null>(null);
+  const [micLevel, setMicLevel] = useState(0);
+  const [remoteStreams, setRemoteStreams] = useState<Partial<Record<MemberId, MediaStream>>>({});
+  const [peerConnStates, setPeerConnStates] = useState<Partial<Record<MemberId, RTCPeerConnectionState>>>({});
+
+  const callSessionIdRef = useRef<string>('');
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const meshRef = useRef<SquadWebRtcMesh | null>(null);
+  const stopMicMonitorRef = useRef<(() => void) | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const consumedSignalIdsRef = useRef<Set<string>>(new Set());
+  const cloudOudnaVotesRef = useRef<OudnaVote[]>([]);
+  const serverOudnaVotesRef = useRef<OudnaVote[]>([]);
+  const lastCloudHeartbeatRef = useRef<number>(0);
+
   const [notificationPrefs, setNotificationPrefs] = useState<NotificationPrefs>(loadNotificationPrefs);
   const notificationPrefsRef = useRef<NotificationPrefs>(notificationPrefs);
   notificationPrefsRef.current = notificationPrefs;
@@ -471,6 +569,22 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const seenPostIdsRef = useRef<Set<string> | null>(null);
   const seenCommentIdsRef = useRef<Set<string> | null>(null);
   const seenCallSeatsRef = useRef<Set<MemberId> | null>(null);
+  const callPeersRef = useRef<CallPeer[]>([]);
+
+  const mergeAndStoreOudnaVotes = useCallback(
+    (primary: OudnaVote[], secondary: OudnaVote[]) => {
+      const byId = new Map<string, OudnaVote>();
+      for (const v of secondary) byId.set(v.id, v);
+      for (const v of primary) byId.set(v.id, v);
+      setState((prev) => {
+        const merged = new Map<string, OudnaVote>();
+        for (const existing of prev.oudnaVotes) merged.set(existing.id, existing);
+        for (const [id, v] of byId.entries()) merged.set(id, v);
+        return { ...prev, oudnaVotes: Array.from(merged.values()) };
+      });
+    },
+    []
+  );
 
   const pushClubNotification = (params: {
     title: string;
@@ -802,42 +916,21 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         }
         setState((prev) => ({ ...prev, postComments }));
       },
+      onOudnaVotes: (oudnaVotes) => {
+        cloudOudnaVotesRef.current = oudnaVotes;
+        mergeAndStoreOudnaVotes(oudnaVotes, serverOudnaVotesRef.current);
+      },
     });
 
     const unsubscribeCallRoom = subscribeToCallRoom({
       onPeers: (peers) => {
-        setCallPeers(peers);
-        const activeRemoteSeats = peers
-          .filter((p) => p.active && p.id !== stateRef.current.activeMemberId)
-          .map((p) => p.id);
-        if (seenCallSeatsRef.current === null) {
-          seenCallSeatsRef.current = new Set(activeRemoteSeats);
-        } else {
-          const prefs = notificationPrefsRef.current;
-          for (const seat of activeRemoteSeats) {
-            if (!seenCallSeatsRef.current.has(seat)) {
-              seenCallSeatsRef.current.add(seat);
-              if (prefs.enabled ? prefs.notifyCalls : true) {
-                const peerInfo = peers.find((p) => p.id === seat);
-                const callerName =
-                  stateRef.current.members.find((m) => m.id === seat)?.name ?? 'عضو';
-                pushClubNotification({
-                  title: 'مكالمة نشطة للثلاثي',
-                  body: `${callerName} انضم إلى غرفة الاتصال الصوتي/المرئي الآن`,
-                  tag: peerInfo?.sessionId ? `call_${seat}_${peerInfo.sessionId}` : `call_${seat}`,
-                  section: 'comms',
-                });
-              }
-            }
-          }
-          for (const prevSeat of Array.from(seenCallSeatsRef.current)) {
-            if (!activeRemoteSeats.includes(prevSeat)) {
-              seenCallSeatsRef.current.delete(prevSeat);
-            }
-          }
-        }
+        setCloudCallPeers(peers);
       },
-      onSignals: (signals) => setCallSignals(signals),
+      onSignals: (signals) => {
+        setCloudCallSignals(
+          signals.filter((s) => !consumedSignalIdsRef.current.has(s.id))
+        );
+      },
     });
 
     return () => {
@@ -850,7 +943,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       seenCommentIdsRef.current = null;
       seenCallSeatsRef.current = null;
     };
-  }, [firebaseAuthReady, cloudUid, cloudVerified, cloudMembershipReady]);
+  }, [firebaseAuthReady, cloudUid, cloudVerified, cloudMembershipReady, mergeAndStoreOudnaVotes]);
 
   // Handle Service Worker notification click message -> navigate directly to section
   useEffect(() => {
@@ -881,6 +974,353 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const cloudConnected = Boolean(firebaseUser && cloudVerified && cloudMembershipReady);
   const authLoading = !serverSessionReady || !firebaseAuthReady;
   const authenticated = localAuthenticated || cloudConnected;
+
+  const buildRealtimeAuthHeaders = useCallback(
+    async (withContentType = false): Promise<Record<string, string>> => {
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'TheCoachApp',
+        'X-Member-Id': stateRef.current.activeMemberId,
+      };
+      if (withContentType) {
+        headers['Content-Type'] = 'application/json';
+      }
+      if (auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          if (idToken) {
+            headers['Authorization'] = `Bearer ${idToken}`;
+          }
+        } catch {
+          // Cookie session auth remains active
+        }
+      }
+      return headers;
+    },
+    []
+  );
+
+  // 4. Dual-transport Realtime WebSocket + HTTP fallback (Presence, Call Room, Monthly Oudna Votes)
+  useEffect(() => {
+    if (!authenticated) {
+      setServerCallPeers([]);
+      setServerCallSignals([]);
+      setServerOnlineBySeat({});
+      return;
+    }
+
+    let cancelled = false;
+    let reconnectTimer: number | null = null;
+    let backoffMs = 1_200;
+
+    const applyRealtimeSnapshot = (data: {
+      onlineBySeat?: Partial<Record<MemberId, number>>;
+      callPeers?: CallPeer[];
+      callSignals?: CallSignal[];
+      oudnaVotes?: OudnaVote[];
+    }) => {
+      if (cancelled) return;
+      setPresenceNowMs(Date.now());
+      if (data.onlineBySeat) {
+        setServerOnlineBySeat(data.onlineBySeat);
+      }
+      if (Array.isArray(data.callPeers)) {
+        setServerCallPeers(data.callPeers);
+      }
+      if (Array.isArray(data.callSignals)) {
+        setServerCallSignals(
+          data.callSignals.filter((s) => !consumedSignalIdsRef.current.has(s.id))
+        );
+      }
+      if (Array.isArray(data.oudnaVotes)) {
+        serverOudnaVotesRef.current = data.oudnaVotes;
+        mergeAndStoreOudnaVotes(cloudOudnaVotesRef.current, data.oudnaVotes);
+      }
+    };
+
+    const fetchRealtimeSnapshot = async () => {
+      try {
+        const headers = await buildRealtimeAuthHeaders(false);
+        const res = await fetch('/api/realtime/state', {
+          credentials: 'same-origin',
+          headers,
+        });
+        if (!res.ok || !isJsonApiResponse(res)) return;
+        const data = (await res.json()) as {
+          onlineBySeat?: Partial<Record<MemberId, number>>;
+          callPeers?: CallPeer[];
+          callSignals?: CallSignal[];
+          oudnaVotes?: OudnaVote[];
+        };
+        applyRealtimeSnapshot(data);
+      } catch {
+        // Ignore transient network errors when offline or static hosting
+      }
+    };
+
+    const sendPresenceHeartbeat = async () => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'presence' }));
+      } else {
+        try {
+          const headers = await buildRealtimeAuthHeaders(true);
+          const res = await fetch('/api/realtime/presence', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers,
+            body: JSON.stringify({ memberId: stateRef.current.activeMemberId }),
+          });
+          if (res.ok && isJsonApiResponse(res)) {
+            const data = (await res.json()) as {
+              onlineBySeat?: Partial<Record<MemberId, number>>;
+              callPeers?: CallPeer[];
+              callSignals?: CallSignal[];
+              oudnaVotes?: OudnaVote[];
+            };
+            applyRealtimeSnapshot(data);
+          }
+        } catch {
+          // Non-blocking heartbeat
+        }
+      }
+
+      const nowMs = Date.now();
+      if (
+        cloudConnected &&
+        cloudUid &&
+        nowMs - lastCloudHeartbeatRef.current >= 15_000
+      ) {
+        lastCloudHeartbeatRef.current = nowMs;
+        void cloudUpdateSeatOnlineHeartbeat(
+          cloudUid,
+          stateRef.current.activeMemberId,
+          nowMs
+        );
+      }
+    };
+
+    const connectWebSocket = async () => {
+      if (cancelled || typeof window === 'undefined' || typeof WebSocket === 'undefined') {
+        return;
+      }
+      let wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/realtime`;
+      if (!localAuthenticated && cloudConnected) {
+        try {
+          const headers = await buildRealtimeAuthHeaders(true);
+          const res = await fetch('/api/realtime/ws-ticket', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers,
+            body: JSON.stringify({ memberId: stateRef.current.activeMemberId }),
+          });
+          if (res.ok && isJsonApiResponse(res)) {
+            const data = (await res.json()) as { ticket?: string };
+            if (data.ticket) {
+              wsUrl += `?ticket=${encodeURIComponent(data.ticket)}`;
+            }
+          }
+        } catch {
+          // Proceed to cookie-based upgrade if available
+        }
+      }
+
+      if (cancelled) return;
+      try {
+        const socket = new WebSocket(wsUrl);
+        wsRef.current = socket;
+
+        socket.addEventListener('open', () => {
+          backoffMs = 1_200;
+          socket.send(JSON.stringify({ type: 'presence' }));
+          if (inCallRef.current && callSessionIdRef.current) {
+            const stream = localStreamRef.current;
+            const hasVideo = Boolean(
+              stream?.getVideoTracks().some((t) => t.enabled && t.readyState === 'live')
+            );
+            const hasMuted = Boolean(
+              stream?.getAudioTracks().every((t) => !t.enabled)
+            );
+            socket.send(
+              JSON.stringify({
+                type: 'call_join',
+                sessionId: callSessionIdRef.current,
+                mode: hasVideo ? 'video' : 'audio',
+                micMuted: hasMuted,
+                camOn: hasVideo,
+              })
+            );
+          }
+        });
+
+        socket.addEventListener('message', (event) => {
+          try {
+            const msg = JSON.parse(String(event.data)) as {
+              type?: string;
+              onlineBySeat?: Partial<Record<MemberId, number>>;
+              callPeers?: CallPeer[];
+              callSignals?: CallSignal[];
+              signal?: CallSignal;
+              oudnaVotes?: OudnaVote[];
+            };
+            if (msg.type === 'realtime_state') {
+              applyRealtimeSnapshot(msg);
+            } else if (msg.type === 'call_signal' && msg.signal) {
+              const sig = msg.signal;
+              if (!consumedSignalIdsRef.current.has(sig.id)) {
+                setServerCallSignals((prev) =>
+                  mergeCallSignals([sig], prev).filter(
+                    (item) => !consumedSignalIdsRef.current.has(item.id)
+                  )
+                );
+              }
+            } else if (msg.type === 'oudna_votes' && Array.isArray(msg.oudnaVotes)) {
+              serverOudnaVotesRef.current = msg.oudnaVotes;
+              mergeAndStoreOudnaVotes(cloudOudnaVotesRef.current, msg.oudnaVotes);
+            }
+          } catch {
+            // Ignore malformed WS messages
+          }
+        });
+
+        socket.addEventListener('close', () => {
+          if (wsRef.current === socket) {
+            wsRef.current = null;
+          }
+          if (!cancelled) {
+            reconnectTimer = window.setTimeout(() => {
+              void connectWebSocket();
+            }, backoffMs);
+            backoffMs = Math.min(8_000, backoffMs * 2);
+          }
+        });
+      } catch {
+        // Fallback polling stays active
+      }
+    };
+
+    void fetchRealtimeSnapshot();
+    void sendPresenceHeartbeat();
+    void connectWebSocket();
+
+    const heartbeatTimer = window.setInterval(() => {
+      setPresenceNowMs(Date.now());
+      void sendPresenceHeartbeat();
+    }, 20_000);
+
+    const pollTimer = window.setInterval(() => {
+      setPresenceNowMs(Date.now());
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        void fetchRealtimeSnapshot();
+      }
+    }, 3_000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setPresenceNowMs(Date.now());
+        void sendPresenceHeartbeat();
+        void fetchRealtimeSnapshot();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(heartbeatTimer);
+      window.clearInterval(pollTimer);
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [
+    authenticated,
+    localAuthenticated,
+    cloudConnected,
+    cloudUid,
+    state.activeMemberId,
+    buildRealtimeAuthHeaders,
+    mergeAndStoreOudnaVotes,
+  ]);
+
+  const callPeers = useMemo(
+    () =>
+      filterFreshCallPeers(
+        mergeCallPeers(cloudCallPeers, serverCallPeers, presenceNowMs),
+        presenceNowMs
+      ),
+    [cloudCallPeers, serverCallPeers, presenceNowMs]
+  );
+
+  useEffect(() => {
+    callPeersRef.current = callPeers;
+  }, [callPeers]);
+
+  const callSignals = useMemo(
+    () =>
+      mergeCallSignals(cloudCallSignals, serverCallSignals).filter(
+        (s) => !consumedSignalIdsRef.current.has(s.id)
+      ),
+    [cloudCallSignals, serverCallSignals]
+  );
+
+  const onlineByMember = useMemo<Record<MemberId, boolean>>(() => {
+    const out: Record<MemberId, boolean> = {
+      rashid: false,
+      sultan: false,
+      fahad: false,
+    };
+    for (const m of state.members) {
+      out[m.id] = isMemberOnlineNow(
+        m,
+        callPeers,
+        state.activeMemberId,
+        presenceNowMs,
+        serverOnlineBySeat
+      );
+    }
+    return out;
+  }, [state.members, callPeers, state.activeMemberId, presenceNowMs, serverOnlineBySeat]);
+
+  // Trigger incoming call alerts for ALL authenticated users (both Passcode & Google)
+  useEffect(() => {
+    if (!authenticated) {
+      seenCallSeatsRef.current = null;
+      return;
+    }
+    const activeRemoteSeats = callPeers
+      .filter((p) => p.active && p.id !== stateRef.current.activeMemberId)
+      .map((p) => p.id);
+    if (seenCallSeatsRef.current === null) {
+      seenCallSeatsRef.current = new Set(activeRemoteSeats);
+      return;
+    }
+    const prefs = notificationPrefsRef.current;
+    for (const seat of activeRemoteSeats) {
+      if (!seenCallSeatsRef.current.has(seat)) {
+        seenCallSeatsRef.current.add(seat);
+        if (prefs.enabled ? prefs.notifyCalls : true) {
+          const peerInfo = callPeers.find((p) => p.id === seat);
+          const callerName =
+            stateRef.current.members.find((m) => m.id === seat)?.name ?? 'عضو';
+          pushClubNotification({
+            title: 'مكالمة نشطة للثلاثي',
+            body: `${callerName} انضم إلى غرفة الاتصال الصوتي/المرئي الآن`,
+            tag: peerInfo?.sessionId ? `call_${seat}_${peerInfo.sessionId}` : `call_${seat}`,
+            section: 'comms',
+            urgent: true,
+          });
+        }
+      }
+    }
+    for (const prevSeat of Array.from(seenCallSeatsRef.current)) {
+      if (!activeRemoteSeats.includes(prevSeat)) {
+        seenCallSeatsRef.current.delete(prevSeat);
+      }
+    }
+  }, [authenticated, callPeers]);
 
   // Auto-sync Web Push subscription to backend whenever authenticated + permission already granted
   useEffect(() => {
@@ -923,6 +1363,8 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     [state.members, state.activeMemberId]
   );
 
+  const activeMonthKey = useMemo(() => getCurrentMonthKey(), []);
+
   const sharedWalletBalance = useMemo(() => {
     return state.transactions
       .filter((t) => t.walletType === 'shared')
@@ -933,10 +1375,20 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     () =>
       determineGoldenPenWinner(
         state.words,
-        ACTIVE_MONTH_KEY,
+        activeMonthKey,
         state.members.map((m) => m.id)
       ),
-    [state.words, state.members]
+    [state.words, state.members, activeMonthKey]
+  );
+
+  const oudnaMonthlyResult = useMemo(
+    () =>
+      determineOudnaWinner(
+        state.oudnaVotes,
+        activeMonthKey,
+        state.members.map((m) => m.id)
+      ),
+    [state.oudnaVotes, state.members, activeMonthKey]
   );
 
   const leaderboard = useMemo(
@@ -946,10 +1398,10 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         achievements: state.achievements,
         transactions: state.transactions,
         words: state.words,
-        activeMonthKey: ACTIVE_MONTH_KEY,
+        activeMonthKey,
         config: state.scoringRules,
       }),
-    [state.members, state.achievements, state.transactions, state.words, state.scoringRules]
+    [state.members, state.achievements, state.transactions, state.words, state.scoringRules, activeMonthKey]
   );
 
   const badgesByMember = useMemo<Record<MemberId, MemberBadge[]>>(() => {
@@ -968,7 +1420,8 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         messages: state.messages,
         snaps: state.snaps,
         posts: state.posts,
-        activeMonthKey: ACTIVE_MONTH_KEY,
+        oudnaVotes: state.oudnaVotes,
+        activeMonthKey,
       });
     return {
       rashid: computeFor('rashid'),
@@ -988,6 +1441,8 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     state.messages,
     state.snaps,
     state.posts,
+    state.oudnaVotes,
+    activeMonthKey,
   ]);
 
   const monthlyWrapped = useMemo<MonthlyWrappedSummary>(
@@ -1003,7 +1458,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         snaps: state.snaps,
         messages: state.messages,
         resolutions: state.resolutions,
-        activeMonthKey: ACTIVE_MONTH_KEY,
+        activeMonthKey,
       }),
     [
       state.members,
@@ -1016,6 +1471,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       state.snaps,
       state.messages,
       state.resolutions,
+      activeMonthKey,
     ]
   );
 
@@ -1749,7 +2205,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       title: cleanTitle,
       description: input.description.trim() || 'قرار مطروح للتصويت في مجلس الأمم المتحدة.',
       authorId: activeId,
-      monthKey: ACTIVE_MONTH_KEY,
+      monthKey: activeMonthKey,
       createdAt: 'الآن',
       votes: { [activeId]: 'yes' },
     };
@@ -1949,13 +2405,13 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       example: input.example,
       loreContext: input.loreContext,
       authorId: stateRef.current.activeMemberId,
-      monthKey: ACTIVE_MONTH_KEY,
+      monthKey: activeMonthKey,
       createdAt: 'الآن',
       ratings: {},
     };
     setState((prev) => {
       const nextWords = [word, ...prev.words];
-      const monthCount = nextWords.filter((w) => w.monthKey === ACTIVE_MONTH_KEY).length;
+      const monthCount = nextWords.filter((w) => w.monthKey === activeMonthKey).length;
       return {
         ...prev,
         words: nextWords,
@@ -2517,32 +2973,6 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const logoutSession = async (): Promise<void> => {
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'X-Requested-With': 'TheCoachApp',
-        },
-      });
-    } catch {
-      // Ignore network errors
-    }
-    const staticStore = loadStaticAuthStore();
-    staticStore.activeMemberId = null;
-    saveStaticAuthStore(staticStore);
-
-    if (auth.currentUser) {
-      try {
-        await signOut(auth);
-      } catch {
-        // Ignore signout error
-      }
-    }
-    setLocalAuthenticated(false);
-    setCloudMembershipReady(false);
-  };
 
   const updateMemberProfile = async (
     name: string,
@@ -2657,81 +3087,631 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const joinCloudCall = async (
-    mode: 'audio' | 'video',
-    micMuted: boolean,
-    camOn: boolean,
-    sessionId: string
-  ): Promise<void> => {
+  const castOudnaVote = (nomineeId: MemberId) => {
+    const voterId = stateRef.current.activeMemberId;
+    const monthKey = getCurrentMonthKey();
+    const vote: OudnaVote = {
+      id: `${monthKey}_${voterId}`,
+      monthKey,
+      voterId,
+      nomineeId,
+      updatedAt: 'الآن',
+    };
+
+    setState((prev) => ({
+      ...prev,
+      oudnaVotes: [vote, ...prev.oudnaVotes.filter((v) => v.id !== vote.id)],
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCastOudnaVote(cloudUid, vote));
+    }
+
+    void (async () => {
+      try {
+        const headers = await buildRealtimeAuthHeaders(true);
+        const res = await fetch('/api/oudna-votes', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers,
+          body: JSON.stringify({ nomineeId, monthKey }),
+        });
+        if (res.ok && isJsonApiResponse(res)) {
+          const data = (await res.json()) as { oudnaVotes?: OudnaVote[] };
+          if (Array.isArray(data.oudnaVotes)) {
+            serverOudnaVotesRef.current = data.oudnaVotes;
+            mergeAndStoreOudnaVotes(cloudOudnaVotesRef.current, data.oudnaVotes);
+          }
+        }
+      } catch {
+        // Local + Firestore optimistic update already saved
+      }
+    })();
+  };
+
+  const joinCloudCall = useCallback(
+    async (
+      mode: 'audio' | 'video',
+      muted: boolean,
+      camOn: boolean,
+      sessionId: string
+    ): Promise<void> => {
+      const activeId = stateRef.current.activeMemberId;
+      const callerName =
+        stateRef.current.members.find((m) => m.id === activeId)?.name ?? 'عضو';
+      void dispatchBackgroundPush({
+        memberId: activeId,
+        category: 'calls',
+        title: mode === 'video' ? `مكالمة فيديو من ${callerName}` : `مكالمة صوتية من ${callerName}`,
+        body: `${callerName} بدأ اتصالاً في غرفة الثلاثي الآن`,
+        tag: `call_${activeId}_${sessionId}`,
+        section: 'comms',
+        urgent: true,
+      });
+
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'call_join',
+            sessionId,
+            mode,
+            micMuted: muted,
+            camOn,
+          })
+        );
+      }
+      try {
+        const headers = await buildRealtimeAuthHeaders(true);
+        const res = await fetch('/api/calls/join', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers,
+          body: JSON.stringify({
+            memberId: activeId,
+            sessionId,
+            mode,
+            micMuted: muted,
+            camOn,
+          }),
+        });
+        if (res.ok && isJsonApiResponse(res)) {
+          const data = (await res.json()) as { callPeers?: CallPeer[] };
+          if (Array.isArray(data.callPeers)) {
+            setServerCallPeers(data.callPeers);
+          }
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+
+      if (cloudConnected && cloudUid) {
+        await cloudUpsertCallPeer(cloudUid, activeId, {
+          sessionId,
+          mode,
+          micMuted: muted,
+          camOn,
+          active: true,
+          heartbeatAtMs: Date.now(),
+        });
+      }
+    },
+    [buildRealtimeAuthHeaders, cloudConnected, cloudUid]
+  );
+
+  const updateCloudCallState = useCallback(
+    (patch: {
+      mode: 'audio' | 'video';
+      micMuted: boolean;
+      camOn: boolean;
+      sessionId: string;
+    }) => {
+      const activeId = stateRef.current.activeMemberId;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'call_heartbeat',
+            sessionId: patch.sessionId,
+            mode: patch.mode,
+            micMuted: patch.micMuted,
+            camOn: patch.camOn,
+          })
+        );
+      } else {
+        void (async () => {
+          try {
+            const headers = await buildRealtimeAuthHeaders(true);
+            await fetch('/api/calls/heartbeat', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers,
+              body: JSON.stringify({
+                memberId: activeId,
+                sessionId: patch.sessionId,
+                mode: patch.mode,
+                micMuted: patch.micMuted,
+                camOn: patch.camOn,
+              }),
+            });
+          } catch {
+            // Non-blocking
+          }
+        })();
+      }
+      if (cloudConnected && cloudUid) {
+        runCloud(
+          cloudUpsertCallPeer(cloudUid, activeId, {
+            sessionId: patch.sessionId,
+            mode: patch.mode,
+            micMuted: patch.micMuted,
+            camOn: patch.camOn,
+            active: true,
+            heartbeatAtMs: Date.now(),
+          })
+        );
+      }
+    },
+    [buildRealtimeAuthHeaders, cloudConnected, cloudUid]
+  );
+
+  const leaveCloudCall = useCallback(async (): Promise<void> => {
     const activeId = stateRef.current.activeMemberId;
-    const callerName =
-      stateRef.current.members.find((m) => m.id === activeId)?.name ?? 'عضو';
-    void dispatchBackgroundPush({
-      memberId: activeId,
-      category: 'calls',
-      title: mode === 'video' ? `مكالمة فيديو من ${callerName}` : `مكالمة صوتية من ${callerName}`,
-      body: `${callerName} بدأ اتصالاً في غرفة الثلاثي الآن`,
-      tag: `call_${activeId}_${sessionId}`,
-      section: 'comms',
-      urgent: true,
+    setServerCallPeers((prev) => prev.filter((p) => p.id !== activeId));
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'call_leave' }));
+    }
+    try {
+      const headers = await buildRealtimeAuthHeaders(true);
+      await fetch('/api/calls/leave', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: JSON.stringify({ memberId: activeId }),
+      });
+    } catch {
+      // Non-blocking
+    }
+    if (cloudConnected) {
+      await cloudRemoveCallPeer(activeId);
+    }
+  }, [buildRealtimeAuthHeaders, cloudConnected]);
+
+  const sendWebRtcSignal = useCallback(
+    (
+      toSeat: MemberId,
+      callSessionId: string,
+      kind: CallSignal['kind'],
+      payload: string
+    ) => {
+      const fromSeat = stateRef.current.activeMemberId;
+      const sigId = `sig_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'call_signal',
+            id: sigId,
+            toSeat,
+            callSessionId,
+            kind,
+            payload,
+          })
+        );
+      } else {
+        void (async () => {
+          try {
+            const headers = await buildRealtimeAuthHeaders(true);
+            await fetch('/api/calls/signal', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers,
+              body: JSON.stringify({
+                id: sigId,
+                memberId: fromSeat,
+                toSeat,
+                callSessionId,
+                kind,
+                payload,
+              }),
+            });
+          } catch {
+            // Non-blocking
+          }
+        })();
+      }
+      if (cloudConnected && cloudUid) {
+        runCloud(
+          cloudSendCallSignal(cloudUid, {
+            id: sigId,
+            fromSeat,
+            toSeat,
+            callSessionId,
+            kind,
+            payload,
+          })
+        );
+      }
+    },
+    [buildRealtimeAuthHeaders, cloudConnected, cloudUid]
+  );
+
+  const consumeWebRtcSignal = useCallback(
+    (signalId: string) => {
+      consumedSignalIdsRef.current.add(signalId);
+      setServerCallSignals((prev) => prev.filter((s) => s.id !== signalId));
+      setCloudCallSignals((prev) => prev.filter((s) => s.id !== signalId));
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'call_consume', signalId }));
+      } else {
+        void (async () => {
+          try {
+            const headers = await buildRealtimeAuthHeaders(false);
+            await fetch(`/api/calls/signal/${encodeURIComponent(signalId)}`, {
+              method: 'DELETE',
+              credentials: 'same-origin',
+              headers,
+            });
+          } catch {
+            // Ignore cleanup failure
+          }
+        })();
+      }
+      if (cloudConnected) {
+        void cloudDeleteCallSignal(signalId);
+      }
+    },
+    [buildRealtimeAuthHeaders, cloudConnected]
+  );
+
+  const stopCallResources = useCallback(
+    (notifyRemote = true) => {
+      if (stopMicMonitorRef.current) {
+        stopMicMonitorRef.current();
+        stopMicMonitorRef.current = null;
+      }
+      if (meshRef.current) {
+        const activeOtherSeats = notifyRemote
+          ? callPeers
+              .filter((p) => p.active && p.id !== stateRef.current.activeMemberId)
+              .map((p) => p.id)
+          : [];
+        meshRef.current.destroy(activeOtherSeats);
+        meshRef.current = null;
+      }
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current = null;
+      }
+      setLocalStream(null);
+      setMicLevel(0);
+      setAudioBlocked(false);
+      setRemoteStreams({});
+      setPeerConnStates({});
+    },
+    [callPeers]
+  );
+
+  const startCall = async (mode: 'audio' | 'video'): Promise<void> => {
+    setCallError(null);
+    setAudioBlocked(false);
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setCallError('المتصفح الحالي لا يدعم مكالمات WebRTC الصوتية.');
+      return;
+    }
+
+    unlockAudioPlaybackSession();
+
+    let stream: MediaStream;
+    let actualMode = mode;
+    const crispAudio: MediaTrackConstraints = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: crispAudio,
+        video: mode === 'video' ? CALL_VIDEO_CONSTRAINTS : false,
+      });
+    } catch {
+      if (mode === 'video') {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video: true,
+          });
+        } catch {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              audio: crispAudio,
+            });
+            actualMode = 'audio';
+            setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
+          } catch {
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+              actualMode = 'audio';
+              setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
+            } catch {
+              setCallError('تعذر الوصول للميكروفون — تحقق من أذونات الجهاز.');
+              return;
+            }
+          }
+        }
+      } else {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch {
+          setCallError('تعذر الوصول للميكروفون — تحقق من أذونات الجهاز.');
+          return;
+        }
+      }
+    }
+
+    if (meshRef.current) {
+      stopCallResources(false);
+    }
+
+    const sessionId = `sess_${Date.now()}`;
+    callSessionIdRef.current = sessionId;
+    localStreamRef.current = stream;
+    setLocalStream(stream);
+
+    const hasVideo = stream.getVideoTracks().length > 0;
+    setCallMode(actualMode);
+    setMicMuted(false);
+    setCamOff(!hasVideo);
+    setLocalStreamVersion((v) => v + 1);
+    setInCall(true);
+
+    let lastLevelAt = 0;
+    let lastLevelVal = -1;
+    stopMicMonitorRef.current = startMicLevelMonitor(stream, (lvl) => {
+      const now = Date.now();
+      if (now - lastLevelAt > 110 && Math.abs(lvl - lastLevelVal) >= 4) {
+        lastLevelAt = now;
+        lastLevelVal = lvl;
+        setMicLevel(lvl);
+      }
     });
-    if (!cloudConnected || !cloudUid) return;
-    await cloudUpsertCallPeer(cloudUid, activeId, {
+
+    let iceServers: RTCIceServer[] | undefined;
+    try {
+      const headers = await buildRealtimeAuthHeaders(false);
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 1500) : null;
+      try {
+        const res = await fetch('/api/calls/ice-servers', {
+          credentials: 'same-origin',
+          headers,
+          signal: ctrl?.signal,
+        });
+        if (res.ok && isJsonApiResponse(res)) {
+          const data = (await res.json()) as { iceServers?: RTCIceServer[] };
+          if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+            iceServers = data.iceServers;
+          }
+        }
+      } finally {
+        if (timer !== null) window.clearTimeout(timer);
+      }
+    } catch {
+      // Fallback to built-in STUN servers
+    }
+
+    const mesh = new SquadWebRtcMesh(
+      stateRef.current.activeMemberId,
       sessionId,
-      mode,
-      micMuted,
-      camOn,
-      active: true,
-    });
-  };
-
-  const updateCloudCallState = (patch: {
-    mode: 'audio' | 'video';
-    micMuted: boolean;
-    camOn: boolean;
-    sessionId: string;
-  }) => {
-    if (!cloudConnected || !cloudUid) return;
-    runCloud(
-      cloudUpsertCallPeer(cloudUid, stateRef.current.activeMemberId, {
-        sessionId: patch.sessionId,
-        mode: patch.mode,
-        micMuted: patch.micMuted,
-        camOn: patch.camOn,
-        active: true,
-      })
+      {
+        onRemoteStream: (seatId, remoteStream) => {
+          setRemoteStreams((prev) => {
+            const next = { ...prev };
+            if (remoteStream) {
+              next[seatId] = remoteStream;
+            } else {
+              delete next[seatId];
+            }
+            return next;
+          });
+        },
+        onPeerConnectionState: (seatId, connState) => {
+          setPeerConnStates((prev) => ({ ...prev, [seatId]: connState }));
+        },
+        onSendSignal: (toSeat, kind, payload) => {
+          sendWebRtcSignal(toSeat, sessionId, kind, payload);
+        },
+        onConsumeSignal: (signalId) => {
+          consumeWebRtcSignal(signalId);
+        },
+      },
+      iceServers
     );
+    mesh.setLocalStream(stream);
+    meshRef.current = mesh;
+
+    await joinCloudCall(actualMode, false, hasVideo, sessionId);
+    await mesh.syncPeers(callPeersRef.current);
   };
 
-  const leaveCloudCall = async (): Promise<void> => {
-    if (!cloudConnected) return;
-    await cloudRemoveCallPeer(stateRef.current.activeMemberId);
+  const toggleMicMute = () => {
+    const nextMuted = !micMuted;
+    if (localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach((t) => {
+        t.enabled = !nextMuted;
+      });
+    }
+    setMicMuted(nextMuted);
+    if (callSessionIdRef.current) {
+      updateCloudCallState({
+        mode: callMode,
+        micMuted: nextMuted,
+        camOn: !camOff,
+        sessionId: callSessionIdRef.current,
+      });
+    }
   };
 
-  const sendWebRtcSignal = (
-    toSeat: MemberId,
-    callSessionId: string,
-    kind: CallSignal['kind'],
-    payload: string
-  ) => {
-    if (!cloudConnected || !cloudUid) return;
-    const sigId = `sig_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    runCloud(
-      cloudSendCallSignal(cloudUid, {
-        id: sigId,
-        fromSeat: stateRef.current.activeMemberId,
-        toSeat,
-        callSessionId,
-        kind,
-        payload,
-      })
-    );
+  const toggleCamera = async (): Promise<void> => {
+    const nextCamOff = !camOff;
+    const stream = localStreamRef.current;
+
+    if (!nextCamOff && stream && stream.getVideoTracks().length === 0) {
+      let videoStream: MediaStream;
+      try {
+        videoStream = await navigator.mediaDevices.getUserMedia({
+          video: CALL_VIDEO_CONSTRAINTS,
+        });
+      } catch {
+        try {
+          videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        } catch {
+          setCallError('تعذر تشغيل الكاميرا على هذا الجهاز — تحقق من إذن الكاميرا.');
+          return;
+        }
+      }
+
+      const vTrack = videoStream.getVideoTracks()[0];
+      if (vTrack) {
+        stream.addTrack(vTrack);
+        meshRef.current?.setLocalStream(stream);
+        setCallMode('video');
+        setLocalStreamVersion((v) => v + 1);
+      }
+    } else if (stream) {
+      stream.getVideoTracks().forEach((t) => {
+        t.enabled = !nextCamOff;
+      });
+      setLocalStreamVersion((v) => v + 1);
+    }
+
+    setCamOff(nextCamOff);
+    if (callSessionIdRef.current) {
+      updateCloudCallState({
+        mode: nextCamOff ? 'audio' : 'video',
+        micMuted,
+        camOn: !nextCamOff,
+        sessionId: callSessionIdRef.current,
+      });
+    }
   };
 
-  const consumeWebRtcSignal = (signalId: string) => {
-    if (!cloudConnected) return;
-    void cloudDeleteCallSignal(signalId);
+  const toggleSpeaker = () => {
+    unlockAudioPlaybackSession();
+    setSpeakerOn((v) => !v);
   };
+
+  const hangUpCall = useCallback(async (): Promise<void> => {
+    stopCallResources(true);
+    setInCall(false);
+    setCallError(null);
+    callSessionIdRef.current = '';
+    await leaveCloudCall();
+  }, [stopCallResources, leaveCloudCall]);
+
+  const logoutSession = async (): Promise<void> => {
+    if (inCallRef.current) {
+      await hangUpCall();
+    }
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'TheCoachApp',
+        },
+      });
+    } catch {
+      // Ignore network errors
+    }
+    const staticStore = loadStaticAuthStore();
+    staticStore.activeMemberId = null;
+    saveStaticAuthStore(staticStore);
+
+    if (auth.currentUser) {
+      try {
+        await signOut(auth);
+      } catch {
+        // Ignore signout error
+      }
+    }
+    setLocalAuthenticated(false);
+    setCloudMembershipReady(false);
+  };
+
+  const reconnectCallPeer = async (seatId: MemberId): Promise<void> => {
+    if (!meshRef.current || !inCall) return;
+    await meshRef.current.reconnectPeer(seatId);
+  };
+
+  const markAudioBlocked = () => setAudioBlocked(true);
+
+  const resumeBlockedAudio = () => {
+    unlockAudioPlaybackSession();
+    setAudioBlocked(false);
+    setAudioResumeTick((t) => t + 1);
+  };
+
+  const clearCallError = () => setCallError(null);
+
+  // Sync peers & incoming signaling continuously regardless of active navigation tab
+  useEffect(() => {
+    if (!inCall || !meshRef.current) return;
+    void meshRef.current.syncPeers(callPeers);
+  }, [inCall, callPeers]);
+
+  useEffect(() => {
+    if (!inCall || !meshRef.current || callSignals.length === 0) return;
+    void meshRef.current.handleSignals(callSignals);
+  }, [inCall, callSignals]);
+
+  // Active call heartbeat (12s) + graceful leave on page close
+  useEffect(() => {
+    if (!inCall) return;
+    const heartbeatId = window.setInterval(() => {
+      if (!callSessionIdRef.current) return;
+      updateCloudCallState({
+        mode: callMode,
+        micMuted,
+        camOn: !camOff,
+        sessionId: callSessionIdRef.current,
+      });
+    }, 12_000);
+
+    const handlePageHide = () => {
+      const seatId = stateRef.current.activeMemberId;
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        try {
+          navigator.sendBeacon(
+            '/api/calls/leave',
+            new Blob([JSON.stringify({ memberId: seatId })], {
+              type: 'application/json',
+            })
+          );
+        } catch {
+          // Ignore beacon error
+        }
+      }
+      if (meshRef.current) {
+        const others = callPeersRef.current
+          .filter((p) => p.active && p.id !== seatId)
+          .map((p) => p.id);
+        meshRef.current.destroy(others);
+      }
+      if (cloudConnected) {
+        void cloudRemoveCallPeer(seatId);
+      }
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.clearInterval(heartbeatId);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [inCall, callMode, micMuted, camOff, cloudConnected, updateCloudCallState]);
 
   const enableBrowserNotifications = async (): Promise<BrowserPermissionState> => {
     unlockNotificationAudio();
@@ -2878,8 +3858,12 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         setSelectedProfileId,
         openMemberProfile,
         activeMember,
+        activeMonthKey,
+        onlineByMember,
         leaderboard,
         badgesByMember,
+        oudnaMonthlyResult,
+        castOudnaVote,
         monthlyWrapped,
         sharedWalletBalance,
         goldenPenInfo,
@@ -2930,6 +3914,28 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         toggleCommentDislike,
         callPeers,
         callSignals,
+        inCall,
+        callMode,
+        micMuted,
+        camOff,
+        speakerOn,
+        audioBlocked,
+        audioResumeTick,
+        localStream,
+        localStreamVersion,
+        callError,
+        micLevel,
+        remoteStreams,
+        peerConnStates,
+        startCall,
+        hangUpCall,
+        toggleMicMute,
+        toggleCamera,
+        toggleSpeaker,
+        reconnectCallPeer,
+        markAudioBlocked,
+        resumeBlockedAudio,
+        clearCallError,
         joinCloudCall,
         updateCloudCallState,
         leaveCloudCall,

@@ -12,10 +12,12 @@ import {
   computePolygonCentroid,
   computeZoomMarkerScale,
   determineGoldenPenWinner,
+  determineOudnaWinner,
   evaluateUnResolution,
   filterActiveStories,
   findNearestDistrictId,
   formatRemainingStoryHours,
+  getCurrentMonthKey,
   getMemberMonthlyVetoUsage,
   isStoryActive,
   latLngToMapPercent,
@@ -29,7 +31,7 @@ import {
   resolveMarkerVisuals,
   SELECTABLE_MARKER_CATEGORIES,
 } from '../data/markerCatalog';
-import type { Achievement, ClubGoal, InstantSnap, LexiconWord, Member, UnResolution, WalletTransaction } from '../types/club';
+import type { Achievement, ClubGoal, InstantSnap, LexiconWord, Member, OudnaVote, UnResolution, WalletTransaction } from '../types/club';
 
 test('calculateAchievementPoints sums 3-member +1/-1 votes accurately', () => {
   const approved: Achievement = {
@@ -604,26 +606,23 @@ test('computeMemberBadges awards Golden Pen, Veto King, Budget Captain, League L
     districts: [],
     markers: [],
     goals,
-    messages: [
-      {
-        id: 'm1',
-        senderId: 'rashid',
-        text: 'مرحبا',
-        kind: 'text',
-        createdAt: 'الآن',
-        encryptedTag: 'E2EE',
-        reactions: [],
-      },
-    ],
+    messages: [],
     snaps: [],
-    posts: [
+    posts: [],
+    oudnaVotes: [
       {
-        id: 'p1',
-        authorId: 'rashid',
-        title: 'منشور',
-        body: 'نص',
-        createdAt: 'الآن',
-        acknowledgedBy: [],
+        id: '2026-12_sultan',
+        monthKey: '2026-12',
+        voterId: 'sultan',
+        nomineeId: 'rashid',
+        updatedAt: 'الآن',
+      },
+      {
+        id: '2026-12_fahad',
+        monthKey: '2026-12',
+        voterId: 'fahad',
+        nomineeId: 'rashid',
+        updatedAt: 'الآن',
       },
     ],
     activeMonthKey: '2026-12',
@@ -814,4 +813,40 @@ test('toggleReactionVote keeps Like and Dislike mutually exclusive per member', 
   assert.deepEqual(step5.likes, ['sultan']);
   assert.deepEqual(step5.dislikes, ['fahad']);
 });
+
+test('determineOudnaWinner resolves monthly winner, ties, and rolls over across months', () => {
+  assert.equal(getCurrentMonthKey(new Date('2026-12-14T12:00:00Z')), '2026-12');
+
+  const votes: OudnaVote[] = [
+    { id: '2026-12_rashid', monthKey: '2026-12', voterId: 'rashid', nomineeId: 'sultan', updatedAt: 'الآن' },
+    { id: '2026-12_fahad', monthKey: '2026-12', voterId: 'fahad', nomineeId: 'rashid', updatedAt: 'الآن' },
+  ];
+  const tieResult = determineOudnaWinner(votes, '2026-12');
+  assert.equal(tieResult.isTie, true);
+  assert.equal(tieResult.winnerId, null);
+  assert.deepEqual(tieResult.tiedMembers, ['rashid', 'sultan']);
+
+  const brokenTie = determineOudnaWinner(
+    [
+      ...votes,
+      { id: '2026-12_sultan', monthKey: '2026-12', voterId: 'sultan', nomineeId: 'sultan', updatedAt: 'الآن' },
+    ],
+    '2026-12'
+  );
+  assert.equal(brokenTie.isTie, false);
+  assert.equal(brokenTie.winnerId, 'sultan');
+  assert.equal(brokenTie.winnerVotes, 2);
+
+  // Next month rolls over cleanly with zero votes until cast in the new month
+  const nextMonth = determineOudnaWinner(
+    [
+      ...votes,
+      { id: '2026-12_sultan', monthKey: '2026-12', voterId: 'sultan', nomineeId: 'sultan', updatedAt: 'الآن' },
+    ],
+    '2027-01'
+  );
+  assert.equal(nextMonth.winnerId, null);
+  assert.equal(nextMonth.totalVotes, 0);
+});
+
 

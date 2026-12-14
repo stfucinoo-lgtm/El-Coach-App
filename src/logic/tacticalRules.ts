@@ -11,6 +11,7 @@ import type {
   MemberBadge,
   MemberId,
   MonthlyWrappedSummary,
+  OudnaVote,
   PrivatePost,
   ScoringRulesConfig,
   UnResolution,
@@ -472,6 +473,69 @@ export function formatArabicMonthLabel(monthKey: string): string {
   return `${ARABIC_MONTHS[month] ?? month} ${year}`;
 }
 
+export function getCurrentMonthKey(now = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+export interface OudnaMonthlyResult {
+  monthKey: string;
+  winnerId: MemberId | null;
+  winnerVotes: number;
+  totalVotes: number;
+  isTie: boolean;
+  tiedMembers: MemberId[];
+  countsByMember: Partial<Record<MemberId, number>>;
+}
+
+export function determineOudnaWinner(
+  votes: OudnaVote[],
+  monthKey: string,
+  seatIds: MemberId[] = ['rashid', 'sultan', 'fahad']
+): OudnaMonthlyResult {
+  const counts: Partial<Record<MemberId, number>> = {};
+  for (const id of seatIds) {
+    counts[id] = 0;
+  }
+
+  const latestByVoter = new Map<MemberId, OudnaVote>();
+  for (const vote of votes) {
+    if (
+      vote.monthKey !== monthKey ||
+      !seatIds.includes(vote.voterId) ||
+      !seatIds.includes(vote.nomineeId)
+    ) {
+      continue;
+    }
+    const existing = latestByVoter.get(vote.voterId);
+    if (!existing || (vote.updatedAtMs ?? 0) >= (existing.updatedAtMs ?? 0)) {
+      latestByVoter.set(vote.voterId, vote);
+    }
+  }
+
+  let totalVotes = 0;
+  for (const vote of latestByVoter.values()) {
+    counts[vote.nomineeId] = (counts[vote.nomineeId] ?? 0) + 1;
+    totalVotes += 1;
+  }
+
+  const maxVotes = Math.max(0, ...seatIds.map((id) => counts[id] ?? 0));
+  const leaders = maxVotes > 0 ? seatIds.filter((id) => (counts[id] ?? 0) === maxVotes) : [];
+  const isTie = maxVotes > 0 && leaders.length > 1;
+  const winnerId = maxVotes > 0 && leaders.length === 1 ? leaders[0] : null;
+
+  return {
+    monthKey,
+    winnerId,
+    winnerVotes: maxVotes,
+    totalVotes,
+    isTie,
+    tiedMembers: isTie ? leaders : [],
+    countsByMember: counts,
+  };
+}
+
 export function computeMemberBadges(params: {
   memberId: MemberId;
   members: Member[];
@@ -486,6 +550,7 @@ export function computeMemberBadges(params: {
   messages: ChatMessage[];
   snaps: InstantSnap[];
   posts: PrivatePost[];
+  oudnaVotes?: OudnaVote[];
   activeMonthKey: string;
 }): MemberBadge[] {
   const { memberId, members, leaderboard } = params;
@@ -528,15 +593,14 @@ export function computeMemberBadges(params: {
   const isLeagueLeader =
     Boolean(myStanding) && topScore > 0 && (myStanding?.totalPoints ?? 0) === topScore;
 
-  // 5. Oudna User (مستخدم العودنة)
-  const calcOudnaActivity = (id: MemberId) =>
-    params.posts.filter((p) => p.authorId === id).length +
-    params.snaps.filter((s) => s.senderId === id).length +
-    params.messages.filter((m) => m.senderId === id).length +
-    params.words.filter((w) => w.authorId === id).length +
-    params.achievements.filter((a) => a.authorId === id).length;
-  const myOudnaActivity = calcOudnaActivity(memberId);
-  const isOudnaUser = myOudnaActivity >= 3;
+  // 5. Oudna User (مستخدم العودنة — Monthly Vote Winner)
+  const oudnaResult = determineOudnaWinner(
+    params.oudnaVotes ?? [],
+    params.activeMonthKey,
+    seatIds
+  );
+  const myOudnaVotes = oudnaResult.countsByMember[memberId] ?? 0;
+  const isOudnaUser = oudnaResult.winnerId === memberId && oudnaResult.winnerVotes > 0;
 
   // 6. Comms Spark
   const calcCommsCount = (id: MemberId) =>
@@ -590,10 +654,14 @@ export function computeMemberBadges(params: {
     {
       id: 'oudna_user',
       title: 'مستخدم العودنة',
-      subtitle: 'حضور نشط وتفاعل متواصل في منشورات وصور ودردشة الثلاثي',
+      subtitle: 'أكثر من قام بالعودنة بتصويت الثلاثي الشهري',
       metricLabel: isOudnaUser
-        ? `${myOudnaActivity} تفاعل مسجّل`
-        : `${myOudnaActivity} / 3 لفتح الوسام`,
+        ? `فائز هذا الشهر (${oudnaResult.winnerVotes} ${oudnaResult.winnerVotes === 1 ? 'صوت' : 'أصوات'})`
+        : myOudnaVotes > 0
+          ? `${myOudnaVotes} ${myOudnaVotes === 1 ? 'صوت' : 'أصوات'} هذا الشهر`
+          : oudnaResult.isTie
+            ? 'تعادل — بانتظار الحسم'
+            : 'بانتظار التصويت الشهري',
       tier: 'amber',
       earned: isOudnaUser,
     },

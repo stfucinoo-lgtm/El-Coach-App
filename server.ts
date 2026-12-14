@@ -5,7 +5,16 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import * as webpush from 'web-push';
-import type { MemberId } from './src/types/club.ts';
+import { WebSocket, WebSocketServer, type RawData } from 'ws';
+import {
+  CALL_PEER_STALE_MS,
+  ONLINE_HEARTBEAT_STALE_MS,
+  SIGNAL_STALE_MS,
+  isCallPeerFresh,
+  sortCallSignalsChronologically,
+} from './src/logic/callSignalingLogic.ts';
+import { getCurrentMonthKey } from './src/logic/tacticalRules.ts';
+import type { CallPeer, CallSignal, MemberId, OudnaVote } from './src/types/club.ts';
 import {
   hashPasscode,
   isValidMemberId,
@@ -94,6 +103,38 @@ interface ServerAuthStore {
   profiles: MemberProfilesMap;
   vapidKeys?: ServerVapidKeys;
   pushSubscriptions?: StoredPushSubscription[];
+  oudnaVotes?: OudnaVote[];
+}
+
+const VALID_MONTH_KEY_RE = /^[0-9]{4}-[0-9]{2}$/;
+
+function sanitizeOudnaVotesList(raw: unknown): OudnaVote[] {
+  if (!Array.isArray(raw)) return [];
+  const byId = new Map<string, OudnaVote>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<OudnaVote>;
+    if (
+      typeof obj.monthKey !== 'string' ||
+      !VALID_MONTH_KEY_RE.test(obj.monthKey) ||
+      !isValidMemberId(obj.voterId) ||
+      !isValidMemberId(obj.nomineeId)
+    ) {
+      continue;
+    }
+    const id = `${obj.monthKey}_${obj.voterId}`;
+    byId.set(id, {
+      id,
+      monthKey: obj.monthKey,
+      voterId: obj.voterId,
+      nomineeId: obj.nomineeId,
+      updatedAt:
+        typeof obj.updatedAt === 'string' && obj.updatedAt.trim()
+          ? obj.updatedAt.trim().slice(0, 40)
+          : 'الآن',
+    });
+  }
+  return Array.from(byId.values());
 }
 
 function loadStore(): ServerAuthStore {
@@ -107,6 +148,7 @@ function loadStore(): ServerAuthStore {
           fahad: { ...DEFAULT_PROFILES.fahad },
         },
         pushSubscriptions: [],
+        oudnaVotes: [],
       };
     }
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
@@ -133,6 +175,8 @@ function loadStore(): ServerAuthStore {
             Boolean(item && typeof item.endpoint === 'string' && isValidMemberId(item.memberId))
         )
       : [];
+
+    const oudnaVotes = sanitizeOudnaVotesList(parsed.oudnaVotes);
 
     return {
       passcodeHashes,
@@ -161,6 +205,7 @@ function loadStore(): ServerAuthStore {
       },
       vapidKeys,
       pushSubscriptions,
+      oudnaVotes,
     };
   } catch {
     return {
@@ -171,6 +216,7 @@ function loadStore(): ServerAuthStore {
         fahad: { ...DEFAULT_PROFILES.fahad },
       },
       pushSubscriptions: [],
+      oudnaVotes: [],
     };
   }
 }
@@ -872,7 +918,471 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, scheduled: false, ...stats, targetsCount: targets.length });
   });
 
+  // --- Realtime Presence, WebRTC Call Room & Monthly Oudna Vote Hub ---
+  const onlineHeartbeatsBySeat: Partial<Record<MemberId, number>> = {};
+  const activeCallPeersBySeat = new Map<MemberId, CallPeer>();
+  let serverCallSignals: CallSignal[] = [];
+  const wsTickets = new Map<string, { memberId: MemberId; expiresAtMs: number }>();
+
+  interface WsClientEntry {
+    ws: WebSocket;
+    memberId: MemberId;
+  }
+  const wsClients = new Set<WsClientEntry>();
+
+  function pruneRealtimeState(nowMs = Date.now()): boolean {
+    let changed = false;
+    for (const seat of Object.keys(onlineHeartbeatsBySeat) as MemberId[]) {
+      const ts = onlineHeartbeatsBySeat[seat] ?? 0;
+      if (nowMs - ts > ONLINE_HEARTBEAT_STALE_MS) {
+        delete onlineHeartbeatsBySeat[seat];
+        changed = true;
+      }
+    }
+    for (const [seat, peer] of activeCallPeersBySeat.entries()) {
+      if (!isCallPeerFresh(peer, nowMs)) {
+        activeCallPeersBySeat.delete(seat);
+        changed = true;
+      }
+    }
+    const prevSigLen = serverCallSignals.length;
+    serverCallSignals = serverCallSignals.filter(
+      (s) => s.createdAtMs <= 0 || nowMs - s.createdAtMs <= SIGNAL_STALE_MS
+    );
+    if (serverCallSignals.length > 140) {
+      serverCallSignals = serverCallSignals.slice(-140);
+    }
+    if (serverCallSignals.length !== prevSigLen) {
+      changed = true;
+    }
+    return changed;
+  }
+
+  function buildRealtimeSnapshot(nowMs = Date.now()) {
+    pruneRealtimeState(nowMs);
+    const store = loadStore();
+    return {
+      serverNowMs: nowMs,
+      onlineBySeat: { ...onlineHeartbeatsBySeat },
+      callPeers: Array.from(activeCallPeersBySeat.values()),
+      callSignals: sortCallSignalsChronologically(serverCallSignals),
+      oudnaVotes: store.oudnaVotes ?? [],
+    };
+  }
+
+  function broadcastWsJson(payload: Record<string, unknown>, targetSeat?: MemberId): void {
+    const serialized = JSON.stringify(payload);
+    for (const client of wsClients) {
+      if (targetSeat && client.memberId !== targetSeat) continue;
+      if (client.ws.readyState === WebSocket.OPEN) {
+        try {
+          client.ws.send(serialized);
+        } catch {
+          // Ignore broken socket write; close listener cleans up
+        }
+      }
+    }
+  }
+
+  function broadcastRealtimeState(nowMs = Date.now()): void {
+    const snap = buildRealtimeSnapshot(nowMs);
+    broadcastWsJson({ type: 'realtime_state', ...snap });
+  }
+
+  function upsertServerCallPeer(
+    memberId: MemberId,
+    input: {
+      sessionId?: unknown;
+      mode?: unknown;
+      micMuted?: unknown;
+      camOn?: unknown;
+    }
+  ): void {
+    const nowMs = Date.now();
+    const existing = activeCallPeersBySeat.get(memberId);
+    const cleanSession =
+      typeof input.sessionId === 'string' && input.sessionId.trim()
+        ? input.sessionId.trim().slice(0, 80)
+        : existing?.sessionId || `sess_${nowMs}`;
+    const cleanMode: 'audio' | 'video' = input.mode === 'video' ? 'video' : 'audio';
+    const nextPeer: CallPeer = {
+      id: memberId,
+      authorId: `server_${memberId}`,
+      sessionId: cleanSession,
+      mode: cleanMode,
+      micMuted: Boolean(input.micMuted),
+      camOn: Boolean(input.camOn),
+      active: true,
+      updatedAtMs: nowMs,
+      heartbeatAtMs: nowMs,
+    };
+    activeCallPeersBySeat.set(memberId, nextPeer);
+    onlineHeartbeatsBySeat[memberId] = nowMs;
+  }
+
+  function removeServerCallPeer(memberId: MemberId): void {
+    activeCallPeersBySeat.delete(memberId);
+    onlineHeartbeatsBySeat[memberId] = Date.now();
+  }
+
+  function pushServerCallSignal(
+    fromSeat: MemberId,
+    input: {
+      id?: unknown;
+      toSeat?: unknown;
+      callSessionId?: unknown;
+      kind?: unknown;
+      payload?: unknown;
+    }
+  ): CallSignal | null {
+    if (!isValidMemberId(input.toSeat) || input.toSeat === fromSeat) return null;
+    const kind = input.kind;
+    if (kind !== 'offer' && kind !== 'answer' && kind !== 'ice' && kind !== 'bye') {
+      return null;
+    }
+    const rawPayload = typeof input.payload === 'string' ? input.payload : '';
+    if (!rawPayload || rawPayload.length > 20_000) return null;
+    const cleanSession =
+      typeof input.callSessionId === 'string' ? input.callSessionId.slice(0, 80) : '';
+    const cleanId =
+      typeof input.id === 'string' && /^[a-zA-Z0-9_-]{3,90}$/.test(input.id)
+        ? input.id
+        : `sig_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    const signal: CallSignal = {
+      id: cleanId,
+      fromSeat,
+      toSeat: input.toSeat,
+      callSessionId: cleanSession,
+      kind,
+      payload: rawPayload,
+      authorId: `server_${fromSeat}`,
+      createdAtMs: Date.now(),
+    };
+    serverCallSignals = serverCallSignals.filter((s) => s.id !== signal.id);
+    serverCallSignals.push(signal);
+    if (serverCallSignals.length > 140) {
+      serverCallSignals = serverCallSignals.slice(-140);
+    }
+    return signal;
+  }
+
+  const realtimePruneInterval = setInterval(() => {
+    if (pruneRealtimeState(Date.now())) {
+      broadcastRealtimeState();
+    }
+  }, 12_000);
+  realtimePruneInterval.unref();
+
+  app.post('/api/realtime/ws-ticket', verifyMutationCsrf, async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    const now = Date.now();
+    for (const [k, v] of wsTickets.entries()) {
+      if (v.expiresAtMs <= now) wsTickets.delete(k);
+    }
+    const ticket = crypto.randomBytes(24).toString('base64url');
+    wsTickets.set(ticket, { memberId: authCtx.memberId, expiresAtMs: now + 30_000 });
+    res.json({ ok: true, ticket });
+  });
+
+  app.get('/api/realtime/state', async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    onlineHeartbeatsBySeat[authCtx.memberId] = Date.now();
+    res.json({ ok: true, ...buildRealtimeSnapshot() });
+  });
+
+  app.post('/api/realtime/presence', verifyMutationCsrf, async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    const nowMs = Date.now();
+    onlineHeartbeatsBySeat[authCtx.memberId] = nowMs;
+    const snap = buildRealtimeSnapshot(nowMs);
+    broadcastWsJson({ type: 'realtime_state', ...snap });
+    res.json({ ok: true, ...snap });
+  });
+
+  app.post('/api/calls/join', verifyMutationCsrf, async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    upsertServerCallPeer(authCtx.memberId, body);
+    const snap = buildRealtimeSnapshot();
+    broadcastWsJson({ type: 'realtime_state', ...snap });
+    res.json({ ok: true, ...snap });
+  });
+
+  app.post('/api/calls/heartbeat', verifyMutationCsrf, async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    upsertServerCallPeer(authCtx.memberId, body);
+    const snap = buildRealtimeSnapshot();
+    broadcastWsJson({ type: 'realtime_state', ...snap });
+    res.json({ ok: true, ...snap });
+  });
+
+  app.post('/api/calls/leave', async (req, res) => {
+    const requestedWith = req.get('X-Requested-With');
+    const origin = req.get('Origin');
+    const host = req.get('X-Forwarded-Host') || req.get('Host');
+    let sameOriginOk = requestedWith === 'TheCoachApp';
+    if (!sameOriginOk && origin && host) {
+      try {
+        sameOriginOk = new URL(origin).host === host;
+      } catch {
+        sameOriginOk = false;
+      }
+    }
+    if (!sameOriginOk) {
+      res.status(403).json({ error: 'طلب غير مصرح به.' });
+      return;
+    }
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    removeServerCallPeer(authCtx.memberId);
+    const snap = buildRealtimeSnapshot();
+    broadcastWsJson({ type: 'realtime_state', ...snap });
+    res.json({ ok: true, ...snap });
+  });
+
+  app.post('/api/calls/signal', verifyMutationCsrf, async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const signal = pushServerCallSignal(authCtx.memberId, body);
+    if (!signal) {
+      res.status(400).json({ error: 'بيانات إشارة الاتصال غير صالحة.' });
+      return;
+    }
+    broadcastWsJson({ type: 'call_signal', signal }, signal.toSeat);
+    res.json({ ok: true, signal });
+  });
+
+  app.delete('/api/calls/signal/:id', verifyMutationCsrf, async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    const signalId = req.params.id;
+    serverCallSignals = serverCallSignals.filter(
+      (s) => !(s.id === signalId && (s.toSeat === authCtx.memberId || s.fromSeat === authCtx.memberId))
+    );
+    res.json({ ok: true });
+  });
+
+  app.get('/api/calls/ice-servers', async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    const iceServers: Array<Record<string, unknown>> = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+    ];
+    const cfTokenId = (process.env.CLOUDFLARE_TURN_TOKEN_ID || '').trim();
+    const cfApiToken = (process.env.CLOUDFLARE_TURN_API_TOKEN || '').trim();
+    if (cfTokenId && cfApiToken) {
+      try {
+        const cfRes = await fetch(
+          `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(cfTokenId)}/credentials/generate-ice-servers`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${cfApiToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ ttl: 3600 }),
+          }
+        );
+        if (cfRes.ok) {
+          const cfData = (await cfRes.json()) as { iceServers?: Array<Record<string, unknown>> };
+          if (Array.isArray(cfData.iceServers) && cfData.iceServers.length > 0) {
+            iceServers.push(...cfData.iceServers);
+          }
+        }
+      } catch {
+        // Fallback to static TURN/STUN config
+      }
+    }
+    const turnUrlsRaw = (process.env.TURN_URLS || '').trim();
+    const turnUser = (process.env.TURN_USERNAME || '').trim();
+    const turnCred = (process.env.TURN_CREDENTIAL || '').trim();
+    if (turnUrlsRaw) {
+      const urls = turnUrlsRaw
+        .split(',')
+        .map((u) => u.trim())
+        .filter(Boolean);
+      if (urls.length > 0) {
+        iceServers.push({
+          urls,
+          ...(turnUser ? { username: turnUser } : {}),
+          ...(turnCred ? { credential: turnCred } : {}),
+        });
+      }
+    }
+    res.json({ ok: true, iceServers });
+  });
+
+  app.get('/api/oudna-votes', async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    const store = loadStore();
+    res.json({ ok: true, oudnaVotes: store.oudnaVotes ?? [] });
+  });
+
+  app.post('/api/oudna-votes', verifyMutationCsrf, async (req, res) => {
+    const authCtx = await resolvePushAuthContext(req);
+    if (!authCtx) {
+      res.status(401).json({ error: 'يرجى تسجيل الدخول أولاً.' });
+      return;
+    }
+    const { nomineeId, monthKey } = (req.body ?? {}) as {
+      nomineeId?: unknown;
+      monthKey?: unknown;
+    };
+    if (!isValidMemberId(nomineeId)) {
+      res.status(400).json({ error: 'يرجى اختيار أحد الأعضاء للتصويت.' });
+      return;
+    }
+    const resolvedMonthKey =
+      typeof monthKey === 'string' && VALID_MONTH_KEY_RE.test(monthKey)
+        ? monthKey
+        : getCurrentMonthKey();
+
+    const store = loadStore();
+    const voteId = `${resolvedMonthKey}_${authCtx.memberId}`;
+    const nextVote: OudnaVote = {
+      id: voteId,
+      monthKey: resolvedMonthKey,
+      voterId: authCtx.memberId,
+      nomineeId,
+      updatedAt: 'الآن',
+    };
+    const nextVotes = [
+      nextVote,
+      ...(store.oudnaVotes ?? []).filter((v) => v.id !== voteId),
+    ];
+    saveStore({ ...store, oudnaVotes: nextVotes });
+    broadcastWsJson({ type: 'oudna_votes', oudnaVotes: nextVotes });
+    res.json({ ok: true, vote: nextVote, oudnaVotes: nextVotes });
+  });
+
   const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+
+  wss.on('connection', (ws: WebSocket, _req: http.IncomingMessage, memberId: MemberId) => {
+    const entry: WsClientEntry = { ws, memberId };
+    wsClients.add(entry);
+    onlineHeartbeatsBySeat[memberId] = Date.now();
+
+    try {
+      ws.send(JSON.stringify({ type: 'realtime_state', ...buildRealtimeSnapshot() }));
+    } catch {
+      // ignore initial write error
+    }
+    broadcastRealtimeState();
+
+    ws.on('message', (raw: RawData) => {
+      try {
+        const msg = JSON.parse(raw.toString('utf8')) as Record<string, unknown>;
+        const msgType = msg.type;
+        if (msgType === 'ping' || msgType === 'presence') {
+          onlineHeartbeatsBySeat[memberId] = Date.now();
+          broadcastRealtimeState();
+        } else if (msgType === 'call_join' || msgType === 'call_heartbeat') {
+          upsertServerCallPeer(memberId, msg);
+          broadcastRealtimeState();
+        } else if (msgType === 'call_leave') {
+          removeServerCallPeer(memberId);
+          broadcastRealtimeState();
+        } else if (msgType === 'call_signal') {
+          const signal = pushServerCallSignal(memberId, msg);
+          if (signal) {
+            broadcastWsJson({ type: 'call_signal', signal }, signal.toSeat);
+          }
+        } else if (msgType === 'call_consume' && typeof msg.signalId === 'string') {
+          serverCallSignals = serverCallSignals.filter(
+            (s) => !(s.id === msg.signalId && (s.toSeat === memberId || s.fromSeat === memberId))
+          );
+        }
+      } catch {
+        // Ignore malformed WS frames
+      }
+    });
+
+    ws.on('close', () => {
+      wsClients.delete(entry);
+    });
+  });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    let pathname = '';
+    let ticket = '';
+    try {
+      const parsed = new URL(req.url || '/', 'http://localhost');
+      pathname = parsed.pathname;
+      ticket = parsed.searchParams.get('ticket') || '';
+    } catch {
+      socket.destroy();
+      return;
+    }
+
+    if (pathname !== '/ws/realtime') {
+      return;
+    }
+
+    let memberId: MemberId | null = null;
+    const cookieSession = getAuthenticatedSession(req as unknown as Request);
+    if (cookieSession) {
+      memberId = cookieSession.memberId;
+    } else if (ticket) {
+      const entry = wsTickets.get(ticket);
+      wsTickets.delete(ticket);
+      if (entry && entry.expiresAtMs > Date.now()) {
+        memberId = entry.memberId;
+      }
+    }
+
+    if (!memberId) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
+      wss.emit('connection', ws, req, memberId);
+    });
+  });
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -894,6 +1404,7 @@ async function startServer(): Promise<void> {
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`El Coach App server running on http://0.0.0.0:${PORT}`);
+    void CALL_PEER_STALE_MS;
   });
 }
 

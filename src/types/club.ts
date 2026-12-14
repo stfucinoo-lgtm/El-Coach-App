@@ -30,6 +30,7 @@ export interface Member {
   presence: PresenceCode;
   customStatus: string;
   personalBalance: number;
+  lastActiveAtMs?: number;
   location: {
     lat: number;
     lng: number;
@@ -275,6 +276,15 @@ export interface MonthlyWrappedSummary {
   totalResolutions: number;
 }
 
+export interface OudnaVote {
+  id: string; // e.g. '2026-12_rashid'
+  monthKey: string; // e.g. '2026-12'
+  voterId: MemberId;
+  nomineeId: MemberId;
+  updatedAt: string;
+  updatedAtMs?: number;
+}
+
 export interface CallPeer {
   id: MemberId;
   authorId: string;
@@ -284,6 +294,7 @@ export interface CallPeer {
   camOn: boolean;
   active: boolean;
   updatedAtMs: number;
+  heartbeatAtMs?: number;
 }
 
 export interface CallSignal {

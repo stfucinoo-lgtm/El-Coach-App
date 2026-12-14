@@ -11,6 +11,7 @@ interface MemberAvatarProps {
   rounded?: 'xl' | 'full';
   hasGoldenPen?: boolean;
   presence?: PresenceCode;
+  online?: boolean;
 }
 
 export function MemberAvatar({
@@ -21,6 +22,7 @@ export function MemberAvatar({
   rounded = 'full',
   hasGoldenPen = false,
   presence,
+  online,
 }: MemberAvatarProps) {
   const [imgError, setImgError] = useState(false);
 
@@ -50,6 +52,19 @@ export function MemberAvatar({
 
   const initials = name.trim().slice(0, 2);
   const presenceMeta = presence ? PRESENCE_META[presence] : null;
+  const showDot = online !== undefined || Boolean(presenceMeta);
+  const dotColor =
+    online !== undefined
+      ? online
+        ? '#10B981'
+        : '#64748B'
+      : presenceMeta?.dotColor ?? '#64748B';
+  const dotLabel =
+    online !== undefined
+      ? online
+        ? `متصل الآن${presenceMeta ? ` · ${presenceMeta.label}` : ''}`
+        : `غير متصل${presenceMeta ? ` · ${presenceMeta.label}` : ''}`
+      : presenceMeta?.label ?? '';
 
   return (
     <div className="relative shrink-0 inline-flex">
@@ -71,12 +86,12 @@ export function MemberAvatar({
         )}
       </div>
 
-      {presenceMeta && (
+      {showDot && (
         <span
-          title={presenceMeta.label}
-          aria-label={`الحالة: ${presenceMeta.label}`}
+          title={dotLabel}
+          aria-label={dotLabel}
           className={`absolute ${dotDims} rounded-full border-2 border-[var(--bg-surface)] shadow-xs`}
-          style={{ backgroundColor: presenceMeta.dotColor }}
+          style={{ backgroundColor: dotColor }}
         />
       )}
 

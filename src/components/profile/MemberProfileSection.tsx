@@ -30,6 +30,7 @@ import { ActionModal } from '../common/ActionModal';
 import { BadgesGrid } from '../common/BadgesGrid';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { OudnaMonthlyVoteCard } from '../common/OudnaMonthlyVoteCard';
 import { PostFeedCard } from '../common/PostFeedCard';
 import { EmptyState, SegmentedControl } from '../ui/StudioPrimitives';
 
@@ -56,6 +57,7 @@ export function MemberProfileSection({
   const {
     members,
     activeMember,
+    onlineByMember,
     selectedProfileId,
     setSelectedProfileId,
     leaderboard,
@@ -193,6 +195,7 @@ export function MemberProfileSection({
                 size="sm"
                 rounded="full"
                 presence={m.presence}
+                online={onlineByMember[m.id]}
               />
               <span className="text-xs font-bold truncate">
                 {m.name.split(' ')[0]}
@@ -238,6 +241,7 @@ export function MemberProfileSection({
                   rounded="xl"
                   hasGoldenPen={standing?.hasGoldenPen}
                   presence={member.presence}
+                  online={onlineByMember[member.id]}
                 />
               </div>
 
@@ -291,6 +295,13 @@ export function MemberProfileSection({
               </h2>
               <span className="text-sm font-semibold text-[var(--accent-primary)]">
                 {member.loreTitle || 'عضو الثلاثي'}
+              </span>
+              <span
+                className={`text-xs font-semibold ${
+                  onlineByMember[member.id] ? 'text-[var(--success)]' : 'text-[var(--text-faint)]'
+                }`}
+              >
+                · {onlineByMember[member.id] ? 'متصل الآن' : 'غير متصل'}
               </span>
               <span className={`text-xs font-semibold ${presenceMeta.colorClass}`}>
                 · {presenceMeta.label}
@@ -407,6 +418,8 @@ export function MemberProfileSection({
           onShowAll={() => setShowAllBadgesModal(true)}
         />
       </section>
+
+      <OudnaMonthlyVoteCard />
 
       {/* 4. Member Content Feed */}
       <section className="space-y-4">
@@ -644,7 +657,10 @@ export function MemberProfileSection({
         title={`أوسمة وألقاب ${member.name}`}
         subtitle={`المكتسبة: ${earnedBadgesCount} من ${memberBadges.length}`}
       >
-        <BadgesGrid badges={memberBadges} />
+        <div className="space-y-5">
+          <BadgesGrid badges={memberBadges} />
+          <OudnaMonthlyVoteCard />
+        </div>
       </ActionModal>
 
       <ActionModal

@@ -13,6 +13,7 @@ import type { Achievement, VoteValue } from '../../types/club';
 import { ActionModal } from '../common/ActionModal';
 import { FinancialGoalsPanel } from '../common/FinancialGoalsPanel';
 import { MemberAvatar } from '../common/MemberAvatar';
+import { OudnaMonthlyVoteCard } from '../common/OudnaMonthlyVoteCard';
 import { EmptyState, PageHeader, StatTile } from '../ui/StudioPrimitives';
 
 const ACH_CATEGORY_LABELS: Record<Achievement['category'], string> = {
@@ -105,6 +106,9 @@ export function LeagueGoalsSection() {
           icon={Feather}
         />
       </div>
+
+      {/* Monthly Oudna User Voting */}
+      <OudnaMonthlyVoteCard />
 
       {/* League Standings Table */}
       <section className="clean-card rounded-[20px] overflow-hidden">

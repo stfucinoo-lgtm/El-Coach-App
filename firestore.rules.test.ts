@@ -167,8 +167,14 @@ describe('Firestore Rules & Dirty Dozen Adversarial Audit', () => {
     assert.match(rulesSource, /allow list: if false;/);
   });
 
-  it('enforces seat ownership on squadSeats profile and presence mutations', () => {
+  it('enforces seat ownership on squadSeats profile, presence, heartbeat, and monthly oudnaVotes mutations', () => {
     assert.match(rulesSource, /function isSeatOwner\(clubId, seatId\)/);
     assert.match(rulesSource, /isSeatOwner\(clubId, seatId\) && incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(\['name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'updatedBy', 'updatedAt'\]\)/);
+    assert.match(rulesSource, /isSeatOwner\(clubId, seatId\) && incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(\['lastActiveAtMs', 'updatedBy', 'updatedAt'\]\)/);
+    assert.match(rulesSource, /function isValidOudnaVote\(data, clubId, voteId\)/);
+    assert.match(rulesSource, /match \/oudnaVotes\/\{voteId\}/);
+    assert.match(rulesSource, /isSeatOwner\(clubId, incoming\(\)\.voterId\)/);
+    assert.match(rulesSource, /data\.id == data\.monthKey \+ '_' \+ data\.voterId/);
+    assert.match(rulesSource, /'heartbeatAtMs', 'updatedAt'/);
   });
 });

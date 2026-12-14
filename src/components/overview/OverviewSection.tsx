@@ -55,6 +55,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
   const {
     members,
     activeMember,
+    onlineByMember,
     districts,
     snaps,
     posts,
@@ -217,9 +218,14 @@ export function OverviewSection(_props: OverviewSectionProps) {
         <div className="grid grid-cols-3 gap-2.5 sm:gap-4 flex-1">
           {orderedPulseMembers.map((m) => {
             const isSelf = m.id === activeMember.id;
+            const isOnline = onlineByMember[m.id];
             const pMeta = PRESENCE_META[m.presence];
             const firstName = m.name.split(' ')[0];
-            const noteText = m.customStatus ? m.customStatus : pMeta.label;
+            const noteText = m.customStatus
+              ? m.customStatus
+              : isOnline
+                ? `متصل الآن · ${pMeta.label}`
+                : 'غير متصل';
             const memberStoriesCount = activeStories.filter((s) => s.senderId === m.id).length;
 
             return (
@@ -238,6 +244,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
                     size="md"
                     rounded="full"
                     presence={m.presence}
+                    online={isOnline}
                   />
                   {memberStoriesCount > 0 && (
                     <span
@@ -253,8 +260,14 @@ export function OverviewSection(_props: OverviewSectionProps) {
                   <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
                     {isSelf ? `أنت (${firstName})` : firstName}
                   </div>
-                  <div className="max-w-full truncate text-xs text-[var(--text-secondary)]">
-                    {noteText}
+                  <div className="max-w-full truncate text-xs text-[var(--text-secondary)] flex items-center justify-center gap-1">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        isOnline ? 'bg-emerald-500' : 'bg-slate-400/70'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{noteText}</span>
                   </div>
                   <div className="text-xs font-mono-nums text-[var(--text-faint)] truncate">
                     {m.personalBalance.toLocaleString('en-US')} DA
@@ -350,6 +363,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
               size="sm"
               rounded="full"
               presence={activeMember.presence}
+              online={onlineByMember[activeMember.id]}
             />
             <button
               type="button"

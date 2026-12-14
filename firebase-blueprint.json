@@ -65,6 +65,7 @@
         "lorePlaceName": { "type": "string", "maxLength": 160 },
         "locationSource": { "type": "string", "enum": ["manual", "gps"] },
         "locationUpdatedAt": { "type": "string", "maxLength": 60 },
+        "lastActiveAtMs": { "type": "number" },
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -293,10 +294,29 @@
         "micMuted": { "type": "boolean" },
         "camOn": { "type": "boolean" },
         "active": { "type": "boolean" },
+        "heartbeatAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["clubId", "id", "authorId", "sessionId", "mode", "micMuted", "camOn", "active", "createdAt", "updatedAt"]
+    },
+    "OudnaVoteDoc": {
+      "title": "OudnaVoteDoc",
+      "description": "Monthly member vote selecting the winner of the Oudna User horse badge.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "voterId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "nomineeId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "updatedLabel": { "type": "string", "maxLength": 40 },
+        "updatedAtMs": { "type": "number" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clubId", "id", "monthKey", "voterId", "nomineeId", "updatedLabel", "updatedAtMs", "authorId", "createdAt", "updatedAt"]
     },
     "CallSignalDoc": {
       "title": "CallSignalDoc",
@@ -503,6 +523,10 @@
     "/clubs/{clubId}/pushDevices/{deviceId}": {
       "schema": { "$ref": "#/entities/PushDeviceDoc" },
       "description": "Registered member Web Push device endpoints and notification preferences."
+    },
+    "/clubs/{clubId}/oudnaVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/OudnaVoteDoc" },
+      "description": "Monthly member votes for the Oudna User badge winner."
     }
   }
 }

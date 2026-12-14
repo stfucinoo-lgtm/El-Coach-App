@@ -15,6 +15,10 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  SIGNAL_STALE_MS,
+  sortCallSignalsChronologically,
+} from '../logic/callSignalingLogic';
 import type {
   Achievement,
   CallPeer,
@@ -29,6 +33,7 @@ import type {
   LoreEventMarker,
   Member,
   MemberId,
+  OudnaVote,
   PostComment,
   PresenceCode,
   PrivatePost,
@@ -329,6 +334,7 @@ export interface CloudSyncCallbacks {
   onSnaps: (snaps: InstantSnap[]) => void;
   onPosts: (posts: PrivatePost[]) => void;
   onPostComments: (comments: PostComment[]) => void;
+  onOudnaVotes?: (votes: OudnaVote[]) => void;
 }
 
 export function subscribeToClubWorkspace(
@@ -377,6 +383,10 @@ export function subscribeToClubWorkspace(
             presence: (d.presence as PresenceCode) ?? base.presence,
             customStatus: String(d.customStatus ?? ''),
             personalBalance: Number(d.personalBalance ?? 0),
+            lastActiveAtMs:
+              typeof d.lastActiveAtMs === 'number' && Number.isFinite(d.lastActiveAtMs)
+                ? d.lastActiveAtMs
+                : tsMillis(d.updatedAt),
             location: {
               lat: Number(d.lat ?? base.location.lat),
               lng: Number(d.lng ?? base.location.lng),
@@ -763,6 +773,43 @@ export function subscribeToClubWorkspace(
     )
   );
 
+  // 15. Monthly Oudna Votes ("مستخدم العودنة")
+  if (callbacks.onOudnaVotes) {
+    const oudnaVotesPath = `clubs/${CLUB_ID}/oudnaVotes`;
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'clubs', CLUB_ID, 'oudnaVotes'), where('clubId', '==', CLUB_ID), limit(100)),
+        (snap) => {
+          const list: OudnaVote[] = snap.docs
+            .map((docSnap): OudnaVote | null => {
+              const d = docSnap.data();
+              const voterId = d.voterId as MemberId;
+              const nomineeId = d.nomineeId as MemberId;
+              if (!VALID_SEATS.includes(voterId) || !VALID_SEATS.includes(nomineeId)) {
+                return null;
+              }
+              const updatedAtMs =
+                typeof d.updatedAtMs === 'number' && Number.isFinite(d.updatedAtMs)
+                  ? d.updatedAtMs
+                  : tsMillis(d.updatedAt);
+              return {
+                id: String(d.id ?? docSnap.id),
+                monthKey: String(d.monthKey ?? ''),
+                voterId,
+                nomineeId,
+                updatedAt: String(d.updatedLabel ?? 'الآن'),
+                updatedAtMs,
+              };
+            })
+            .filter((v): v is OudnaVote => v !== null);
+          list.sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
+          callbacks.onOudnaVotes?.(list);
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, oudnaVotesPath)
+      )
+    );
+  }
+
   return () => {
     unsubscribers.forEach((unsub) => unsub());
   };
@@ -832,6 +879,46 @@ export async function cloudUpdateSeatPresence(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudUpdateSeatOnlineHeartbeat(
+  uid: string,
+  seatId: MemberId,
+  lastActiveAtMs = Date.now()
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/squadSeats/${seatId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', seatId), {
+      lastActiveAtMs: Math.max(0, Math.round(lastActiveAtMs)),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Heartbeats are periodic best-effort signals and must not crash callers
+  }
+}
+
+export async function cloudCastOudnaVote(
+  uid: string,
+  vote: OudnaVote
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/oudnaVotes/${vote.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'oudnaVotes', vote.id), {
+      clubId: CLUB_ID,
+      id: vote.id,
+      monthKey: clampText(vote.monthKey, 20),
+      voterId: vote.voterId,
+      nomineeId: vote.nomineeId,
+      updatedLabel: clampText(vote.updatedAt, 40, 'الآن'),
+      updatedAtMs: Math.max(0, Math.round(vote.updatedAtMs ?? Date.now())),
+      authorId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -1518,7 +1605,7 @@ export function subscribeToCallRoom(callbacks: {
     query(collection(db, 'clubs', CLUB_ID, 'callPeers'), where('clubId', '==', CLUB_ID), limit(10)),
     (snap) => {
       const list: CallPeer[] = snap.docs
-        .map((dSnap) => {
+        .map((dSnap): CallPeer | null => {
           const d = dSnap.data();
           const seatId = String(d.id ?? dSnap.id) as MemberId;
           if (!VALID_SEATS.includes(seatId)) return null;
@@ -1531,6 +1618,10 @@ export function subscribeToCallRoom(callbacks: {
             camOn: Boolean(d.camOn),
             active: Boolean(d.active),
             updatedAtMs: tsMillis(d.updatedAt),
+            heartbeatAtMs:
+              typeof d.heartbeatAtMs === 'number' && Number.isFinite(d.heartbeatAtMs)
+                ? d.heartbeatAtMs
+                : tsMillis(d.updatedAt),
           };
         })
         .filter((p): p is CallPeer => p !== null);
@@ -1542,12 +1633,17 @@ export function subscribeToCallRoom(callbacks: {
   const unsubSignals = onSnapshot(
     query(collection(db, 'clubs', CLUB_ID, 'callSignals'), where('clubId', '==', CLUB_ID), limit(60)),
     (snap) => {
+      const nowMs = Date.now();
       const list: CallSignal[] = snap.docs
         .map((dSnap) => {
           const d = dSnap.data();
           const fromSeat = d.fromSeat as MemberId;
           const toSeat = d.toSeat as MemberId;
           if (!VALID_SEATS.includes(fromSeat) || !VALID_SEATS.includes(toSeat)) return null;
+          const createdAtMs = tsMillis(d.createdAt);
+          if (createdAtMs > 0 && nowMs - createdAtMs > SIGNAL_STALE_MS) {
+            return null;
+          }
           return {
             id: String(d.id ?? dSnap.id),
             fromSeat,
@@ -1556,12 +1652,11 @@ export function subscribeToCallRoom(callbacks: {
             kind: d.kind as CallSignal['kind'],
             payload: String(d.payload ?? ''),
             authorId: String(d.authorId ?? ''),
-            createdAtMs: tsMillis(d.createdAt),
+            createdAtMs,
           };
         })
         .filter((s): s is CallSignal => s !== null);
-      list.sort((a, b) => a.createdAtMs - b.createdAtMs);
-      callbacks.onSignals(list);
+      callbacks.onSignals(sortCallSignalsChronologically(list));
     },
     (error) => handleFirestoreError(error, OperationType.LIST, signalsPath)
   );
@@ -1581,9 +1676,11 @@ export async function cloudUpsertCallPeer(
     micMuted: boolean;
     camOn: boolean;
     active: boolean;
+    heartbeatAtMs?: number;
   }
 ): Promise<void> {
   const path = `clubs/${CLUB_ID}/callPeers/${seatId}`;
+  const hb = Math.max(0, Math.round(peer.heartbeatAtMs ?? Date.now()));
   try {
     const existingSnap = await getDoc(doc(db, 'clubs', CLUB_ID, 'callPeers', seatId));
     if (existingSnap.exists()) {
@@ -1595,6 +1692,7 @@ export async function cloudUpsertCallPeer(
           micMuted: peer.micMuted,
           camOn: peer.camOn,
           active: peer.active,
+          heartbeatAtMs: hb,
           updatedAt: serverTimestamp(),
         });
         return;
@@ -1612,6 +1710,7 @@ export async function cloudUpsertCallPeer(
       micMuted: peer.micMuted,
       camOn: peer.camOn,
       active: peer.active,
+      heartbeatAtMs: hb,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });

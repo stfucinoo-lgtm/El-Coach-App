@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BarChart2,
@@ -17,6 +17,7 @@ import {
   Play,
   Plus,
   Radio,
+  RefreshCw,
   Send,
   Shield,
   Square,
@@ -33,9 +34,8 @@ import {
   formatRemainingStoryHours,
 } from '../../logic/tacticalRules';
 import { sanitizeAudioDataUrl } from '../../services/firestoreSync';
-import { SquadWebRtcMesh, startMicLevelMonitor } from '../../services/webrtcCall';
 import { useClub } from '../../store/ClubContext';
-import type { Member, MemberId } from '../../types/club';
+import type { Member } from '../../types/club';
 import { compressPhotoFile } from '../../utils/imageResize';
 import { ActionModal } from '../common/ActionModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
@@ -80,12 +80,6 @@ const VOICE_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   channelCount: 1,
 };
 
-const CALL_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
-  facingMode: 'user',
-  width: { ideal: 640 },
-  height: { ideal: 480 },
-};
-
 function createCrispVoiceRecorder(
   stream: MediaStream,
   mimeType: string
@@ -106,27 +100,6 @@ function createCrispVoiceRecorder(
     }
   }
   return new MediaRecorder(stream);
-}
-
-function unlockIosAudioSession(): void {
-  if (typeof window === 'undefined') return;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext;
-  if (!AudioCtx) return;
-  try {
-    const ctx = new AudioCtx();
-    if (ctx.state === 'suspended') {
-      void ctx.resume().finally(() => {
-        void ctx.close().catch(() => undefined);
-      });
-    } else {
-      void ctx.close().catch(() => undefined);
-    }
-  } catch {
-    // Ignore AudioContext unlock error
-  }
 }
 
 function formatSeconds(sec: number): string {
@@ -319,14 +292,26 @@ export function CommsSection() {
   const {
     members,
     activeMember,
+    onlineByMember,
     districts,
     messages,
     snaps,
     posts,
     postComments,
-    cloudConnected,
     callPeers,
-    callSignals,
+    inCall,
+    callMode,
+    micMuted,
+    camOff,
+    speakerOn,
+    audioBlocked,
+    audioResumeTick,
+    localStream,
+    localStreamVersion,
+    callError,
+    micLevel,
+    remoteStreams,
+    peerConnStates,
     sendMessage,
     sendVoiceMessage,
     sendPollMessage,
@@ -342,14 +327,18 @@ export function CommsSection() {
     toggleCommentLike,
     toggleCommentDislike,
     openMemberProfile,
-    joinCloudCall,
-    updateCloudCallState,
-    leaveCloudCall,
-    sendWebRtcSignal,
-    consumeWebRtcSignal,
+    startCall,
+    hangUpCall,
+    toggleMicMute,
+    toggleCamera,
+    toggleSpeaker,
+    reconnectCallPeer,
+    markAudioBlocked,
+    resumeBlockedAudio,
+    clearCallError,
   } = useClub();
 
-  const [tab, setTab] = useState<CommsTab>('chat');
+  const [tab, setTab] = useState<CommsTab>(() => (inCall ? 'call' : 'chat'));
 
   // Chat state
   const [msgText, setMsgText] = useState('');
@@ -371,29 +360,7 @@ export function CommsSection() {
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
 
-  // Real WebRTC Call state
-  const [inCall, setInCall] = useState(false);
-  const [callMode, setCallMode] = useState<'audio' | 'video'>('audio');
-  const [micMuted, setMicMuted] = useState(false);
-  const [camOff, setCamOff] = useState(true);
-  const [speakerOn, setSpeakerOn] = useState(true);
-  const [audioBlocked, setAudioBlocked] = useState(false);
-  const [audioResumeTick, setAudioResumeTick] = useState(0);
-  const [localStreamVersion, setLocalStreamVersion] = useState(0);
-  const [callError, setCallError] = useState<string | null>(null);
-  const [micLevel, setMicLevel] = useState(0);
-  const [remoteStreams, setRemoteStreams] = useState<
-    Partial<Record<MemberId, MediaStream>>
-  >({});
-  const [peerConnStates, setPeerConnStates] = useState<
-    Partial<Record<MemberId, RTCPeerConnectionState>>
-  >({});
-
-  const callSessionIdRef = useRef<string>('');
-  const localStreamRef = useRef<MediaStream | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const meshRef = useRef<SquadWebRtcMesh | null>(null);
-  const stopMicMonitorRef = useRef<(() => void) | null>(null);
 
   // Lightbox Zoom state for posts & comments
   const [zoomTarget, setZoomTarget] = useState<
@@ -460,69 +427,13 @@ export function CommsSection() {
     };
   }, []);
 
-  const stopCallResources = useCallback(
-    (notifyRemote = true) => {
-      if (stopMicMonitorRef.current) {
-        stopMicMonitorRef.current();
-        stopMicMonitorRef.current = null;
-      }
-      if (meshRef.current) {
-        const activeOtherSeats = notifyRemote
-          ? callPeers
-              .filter((p) => p.active && p.id !== activeMember.id)
-              .map((p) => p.id)
-          : [];
-        meshRef.current.destroy(activeOtherSeats);
-        meshRef.current = null;
-      }
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => t.stop());
-        localStreamRef.current = null;
-      }
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = null;
-      }
-      setMicLevel(0);
-      setAudioBlocked(false);
-      setRemoteStreams({});
-      setPeerConnStates({});
-    },
-    [activeMember.id, callPeers]
-  );
-
-  useEffect(() => {
-    return () => {
-      if (inCall) {
-        stopCallResources(true);
-        void leaveCloudCall();
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   useEffect(() => {
     const el = localVideoRef.current;
-    if (el && localStreamRef.current && !camOff) {
-      el.srcObject = localStreamRef.current;
+    if (el && inCall && !camOff && localStream) {
+      el.srcObject = localStream;
       void el.play().catch(() => undefined);
     }
-  }, [inCall, camOff, localStreamVersion]);
-
-  useEffect(() => {
-    if (!inCall || !cloudConnected || !meshRef.current) return;
-    void meshRef.current.syncPeers(callPeers);
-  }, [inCall, cloudConnected, callPeers]);
-
-  useEffect(() => {
-    if (
-      !inCall ||
-      !cloudConnected ||
-      !meshRef.current ||
-      callSignals.length === 0
-    )
-      return;
-    void meshRef.current.handleSignals(callSignals);
-  }, [inCall, cloudConnected, callSignals]);
+  }, [inCall, camOff, localStream, localStreamVersion, tab]);
 
   const handleSendMsg = (e: React.FormEvent) => {
     e.preventDefault();
@@ -641,197 +552,7 @@ export function CommsSection() {
     setShowPollModal(false);
   };
 
-  const handleStartCall = async (mode: 'audio' | 'video') => {
-    setCallError(null);
-    setAudioBlocked(false);
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCallError('المتصفح الحالي لا يدعم مكالمات WebRTC الصوتية.');
-      return;
-    }
 
-    unlockIosAudioSession();
-
-    let stream: MediaStream;
-    let actualMode = mode;
-    const crispAudio: MediaTrackConstraints = {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    };
-
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: crispAudio,
-        video: mode === 'video' ? CALL_VIDEO_CONSTRAINTS : false,
-      });
-    } catch {
-      if (mode === 'video') {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: true,
-            video: true,
-          });
-        } catch {
-          try {
-            stream = await navigator.mediaDevices.getUserMedia({
-              audio: crispAudio,
-            });
-            actualMode = 'audio';
-            setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
-          } catch {
-            try {
-              stream = await navigator.mediaDevices.getUserMedia({
-                audio: true,
-              });
-              actualMode = 'audio';
-              setCallError('تعذر تشغيل الكاميرا، تم فتح المكالمة بالصوت فقط.');
-            } catch {
-              setCallError('تعذر الوصول للميكروفون — تحقق من أذونات الجهاز.');
-              return;
-            }
-          }
-        }
-      } else {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        } catch {
-          setCallError('تعذر الوصول للميكروفون — تحقق من أذونات الجهاز.');
-          return;
-        }
-      }
-    }
-
-    const sessionId = `sess_${Date.now()}`;
-    callSessionIdRef.current = sessionId;
-    localStreamRef.current = stream;
-
-    const hasVideo = stream.getVideoTracks().length > 0;
-    setCallMode(actualMode);
-    setMicMuted(false);
-    setCamOff(!hasVideo);
-    setLocalStreamVersion((v) => v + 1);
-    setInCall(true);
-
-    let lastLevelAt = 0;
-    let lastLevelVal = -1;
-    stopMicMonitorRef.current = startMicLevelMonitor(stream, (lvl) => {
-      const now = Date.now();
-      if (now - lastLevelAt > 110 && Math.abs(lvl - lastLevelVal) >= 4) {
-        lastLevelAt = now;
-        lastLevelVal = lvl;
-        setMicLevel(lvl);
-      }
-    });
-
-    const mesh = new SquadWebRtcMesh(activeMember.id, sessionId, {
-      onRemoteStream: (seatId, remoteStream) => {
-        setRemoteStreams((prev) => {
-          const next = { ...prev };
-          if (remoteStream) {
-            next[seatId] = remoteStream;
-          } else {
-            delete next[seatId];
-          }
-          return next;
-        });
-      },
-      onPeerConnectionState: (seatId, state) => {
-        setPeerConnStates((prev) => ({ ...prev, [seatId]: state }));
-      },
-      onSendSignal: (toSeat, kind, payload) => {
-        if (cloudConnected) {
-          sendWebRtcSignal(toSeat, sessionId, kind, payload);
-        }
-      },
-      onConsumeSignal: (signalId) => {
-        if (cloudConnected) {
-          consumeWebRtcSignal(signalId);
-        }
-      },
-    });
-    mesh.setLocalStream(stream);
-    meshRef.current = mesh;
-
-    if (cloudConnected) {
-      await joinCloudCall(actualMode, false, hasVideo, sessionId);
-      await mesh.syncPeers(callPeers);
-    }
-  };
-
-  const handleToggleMicMute = () => {
-    const nextMuted = !micMuted;
-    if (localStreamRef.current) {
-      localStreamRef.current.getAudioTracks().forEach((t) => {
-        t.enabled = !nextMuted;
-      });
-    }
-    setMicMuted(nextMuted);
-    if (cloudConnected && callSessionIdRef.current) {
-      updateCloudCallState({
-        mode: callMode,
-        micMuted: nextMuted,
-        camOn: !camOff,
-        sessionId: callSessionIdRef.current,
-      });
-    }
-  };
-
-  const handleToggleCamera = async () => {
-    const nextCamOff = !camOff;
-    const stream = localStreamRef.current;
-
-    if (!nextCamOff && stream && stream.getVideoTracks().length === 0) {
-      let videoStream: MediaStream;
-      try {
-        videoStream = await navigator.mediaDevices.getUserMedia({
-          video: CALL_VIDEO_CONSTRAINTS,
-        });
-      } catch {
-        try {
-          videoStream = await navigator.mediaDevices.getUserMedia({
-            video: true,
-          });
-        } catch {
-          setCallError(
-            'تعذر تشغيل الكاميرا على هذا الجهاز — تحقق من إذن الكاميرا.'
-          );
-          return;
-        }
-      }
-
-      const vTrack = videoStream.getVideoTracks()[0];
-      if (vTrack) {
-        stream.addTrack(vTrack);
-        meshRef.current?.setLocalStream(stream);
-        setCallMode('video');
-        setLocalStreamVersion((v) => v + 1);
-      }
-    } else if (stream) {
-      stream.getVideoTracks().forEach((t) => {
-        t.enabled = !nextCamOff;
-      });
-      setLocalStreamVersion((v) => v + 1);
-    }
-
-    setCamOff(nextCamOff);
-    if (cloudConnected && callSessionIdRef.current) {
-      updateCloudCallState({
-        mode: nextCamOff ? 'audio' : 'video',
-        micMuted,
-        camOn: !nextCamOff,
-        sessionId: callSessionIdRef.current,
-      });
-    }
-  };
-
-  const handleHangUp = async () => {
-    stopCallResources(true);
-    setInCall(false);
-    setCallError(null);
-    if (cloudConnected) {
-      await leaveCloudCall();
-    }
-  };
 
   const handleSnapFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -942,16 +663,25 @@ export function CommsSection() {
               </span>
             </div>
             <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)]">
-              {members.map((m) => (
-                <span key={m.id} className="flex items-center gap-1">
+              {members.map((m) => {
+                const isOnline = onlineByMember[m.id];
+                return (
                   <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: PRESENCE_META[m.presence].dotColor }}
-                    aria-hidden="true"
-                  />
-                  <span>{m.name.split(' ')[0]}</span>
-                </span>
-              ))}
+                    key={m.id}
+                    title={isOnline ? `${m.name}: متصل الآن` : `${m.name}: غير متصل`}
+                    className="flex items-center gap-1"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: isOnline ? '#10B981' : '#64748B' }}
+                      aria-hidden="true"
+                    />
+                    <span className={isOnline ? 'text-[var(--text-primary)] font-semibold' : ''}>
+                      {m.name.split(' ')[0]}
+                    </span>
+                  </span>
+                );
+              })}
             </div>
           </div>
 
@@ -993,6 +723,7 @@ export function CommsSection() {
                         size="sm"
                         rounded="full"
                         presence={sender.presence}
+                        online={onlineByMember[sender.id]}
                       />
                     )}
 
@@ -1267,7 +998,7 @@ export function CommsSection() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleStartCall('audio')}
+                  onClick={() => void startCall('audio')}
                   className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-2"
                 >
                   <Phone className="w-4 h-4" />
@@ -1277,7 +1008,7 @@ export function CommsSection() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleStartCall('video')}
+                  onClick={() => void startCall('video')}
                   className="min-h-[44px] px-4 rounded-full btn-cta-solid text-xs font-bold flex items-center gap-2"
                 >
                   <Video className="w-4 h-4" />
@@ -1290,37 +1021,31 @@ export function CommsSection() {
           {callError && (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-2xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
+              className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
             >
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{callError}</span>
-            </div>
-          )}
-
-          {!cloudConnected && (
-            <div
-              className={`rounded-2xl px-4 py-3 text-xs leading-relaxed ${
-                inCall
-                  ? 'bg-amber-500/15 border border-amber-400/35 text-amber-200'
-                  : 'bg-[var(--warning-soft)] border border-[var(--warning-border)] text-[var(--warning)]'
-              }`}
-            >
-              تعمل المكالمات الصوتية الحقيقية بين الهواتف عبر المزامنة السحابية (Google). حالياً يمكنك تجربة الميكروفون والكاميرا محلياً، وعند ربط Google من الملف الشخصي سيتصل الثلاثي مباشرة.
+              <span className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{callError}</span>
+              </span>
+              <button
+                type="button"
+                onClick={clearCallError}
+                aria-label="إغلاق تنبيه المكالمة"
+                className="p-1 hover:opacity-75"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
           )}
 
           {inCall && audioBlocked && (
             <div className="rounded-2xl bg-emerald-500/15 border border-emerald-400/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-white">
               <span className="font-semibold">
-                متصفح الآيفون حجب تشغيل الصوت التلقائي — اضغط للتفعيل الآن:
+                المتصفح حجب تشغيل الصوت التلقائي — اضغط للتفعيل الآن:
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  unlockIosAudioSession();
-                  setAudioBlocked(false);
-                  setAudioResumeTick((t) => t + 1);
-                }}
+                onClick={resumeBlockedAudio}
                 className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
               >
                 <Volume2 className="w-4 h-4" />
@@ -1332,6 +1057,7 @@ export function CommsSection() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {members.map((m) => {
               const isMe = m.id === activeMember.id;
+              const isOnline = onlineByMember[m.id];
               const cloudPeer = callPeers.find((p) => p.id === m.id && p.active);
               const remoteStream = remoteStreams[m.id];
               const connState = peerConnStates[m.id];
@@ -1347,7 +1073,9 @@ export function CommsSection() {
                 remoteStream && (cloudPeer?.camOn || hasRemoteVideoTrack)
               );
 
-              let statusText = `الحالة: ${PRESENCE_META[m.presence].label}`;
+              let statusText = isOnline
+                ? `متصل الآن · ${PRESENCE_META[m.presence].label}`
+                : `غير متصل · ${PRESENCE_META[m.presence].label}`;
               if (isMe && inCall) {
                 statusText = micMuted ? 'الميكروفون مكتوم' : 'صوتك متصل الآن';
               } else if (!isMe && cloudPeer) {
@@ -1355,16 +1083,24 @@ export function CommsSection() {
                   statusText = cloudPeer.micMuted
                     ? 'متصل (صامت)'
                     : 'متصل بالبث الصوتي المباشر';
-                } else if (connState === 'connecting' || connState === 'new') {
-                  statusText = 'جاري تأسيس اتصال WebRTC...';
+                } else if (connState === 'disconnected') {
+                  statusText = 'انقطع الاتصال مؤقتاً — جاري الإعادة...';
                 } else if (connState === 'failed') {
-                  statusText = 'تعذر اختراق الشبكة (جرب إعادة الاتصال)';
+                  statusText = 'تعذر اختراق الشبكة (جرب إعادة الربط)';
+                } else if (connState === 'connecting' || connState === 'new' || inCall) {
+                  statusText = 'جاري تأسيس اتصال WebRTC...';
                 } else {
-                  statusText = 'متواجد في الغرفة';
+                  statusText = 'متواجد في غرفة الاتصال الآن';
                 }
               } else if (inCall && !isMe) {
-                statusText = 'بانتظار انضمامه للمكالمة';
+                statusText = isOnline
+                  ? 'متصل الآن · بانتظار انضمامه للمكالمة'
+                  : 'غير متصل حالياً';
               }
+
+              const showReconnectButton = Boolean(
+                inCall && !isMe && cloudPeer && connState !== 'connected'
+              );
 
               return (
                 <div
@@ -1396,7 +1132,7 @@ export function CommsSection() {
                         showVideo={showRemoteVideo}
                         memberName={m.name}
                         resumeTick={audioResumeTick}
-                        onAudioBlocked={() => setAudioBlocked(true)}
+                        onAudioBlocked={markAudioBlocked}
                       />
                       {!showRemoteVideo && (
                         <MemberAvatar
@@ -1406,6 +1142,7 @@ export function CommsSection() {
                           size="lg"
                           rounded="full"
                           presence={m.presence}
+                          online={isOnline}
                         />
                       )}
                     </>
@@ -1417,6 +1154,7 @@ export function CommsSection() {
                       size="lg"
                       rounded="full"
                       presence={m.presence}
+                      online={isOnline}
                     />
                   )}
 
@@ -1459,16 +1197,33 @@ export function CommsSection() {
                   <div
                     className={`text-xs font-semibold ${
                       isPeerInCall
-                        ? inCall
-                          ? 'text-emerald-300'
-                          : 'text-[var(--success)]'
-                        : inCall
-                          ? 'text-slate-400'
-                          : 'text-[var(--text-muted)]'
+                        ? connState === 'failed'
+                          ? 'text-rose-400'
+                          : inCall
+                            ? 'text-emerald-300'
+                            : 'text-[var(--success)]'
+                        : isOnline
+                          ? inCall
+                            ? 'text-emerald-200'
+                            : 'text-[var(--accent-primary)]'
+                          : inCall
+                            ? 'text-slate-400'
+                            : 'text-[var(--text-muted)]'
                     }`}
                   >
                     {statusText}
                   </div>
+
+                  {showReconnectButton && (
+                    <button
+                      type="button"
+                      onClick={() => void reconnectCallPeer(m.id)}
+                      className="min-h-[36px] px-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 transition-colors"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>إعادة ربط</span>
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -1479,7 +1234,7 @@ export function CommsSection() {
               <div className="flex flex-col items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleToggleMicMute}
+                  onClick={toggleMicMute}
                   aria-label={micMuted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
                   className={`w-16 h-16 rounded-full border flex items-center justify-center transition-colors ${
                     micMuted
@@ -1501,7 +1256,7 @@ export function CommsSection() {
               <div className="flex flex-col items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => void handleToggleCamera()}
+                  onClick={() => void toggleCamera()}
                   aria-label={camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا'}
                   className={`w-16 h-16 rounded-full border flex items-center justify-center transition-colors ${
                     camOff
@@ -1523,7 +1278,7 @@ export function CommsSection() {
               <div className="flex flex-col items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setSpeakerOn((v) => !v)}
+                  onClick={toggleSpeaker}
                   aria-label={speakerOn ? 'كتم السماعة' : 'تشغيل السماعة'}
                   className="w-16 h-16 rounded-full bg-white/10 border border-white/20 text-white hover:bg-white/20 flex items-center justify-center transition-colors"
                 >
@@ -1541,7 +1296,7 @@ export function CommsSection() {
               <div className="flex flex-col items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => void handleHangUp()}
+                  onClick={() => void hangUpCall()}
                   aria-label="إنهاء المكالمة"
                   className="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg transition-colors"
                 >
