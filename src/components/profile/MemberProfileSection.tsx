@@ -137,7 +137,7 @@ export function MemberProfileSection({
     setPostUploadError(null);
     setPostUploading(true);
     try {
-      const compressed = await compressPhotoFile(file, 800);
+      const compressed = await compressPhotoFile(file);
       setPostImage(compressed);
     } catch (err) {
       setPostUploadError(

@@ -141,6 +141,7 @@ import type {
   VoteValue,
   WalletTransaction,
 } from '../types/club';
+import { serializeStateForStorage } from '../utils/storageQuota';
 
 const STORAGE_KEY = 'el_coach_app_clean_v7';
 const VALID_SECTIONS: readonly NavSection[] = [
@@ -967,7 +968,14 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore storage quota errors in private mode
+      try {
+        window.localStorage.setItem(
+          STORAGE_KEY,
+          serializeStateForStorage(state)
+        );
+      } catch {
+        // Ignore storage quota errors in private mode
+      }
     }
   }, [state]);
 

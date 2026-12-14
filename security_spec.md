@@ -8,7 +8,7 @@
 5. Client timestamps (`createdAt`, `updatedAt`) are never trusted; every write enforces `== request.time`.
 6. Terminal state locking: once a `UnResolutionDoc` reaches `status == 'vetoed'`, all subsequent `vote` or `veto` mutations are denied for non-admins.
 7. All document IDs (`clubId`, `memberUid`, `seatId`, `districtId`, `markerId`, etc.) must satisfy `^[a-zA-Z0-9_\-]+$` and length `<= 128`.
-8. No oversized base64 blobs (> 240KB) or non-image `data:` payloads (e.g. `data:text/html`) may be stored in Firestore image URLs.
+8. No oversized base64 blobs (> 880KB) or non-image `data:` payloads (e.g. `data:text/html`) may be stored in Firestore image URLs.
 9. Voice notes in `/messages` only accept `data:audio/(webm|ogg|mp4|mpeg|wav|aac)` payloads `<= 240KB`, and quick polls only allow 2–4 options with bounded vote arrays (`<= 3` members).
 10. WebRTC signaling (`callPeers` / `callSignals`) is restricted exclusively to verified club members (`isClubMember`) with bounded payload size (`<= 16KB`).
 11. Web Push metadata (`pushMeta`) denies blanket listing (`allow list: if false`) and restricts `metaId` to `'vapid_v1'` with immutable key material for non-admins; `pushDevices` requires `https://` endpoints and verified club membership (`isClubMember`).
@@ -26,5 +26,5 @@
 8. **ID Poisoning Attack**: Member creating a marker with `markerId = 'a'.repeat(300)` or `'bad/../../id'` -> `PERMISSION_DENIED`.
 9. **Client Timestamp Forgery**: Member creating a transaction with `createdAt: '2020-01-01T00:00:00Z'` instead of server `request.time` -> `PERMISSION_DENIED`.
 10. **Terminal State Bypass on UN Resolution**: Member casting a vote on a resolution where `existing.status == 'vetoed'` -> `PERMISSION_DENIED`.
-11. **Oversized Blob / Non-Image Data URI Exhaustion**: Member creating a snap with `imageUrl: 'data:text/html,<script>...'` or `> 240KB` raw base64 blob -> `PERMISSION_DENIED`.
+11. **Oversized Blob / Non-Image Data URI Exhaustion**: Member creating a snap with `imageUrl: 'data:text/html,<script>...'` or `> 880KB` raw base64 blob -> `PERMISSION_DENIED`.
 12. **Blanket List Query Scraping**: Non-member or unauthenticated user calling `list` on `/clubs/el-coach-main/transactions` -> `PERMISSION_DENIED`.

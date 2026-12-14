@@ -122,7 +122,7 @@ export function PostFeedCard({
     setCommentUploadError(null);
     setCommentUploading(true);
     try {
-      const compressed = await compressPhotoFile(file, 800);
+      const compressed = await compressPhotoFile(file);
       setCommentImage(compressed);
     } catch (err) {
       setCommentUploadError(

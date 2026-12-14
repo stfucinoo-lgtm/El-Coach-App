@@ -142,7 +142,7 @@ describe('Firestore Rules & Dirty Dozen Adversarial Audit', () => {
     );
 
     // Bounded image data URI guard (#11) & list query resource guard (#12)
-    assert.match(rulesSource, /url\.size\(\) <= 240000/);
+    assert.match(rulesSource, /url\.size\(\) <= 880000/);
     assert.match(rulesSource, /url\.matches\('\^data:image\/\(jpeg\|jpg\|png\|webp\);base64,\[A-Za-z0-9\+\/=\]\+\$'\)/);
     assert.match(rulesSource, /allow list: if isVerified\(\) && resource\.data\.clubId == clubId && isClubMember\(clubId\);/);
   });

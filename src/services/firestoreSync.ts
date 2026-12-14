@@ -66,7 +66,7 @@ function sanitizeImageUrl(url: string | undefined, fallback: string): string {
     return fallback;
   }
   if (raw.startsWith('data:')) {
-    if (raw.length <= 240_000 && SAFE_BOUNDED_DATA_URL_RE.test(raw)) {
+    if (raw.length <= 880_000 && SAFE_BOUNDED_DATA_URL_RE.test(raw)) {
       return raw;
     }
     return fallback;

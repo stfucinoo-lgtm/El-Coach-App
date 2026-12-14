@@ -151,7 +151,7 @@ export function ProfileModal({
     setSavedNotice(false);
     setUploadingAvatar(true);
     try {
-      const compressed = await compressAvatarFile(file, 256);
+      const compressed = await compressAvatarFile(file, 512);
       setDraftAvatar(compressed);
     } catch (err) {
       setErrorMsg(

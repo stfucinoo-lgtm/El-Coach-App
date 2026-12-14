@@ -151,7 +151,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
     setPostUploadError(null);
     setPostUploading(true);
     try {
-      const compressed = await compressPhotoFile(file, 800);
+      const compressed = await compressPhotoFile(file);
       setPostImage(compressed);
     } catch (err) {
       setPostUploadError(
@@ -184,7 +184,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
     setSnapUploadError(null);
     setSnapUploading(true);
     try {
-      const compressed = await compressPhotoFile(file, 800);
+      const compressed = await compressPhotoFile(file);
       setSnapImage(compressed);
     } catch (err) {
       setSnapUploadError(

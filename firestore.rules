@@ -51,7 +51,7 @@ service cloud.firestore {
       return url is string && (
         (url.size() <= 1024 && !url.matches('^data:.*')) ||
         (
-          url.size() <= 240000 &&
+          url.size() <= 880000 &&
           url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
         )
       );

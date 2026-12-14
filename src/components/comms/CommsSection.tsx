@@ -562,7 +562,7 @@ export function CommsSection() {
     setSnapUploadError(null);
     setSnapUploading(true);
     try {
-      const compressed = await compressPhotoFile(file, 800);
+      const compressed = await compressPhotoFile(file);
       setSnapImage(compressed);
     } catch (err) {
       setSnapUploadError(
@@ -582,7 +582,7 @@ export function CommsSection() {
     setPostUploadError(null);
     setPostUploading(true);
     try {
-      const compressed = await compressPhotoFile(file, 800);
+      const compressed = await compressPhotoFile(file);
       setPostImage(compressed);
     } catch (err) {
       setPostUploadError(
