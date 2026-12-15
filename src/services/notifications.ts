@@ -395,6 +395,7 @@ export async function dispatchBackgroundPush(params: {
   section: NavSection;
   tag: string;
   urgent?: boolean;
+  targetMemberIds?: MemberId[];
 }): Promise<void> {
   if (typeof window === 'undefined') return;
   try {
@@ -413,6 +414,9 @@ export async function dispatchBackgroundPush(params: {
         section: params.section,
         tag: params.tag,
         urgent: Boolean(params.urgent),
+        ...(Array.isArray(params.targetMemberIds) && params.targetMemberIds.length > 0
+          ? { targetMemberIds: params.targetMemberIds }
+          : {}),
       }),
     });
   } catch {

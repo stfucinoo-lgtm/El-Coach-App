@@ -66,6 +66,7 @@
         "locationSource": { "type": "string", "enum": ["manual", "gps"] },
         "locationUpdatedAt": { "type": "string", "maxLength": 60 },
         "lastActiveAtMs": { "type": "number" },
+        "pinnedBadgeId": { "type": "string", "enum": ["", "founder", "golden_pen", "oudna_user", "whale", "strategist", "veteran", "director", "solidarity"] },
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -131,6 +132,7 @@
         "crossedOut": { "type": "boolean" },
         "crossedOutReason": { "type": "string", "maxLength": 160 },
         "createdBy": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "ratings": { "type": "object" },
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "timestampLabel": { "type": "string", "maxLength": 60 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -269,10 +271,14 @@
         "senderId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
-        "kind": { "type": "string", "enum": ["text", "voice", "poll"] },
+        "kind": { "type": "string", "enum": ["text", "voice", "poll", "place"] },
         "audioUrl": { "type": "string", "maxLength": 650000 },
         "audioDurationSec": { "type": "number" },
         "poll": { "type": "object" },
+        "replyTo": { "type": "object" },
+        "mentions": { "type": "array" },
+        "placeCard": { "type": "object" },
+        "createdAtMs": { "type": "number" },
         "createdLabel": { "type": "string", "maxLength": 40 },
         "encryptedTag": { "type": "string", "maxLength": 60 },
         "reactions": { "type": "array" },
@@ -346,6 +352,7 @@
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "caption": { "type": "string", "minLength": 1, "maxLength": 200 },
         "imageUrl": { "type": "string", "maxLength": 880000 },
+        "mediaId": { "type": "string", "maxLength": 128 },
         "districtName": { "type": "string", "maxLength": 80 },
         "createdLabel": { "type": "string", "maxLength": 40 },
         "createdAtMs": { "type": "number" },
@@ -368,6 +375,8 @@
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "body": { "type": "string", "minLength": 1, "maxLength": 1500 },
         "imageUrl": { "type": "string", "maxLength": 880000 },
+        "imageUrls": { "type": "array" },
+        "mediaIds": { "type": "array" },
         "createdLabel": { "type": "string", "maxLength": 40 },
         "acknowledgedBy": { "type": "array" },
         "likes": { "type": "array" },
@@ -389,6 +398,7 @@
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "text": { "type": "string", "maxLength": 800 },
         "imageUrl": { "type": "string", "maxLength": 880000 },
+        "mediaId": { "type": "string", "maxLength": 128 },
         "createdLabel": { "type": "string", "maxLength": 40 },
         "likes": { "type": "array" },
         "dislikes": { "type": "array" },
@@ -440,6 +450,103 @@
         "clubId", "id", "memberId", "authorId", "endpoint", "p256dh", "authKey",
         "deviceLabel", "prefsEnabled", "notifyChat", "notifyPosts", "notifyUn",
         "notifySnaps", "notifyCalls", "createdAtMs", "updatedAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "SavedMemoryDoc": {
+      "title": "SavedMemoryDoc",
+      "description": "Permanently archived instant snap stored in the monthly Memory Album.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceSnapId": { "type": "string", "maxLength": 128 },
+        "senderId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "savedBySeatId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "imageUrl": { "type": "string", "maxLength": 880000 },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "districtName": { "type": "string", "maxLength": 80 },
+        "monthKey": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "createdLabel": { "type": "string", "maxLength": 40 },
+        "savedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clubId", "id", "sourceSnapId", "senderId", "savedBySeatId", "authorId",
+        "caption", "imageUrl", "districtName", "monthKey", "createdLabel", "savedAtMs",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "SplitExpenseDoc": {
+      "title": "SplitExpenseDoc",
+      "description": "Shared outing bill automatically split across participants with settlement tracking.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "totalAmount": { "type": "number" },
+        "paidBy": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "participants": { "type": "array" },
+        "settledBy": { "type": "array" },
+        "authorSeatId": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "createdLabel": { "type": "string", "maxLength": 40 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clubId", "id", "title", "totalAmount", "paidBy", "participants",
+        "settledBy", "authorSeatId", "authorId", "monthKey", "createdLabel",
+        "createdAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "WeeklyChallengeDoc": {
+      "title": "WeeklyChallengeDoc",
+      "description": "Lightweight weekly squad challenge awarding bonus League points on completion.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 300 },
+        "rewardPoints": { "type": "number" },
+        "weekKey": { "type": "string", "maxLength": 20 },
+        "createdBy": { "type": "string", "enum": ["rashid", "sultan", "fahad"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "completedBy": { "type": "array" },
+        "createdLabel": { "type": "string", "maxLength": 40 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clubId", "id", "title", "description", "rewardPoints", "weekKey",
+        "createdBy", "authorId", "completedBy", "createdLabel", "createdAtMs",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "MediaChunkDoc": {
+      "title": "MediaChunkDoc",
+      "description": "Chunked lossless original photo slice enabling unlimited high-res cloud photo storage.",
+      "type": "object",
+      "properties": {
+        "clubId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mediaId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chunkIndex": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "mimeType": { "type": "string", "maxLength": 40 },
+        "data": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clubId", "id", "mediaId", "chunkIndex", "totalChunks", "mimeType", "data", "authorId", "createdAt"
       ]
     }
   },
@@ -494,7 +601,7 @@
     },
     "/clubs/{clubId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessageDoc" },
-      "description": "Squad room chat messages, voice notes, and quick polls."
+      "description": "Squad room chat messages, voice notes, polls, and shared place cards."
     },
     "/clubs/{clubId}/callPeers/{seatId}": {
       "schema": { "$ref": "#/entities/CallPeerDoc" },
@@ -527,6 +634,22 @@
     "/clubs/{clubId}/oudnaVotes/{voteId}": {
       "schema": { "$ref": "#/entities/OudnaVoteDoc" },
       "description": "Monthly member votes for the Oudna User badge winner."
+    },
+    "/clubs/{clubId}/savedMemories/{memoryId}": {
+      "schema": { "$ref": "#/entities/SavedMemoryDoc" },
+      "description": "Permanently archived snaps saved in monthly Memory Albums."
+    },
+    "/clubs/{clubId}/splitExpenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/SplitExpenseDoc" },
+      "description": "Shared outing expenses and settlement status."
+    },
+    "/clubs/{clubId}/weeklyChallenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/WeeklyChallengeDoc" },
+      "description": "Weekly quick challenges awarding bonus League points."
+    },
+    "/clubs/{clubId}/mediaChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MediaChunkDoc" },
+      "description": "Lossless original-resolution photo chunks stored outside post documents."
     }
   }
 }

@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import {
   Award,
+  Check,
   Feather,
+  Flame,
+  History,
   Plus,
   ThumbsDown,
   ThumbsUp,
@@ -12,6 +15,7 @@ import { useClub } from '../../store/ClubContext';
 import type { Achievement, VoteValue } from '../../types/club';
 import { ActionModal } from '../common/ActionModal';
 import { FinancialGoalsPanel } from '../common/FinancialGoalsPanel';
+import { HallOfFameModal } from '../common/HallOfFameModal';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { OudnaMonthlyVoteCard } from '../common/OudnaMonthlyVoteCard';
 import { EmptyState, PageHeader, StatTile } from '../ui/StudioPrimitives';
@@ -23,14 +27,24 @@ const ACH_CATEGORY_LABELS: Record<Achievement['category'], string> = {
   discipline: 'التزام',
 };
 
+const PRESET_CHALLENGES = [
+  { title: 'زيارة حي جديد في وهران', description: 'اكتشاف معلم أو حي جديد وتوثيقه على الخريطة', points: 4 },
+  { title: 'جلسة تداول منضبطة ورابحة', description: 'الالتزام بالخطة دون تسرع وتسجيل الملخص', points: 5 },
+  { title: 'التزام بهدف الادخار الأسبوعي', description: 'إيداع أو توفير المبلغ المتفق عليه هذا الأسبوع', points: 4 },
+];
+
 export function LeagueGoalsSection() {
   const {
     members,
     activeMember,
     leaderboard,
     achievements,
+    weeklyChallenges,
+    activeWeekKey,
     addAchievement,
     castVote,
+    addWeeklyChallenge,
+    toggleWeeklyChallengeComplete,
   } = useClub();
 
   const [showAchModal, setShowAchModal] = useState(false);
@@ -38,6 +52,12 @@ export function LeagueGoalsSection() {
   const [achDesc, setAchDesc] = useState('');
   const [achCategory, setAchCategory] = useState<Achievement['category']>('field');
   const [selfVote, setSelfVote] = useState<VoteValue>(1);
+
+  const [showHallOfFame, setShowHallOfFame] = useState(false);
+  const [showChallengeModal, setShowChallengeModal] = useState(false);
+  const [challengeTitle, setChallengeTitle] = useState('');
+  const [challengeDesc, setChallengeDesc] = useState('');
+  const [challengePoints, setChallengePoints] = useState('4');
 
   const leaderRow = leaderboard[0];
   const leaderMember = leaderRow
@@ -62,20 +82,46 @@ export function LeagueGoalsSection() {
     setShowAchModal(false);
   };
 
+  const handleChallengeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!challengeTitle.trim()) return;
+    addWeeklyChallenge({
+      title: challengeTitle.trim(),
+      description: challengeDesc.trim() || 'مهمة أسبوعية سريعة للثلاثي',
+      points: Math.max(1, Math.min(20, Math.round(Number(challengePoints) || 3))),
+    });
+    setChallengeTitle('');
+    setChallengeDesc('');
+    setChallengePoints('4');
+    setShowChallengeModal(false);
+  };
+
+  const activeWeekChallenges = weeklyChallenges.filter((c) => c.weekKey === activeWeekKey);
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="الدوري الوهمي والأهداف"
-        subtitle="الترتيب التلقائي من الإنجازات والمساهمات والمعجم والقلم الذهبي"
+        subtitle="الترتيب التلقائي من الإنجازات والمساهمات والمعجم والتحديات الأسبوعية والتضامن"
         action={
-          <button
-            type="button"
-            onClick={() => setShowAchModal(true)}
-            className="btn-cta-emerald min-h-[44px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة إنجاز جديد</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowHallOfFame(true)}
+              className="btn-surface-pill min-h-[44px] px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <History className="w-4 h-4 text-[var(--gold)]" />
+              <span>سجل الشرف التاريخي</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAchModal(true)}
+              className="btn-cta-emerald min-h-[44px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة إنجاز جديد</span>
+            </button>
+          </div>
         }
       />
 
@@ -133,6 +179,8 @@ export function LeagueGoalsSection() {
                 <th className="py-3 px-4 font-semibold whitespace-nowrap">الإنجازات</th>
                 <th className="py-3 px-4 font-semibold whitespace-nowrap">الصندوق</th>
                 <th className="py-3 px-4 font-semibold whitespace-nowrap">المعجم</th>
+                <th className="py-3 px-4 font-semibold whitespace-nowrap">التحديات</th>
+                <th className="py-3 px-4 font-semibold whitespace-nowrap">التضامن</th>
                 <th className="py-3 px-4 font-semibold whitespace-nowrap">القلم الذهبي</th>
                 <th className="py-3 px-4 font-semibold whitespace-nowrap">المجموع</th>
               </tr>
@@ -215,6 +263,28 @@ export function LeagueGoalsSection() {
                     </td>
                     <td
                       className={`py-3.5 px-4 font-mono-nums whitespace-nowrap ${
+                        row.challengePoints > 0
+                          ? 'font-semibold text-[var(--accent-primary)]'
+                          : 'text-[var(--text-faint)]'
+                      }`}
+                    >
+                      <span dir="ltr" className="inline-block">
+                        {row.challengePoints > 0 ? `+${row.challengePoints}` : '0'}
+                      </span>
+                    </td>
+                    <td
+                      className={`py-3.5 px-4 font-mono-nums whitespace-nowrap ${
+                        row.solidarityPoints > 0
+                          ? 'font-semibold text-[var(--success)]'
+                          : 'text-[var(--text-faint)]'
+                      }`}
+                    >
+                      <span dir="ltr" className="inline-block">
+                        {row.solidarityPoints > 0 ? `+${row.solidarityPoints}` : '0'}
+                      </span>
+                    </td>
+                    <td
+                      className={`py-3.5 px-4 font-mono-nums whitespace-nowrap ${
                         row.goldenPenBonus > 0
                           ? 'font-semibold text-[var(--gold)]'
                           : 'text-[var(--text-faint)]'
@@ -233,6 +303,109 @@ export function LeagueGoalsSection() {
             </tbody>
           </table>
         </div>
+      </section>
+
+      {/* Weekly Quick Challenges */}
+      <section
+        aria-label="التحديات الأسبوعية السريعة"
+        className="clean-card rounded-[20px] p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Flame className="w-5 h-5 text-[var(--accent-primary)]" />
+            <div>
+              <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
+                تحديات أسبوعية سريعة ({activeWeekKey})
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                مهام خفيفة بينكم تمنح نقاطاً إضافية مباشرة في الدوري عند إتمامها
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowChallengeModal(true)}
+            className="btn-surface-pill min-h-[44px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 text-[var(--accent-primary)]" />
+            <span>طرح تحدٍّ أسبوعي</span>
+          </button>
+        </div>
+
+        {activeWeekChallenges.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] p-5 text-center text-xs text-[var(--text-muted)]">
+            لا توجد تحديات مسجلة لهذا الأسبوع بعد — أضف تحدياً سريعاً ليبدأ السباق.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {activeWeekChallenges.map((ch) => {
+              const isCompletedByMe = ch.completedBy.includes(activeMember.id);
+              return (
+                <article
+                  key={ch.id}
+                  className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                    isCompletedByMe
+                      ? 'border-[var(--success-border)] bg-[var(--success-soft)]/35'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-soft)]'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                        {ch.title}
+                      </h4>
+                      <span
+                        dir="ltr"
+                        className="px-2.5 py-0.5 rounded-full bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] text-xs font-mono-nums font-bold text-[var(--accent-primary)] shrink-0"
+                      >
+                        +{ch.points}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                      {ch.description}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                      <span>أنجزه:</span>
+                      {ch.completedBy.length === 0 ? (
+                        <span className="text-[var(--text-faint)]">لا أحد بعد</span>
+                      ) : (
+                        ch.completedBy.map((mid) => {
+                          const m = members.find((item) => item.id === mid);
+                          return (
+                            <span
+                              key={mid}
+                              className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-semibold text-[var(--text-primary)]"
+                            >
+                              {m?.name.split(' ')[0] ?? mid}
+                            </span>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleWeeklyChallengeComplete(ch.id)}
+                      aria-pressed={isCompletedByMe}
+                      className={`w-full min-h-[40px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                        isCompletedByMe
+                          ? 'bg-[var(--success)] border-[var(--success)] text-white'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]'
+                      }`}
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>{isCompletedByMe ? 'تم إنجاز التحدي' : 'تأكيد إتمام التحدي'}</span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Two-Column Split: Achievements History First + Shared Goals Board */}
@@ -503,6 +676,113 @@ export function LeagueGoalsSection() {
           </div>
         </form>
       </ActionModal>
+
+      {/* Pop-up Modal: Add Weekly Challenge */}
+      <ActionModal
+        open={showChallengeModal}
+        onClose={() => setShowChallengeModal(false)}
+        title="إضافة تحدٍّ أسبوعي سريع"
+        subtitle={`الأسبوع: ${activeWeekKey}`}
+      >
+        <form onSubmit={handleChallengeSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <span className="block text-xs font-semibold text-[var(--text-secondary)]">
+              أفكار سريعة بنقرة واحدة:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {PRESET_CHALLENGES.map((preset) => (
+                <button
+                  key={preset.title}
+                  type="button"
+                  onClick={() => {
+                    setChallengeTitle(preset.title);
+                    setChallengeDesc(preset.description);
+                    setChallengePoints(String(preset.points));
+                  }}
+                  className="min-h-[34px] px-3 rounded-full btn-surface-pill text-xs font-medium"
+                >
+                  {preset.title} (+{preset.points})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label
+                htmlFor="challenge-title"
+                className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+              >
+                عنوان التحدي
+              </label>
+              <input
+                id="challenge-title"
+                type="text"
+                required
+                autoFocus
+                value={challengeTitle}
+                onChange={(e) => setChallengeTitle(e.target.value)}
+                placeholder="مثال: زيارة حي جديد أو جولة تداول رابحة"
+                className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="challenge-points"
+                className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+              >
+                النقاط (+)
+              </label>
+              <input
+                id="challenge-points"
+                type="number"
+                min={1}
+                max={20}
+                required
+                value={challengePoints}
+                onChange={(e) => setChallengePoints(e.target.value)}
+                className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3 text-sm text-[var(--text-primary)] font-mono-nums outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="challenge-desc"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+            >
+              تفاصيل المهمة
+            </label>
+            <input
+              id="challenge-desc"
+              type="text"
+              value={challengeDesc}
+              onChange={(e) => setChallengeDesc(e.target.value)}
+              placeholder="شرح مختصر لشرط إتمام التحدي..."
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="submit"
+              className="btn-cta-emerald flex-1 min-h-[44px] px-5 rounded-xl text-sm font-bold"
+            >
+              إطلاق التحدي
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowChallengeModal(false)}
+              className="btn-surface-pill min-h-[44px] px-4 rounded-xl text-xs font-semibold"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </ActionModal>
+
+      <HallOfFameModal open={showHallOfFame} onClose={() => setShowHallOfFame(false)} />
     </div>
   );
 }

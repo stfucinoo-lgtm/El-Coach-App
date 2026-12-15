@@ -262,6 +262,7 @@ export async function handleVercelPushSend(
       senderMemberId: caller.memberId,
       senderEndpoint,
       category: dispatchCheck.value.category,
+      targetMemberIds: dispatchCheck.value.targetMemberIds,
     });
 
     const stats = await deliverWebPushWithKeys(

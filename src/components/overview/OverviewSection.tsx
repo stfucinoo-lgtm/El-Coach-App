@@ -2,27 +2,37 @@ import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpLeft,
+  BookmarkCheck,
   Camera,
   Check,
   Edit3,
+  Expand,
+  Gavel,
+  History,
   ImagePlus,
+  MessageSquare,
   MoreHorizontal,
   Plus,
+  Receipt,
   RotateCcw,
+  Sparkles,
   Trash2,
   UserRound,
-  Wallet,
+  X,
 } from 'lucide-react';
 import { PRESENCE_META } from '../../data/seedData';
+import { useDraftStorage } from '../../hooks/useDraftStorage';
 import type { AppTheme } from '../../hooks/useTheme';
 import { filterActiveStories } from '../../logic/tacticalRules';
 import { useClub } from '../../store/ClubContext';
 import type { Member, MemberId, PresenceCode } from '../../types/club';
-import { compressPhotoFile } from '../../utils/imageResize';
-import { ActionModal } from '../common/ActionModal';
+import { prepareOriginalAndPreviewMedia } from '../../utils/originalMediaStore';
+import { ActionModal, FloatingTextEditorModal } from '../common/ActionModal';
+import { HallOfFameModal } from '../common/HallOfFameModal';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { PostFeedCard } from '../common/PostFeedCard';
+import { SavedMemoriesModal } from '../common/SavedMemoriesModal';
 import { StoryViewerModal } from '../common/StoryViewerModal';
 import { EmptyState } from '../ui/StudioPrimitives';
 import { MonthlyWrappedCard } from './MonthlyWrappedCard';
@@ -58,9 +68,14 @@ export function OverviewSection(_props: OverviewSectionProps) {
     onlineByMember,
     districts,
     snaps,
+    savedMemories,
     posts,
     postComments,
     monthlyWrapped,
+    catchUpSummary,
+    catchUpDismissed,
+    dismissCatchUp,
+    saveSnapToMemories,
     updateMemberPresence,
     addPrivatePost,
     togglePostLike,
@@ -76,6 +91,8 @@ export function OverviewSection(_props: OverviewSectionProps) {
   } = useClub();
 
   const [showMoreActions, setShowMoreActions] = useState(false);
+  const [showHallOfFame, setShowHallOfFame] = useState(false);
+  const [showMemoriesModal, setShowMemoriesModal] = useState(false);
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [draftPresence, setDraftPresence] = useState<PresenceCode>(activeMember.presence);
   const [customInput, setCustomInput] = useState(activeMember.customStatus);
@@ -84,21 +101,30 @@ export function OverviewSection(_props: OverviewSectionProps) {
   const [storyMemberId, setStoryMemberId] = useState<MemberId | null>(null);
 
   const [showPostModal, setShowPostModal] = useState(false);
-  const [postTitle, setPostTitle] = useState('');
-  const [postBody, setPostBody] = useState('');
-  const [postImage, setPostImage] = useState('');
+  const [postTitle, setPostTitle, clearPostTitleDraft] = useDraftStorage<string>(
+    `overview_post_title_${activeMember.id}`,
+    ''
+  );
+  const [postBody, setPostBody, clearPostBodyDraft, hasSavedPostDraft] =
+    useDraftStorage<string>(`overview_post_body_${activeMember.id}`, '');
+  const [postAlbum, setPostAlbum] = useState<
+    { previewUrl: string; mediaId?: string; originalDataUrl?: string }[]
+  >([]);
   const [postUploading, setPostUploading] = useState(false);
   const [postUploadError, setPostUploadError] = useState<string | null>(null);
+  const [postEditorOpen, setPostEditorOpen] = useState(false);
 
   const [showSnapModal, setShowSnapModal] = useState(false);
   const [snapCaption, setSnapCaption] = useState('');
   const [snapDistrict, setSnapDistrict] = useState(districts[0]?.loreName ?? 'ولاية وهران');
   const [snapImage, setSnapImage] = useState(PRESET_MEDIA_IMAGES[0].url);
+  const [snapMediaId, setSnapMediaId] = useState<string | undefined>(undefined);
+  const [snapOriginalDataUrl, setSnapOriginalDataUrl] = useState<string | undefined>(undefined);
   const [snapUploading, setSnapUploading] = useState(false);
   const [snapUploadError, setSnapUploadError] = useState<string | null>(null);
 
   const [zoomTarget, setZoomTarget] = useState<
-    | { kind: 'post'; id: string; author?: Member }
+    | { kind: 'post'; id: string; author?: Member; initialIndex?: number }
     | { kind: 'comment'; id: string; author?: Member }
     | null
   >(null);
@@ -112,6 +138,9 @@ export function OverviewSection(_props: OverviewSectionProps) {
   const otherMembers = members.filter((m) => m.id !== activeMember.id);
   const orderedPulseMembers = [activeMember, ...otherMembers];
   const activeStories = filterActiveStories(snaps);
+  const savedSnapIds = new Set(
+    savedMemories.map((mem) => mem.snapId).filter((id): id is string => Boolean(id))
+  );
 
   const sortedPosts = [...posts].sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
   const menuMember = menuMemberId ? members.find((m) => m.id === menuMemberId) ?? null : null;
@@ -145,17 +174,31 @@ export function OverviewSection(_props: OverviewSectionProps) {
   };
 
   const handlePostFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
+    const remainingSlots = Math.max(0, 4 - postAlbum.length);
+    if (remainingSlots === 0) {
+      setPostUploadError('الحد الأقصى 4 صور في المنشور الواحد.');
+      return;
+    }
     setPostUploadError(null);
     setPostUploading(true);
     try {
-      const compressed = await compressPhotoFile(file);
-      setPostImage(compressed);
+      const prepared = await Promise.all(
+        files.slice(0, remainingSlots).map((file) => prepareOriginalAndPreviewMedia(file))
+      );
+      setPostAlbum((prev) => [
+        ...prev,
+        ...prepared.map((item) => ({
+          previewUrl: item.previewDataUrl,
+          mediaId: item.mediaId,
+          originalDataUrl: item.originalDataUrl,
+        })),
+      ]);
     } catch (err) {
       setPostUploadError(
-        err instanceof Error ? err.message : 'تعذر قراءة الصورة المختارة.'
+        err instanceof Error ? err.message : 'تعذر قراءة الصور المختارة.'
       );
     } finally {
       setPostUploading(false);
@@ -165,14 +208,20 @@ export function OverviewSection(_props: OverviewSectionProps) {
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
     if (!postTitle.trim() || !postBody.trim() || postUploading) return;
+    const urls = postAlbum.map((item) => item.previewUrl);
+    const mediaIds = postAlbum.map((item) => item.mediaId ?? '');
+    const originals = postAlbum.map((item) => item.originalDataUrl ?? '');
     addPrivatePost({
       title: postTitle.trim(),
       body: postBody.trim(),
-      imageUrl: postImage || undefined,
+      imageUrl: urls[0] || undefined,
+      imageUrls: urls.length > 0 ? urls : undefined,
+      mediaIds: urls.length > 0 ? mediaIds : undefined,
+      originalDataUrls: urls.length > 0 ? originals : undefined,
     });
-    setPostTitle('');
-    setPostBody('');
-    setPostImage('');
+    clearPostTitleDraft();
+    clearPostBodyDraft();
+    setPostAlbum([]);
     setPostUploadError(null);
     setShowPostModal(false);
   };
@@ -184,8 +233,10 @@ export function OverviewSection(_props: OverviewSectionProps) {
     setSnapUploadError(null);
     setSnapUploading(true);
     try {
-      const compressed = await compressPhotoFile(file);
-      setSnapImage(compressed);
+      const prepared = await prepareOriginalAndPreviewMedia(file);
+      setSnapImage(prepared.previewDataUrl);
+      setSnapMediaId(prepared.mediaId);
+      setSnapOriginalDataUrl(prepared.originalDataUrl);
     } catch (err) {
       setSnapUploadError(
         err instanceof Error ? err.message : 'تعذر قراءة الصورة المختارة.'
@@ -202,8 +253,12 @@ export function OverviewSection(_props: OverviewSectionProps) {
       caption: snapCaption.trim(),
       imageUrl: snapImage,
       districtName: snapDistrict,
+      mediaId: snapMediaId,
+      originalDataUrl: snapOriginalDataUrl,
     });
     setSnapCaption('');
+    setSnapMediaId(undefined);
+    setSnapOriginalDataUrl(undefined);
     setSnapUploadError(null);
     setShowSnapModal(false);
   };
@@ -332,6 +387,30 @@ export function OverviewSection(_props: OverviewSectionProps) {
                   <Camera className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
                   <span>لحظة فورية (24س)</span>
                 </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreActions(false);
+                    setShowMemoriesModal(true);
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                >
+                  <BookmarkCheck className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <span>أرشيف الذكريات ({savedMemories.length})</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreActions(false);
+                    setShowHallOfFame(true);
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                >
+                  <History className="w-4 h-4 text-[var(--gold)] shrink-0" />
+                  <span>سجل الشرف التاريخي</span>
+                </button>
                 <div className="border-t border-[var(--border-subtle)] my-1" />
                 <button
                   type="button"
@@ -350,6 +429,92 @@ export function OverviewSection(_props: OverviewSectionProps) {
           )}
         </div>
       </section>
+
+      {/* Smart Catch-Up Card ("ما فاتك اليوم") */}
+      {catchUpSummary.hasUpdates && !catchUpDismissed && (
+        <section
+          aria-label="ملخص ما فاتك اليوم"
+          className="rounded-[20px] border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)]/50 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+              <h3 className="text-sm font-bold font-display text-[var(--text-primary)]">
+                ما فاتك اليوم
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={dismissCatchUp}
+              aria-label="إخفاء ملخص ما فاتك"
+              className="min-h-[32px] px-2.5 rounded-full btn-surface-pill text-[11px] font-semibold flex items-center gap-1"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>إخفاء</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {(catchUpSummary.newMessagesCount > 0 || catchUpSummary.mentionsCount > 0) && (
+              <button
+                type="button"
+                onClick={() => setActiveSection('comms')}
+                className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <span>
+                  {catchUpSummary.newMessagesCount} رسالة جديدة
+                  {catchUpSummary.mentionsCount > 0
+                    ? ` (${catchUpSummary.mentionsCount} إشارة @لك)`
+                    : ''}
+                </span>
+              </button>
+            )}
+
+            {catchUpSummary.pendingUnVotesCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveSection('un')}
+                className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5"
+              >
+                <Gavel className="w-3.5 h-3.5 text-[var(--warning)]" />
+                <span>{catchUpSummary.pendingUnVotesCount} تصويت معلّق في الأمم المتحدة</span>
+              </button>
+            )}
+
+            {catchUpSummary.oudnaVotePending && (
+              <button
+                type="button"
+                onClick={() => setActiveSection('league')}
+                className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[var(--gold)]" />
+                <span>صوّت لوسام العودنة هذا الشهر</span>
+              </button>
+            )}
+
+            {catchUpSummary.unsettledSplitsOwed > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveSection('vault')}
+                className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5"
+              >
+                <Receipt className="w-3.5 h-3.5 text-[var(--success)]" />
+                <span>
+                  مستحقات خرجات غير مسوّاة:{' '}
+                  {catchUpSummary.unsettledSplitsOwed.toLocaleString('en-US')} DA
+                </span>
+              </button>
+            )}
+
+            {catchUpSummary.newPostsCount > 0 && (
+              <span className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                <span>{catchUpSummary.newPostsCount} منشور جديد في الخلاصة</span>
+              </span>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* 2. Clean Scrollable Social Feed */}
       <div className="max-w-2xl mx-auto w-full space-y-4">
@@ -417,8 +582,13 @@ export function OverviewSection(_props: OverviewSectionProps) {
                     onToggleCommentLike={toggleCommentLike}
                     onToggleCommentDislike={toggleCommentDislike}
                     onOpenAuthorProfile={openMemberProfile}
-                    onOpenZoom={(p, a) =>
-                      setZoomTarget({ kind: 'post', id: p.id, author: a })
+                    onOpenZoom={(p, a, initialIndex) =>
+                      setZoomTarget({
+                        kind: 'post',
+                        id: p.id,
+                        author: a,
+                        initialIndex,
+                      })
                     }
                     onOpenCommentZoom={(c, a) =>
                       setZoomTarget({ kind: 'comment', id: c.id, author: a })
@@ -430,10 +600,30 @@ export function OverviewSection(_props: OverviewSectionProps) {
           )}
         </section>
 
-        <MonthlyWrappedCard
-          wrapped={monthlyWrapped}
-          onNavigate={(sec) => setActiveSection(sec)}
-        />
+        <div className="space-y-3">
+          <MonthlyWrappedCard
+            wrapped={monthlyWrapped}
+            onNavigate={(sec) => setActiveSection(sec)}
+          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowMemoriesModal(true)}
+              className="min-h-[40px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <BookmarkCheck className="w-4 h-4 text-[var(--accent-primary)]" />
+              <span>أرشيف الذكريات ({savedMemories.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowHallOfFame(true)}
+              className="min-h-[40px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <History className="w-4 h-4 text-[var(--gold)]" />
+              <span>سجل الشرف التاريخي</span>
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Modal 1: 2-Option Avatar Menu */}
@@ -519,14 +709,47 @@ export function OverviewSection(_props: OverviewSectionProps) {
         activeMemberId={activeMember.id}
         stories={storyMemberStories}
         onToggleReaction={toggleSnapReaction}
+        savedSnapIds={savedSnapIds}
+        onSaveToMemory={(snap) => {
+          saveSnapToMemories(snap.id);
+        }}
         onAddStory={() => setShowSnapModal(true)}
+      />
+
+      <SavedMemoriesModal
+        open={showMemoriesModal}
+        onClose={() => setShowMemoriesModal(false)}
+      />
+
+      <HallOfFameModal
+        open={showHallOfFame}
+        onClose={() => setShowHallOfFame(false)}
       />
 
       {/* Modal 3: Post & Comment Image Zoom Lightbox */}
       <ImageLightboxModal
-        open={Boolean(zoomedPost?.imageUrl || zoomedComment?.imageUrl)}
+        open={Boolean(
+          zoomedPost?.imageUrls?.length ||
+            zoomedPost?.imageUrl ||
+            zoomedComment?.imageUrl
+        )}
         onClose={() => setZoomTarget(null)}
         imageUrl={zoomedPost?.imageUrl ?? zoomedComment?.imageUrl ?? ''}
+        mediaId={zoomedPost?.mediaIds?.[0] ?? zoomedComment?.mediaId}
+        images={
+          zoomedPost
+            ? (zoomedPost.imageUrls && zoomedPost.imageUrls.length > 0
+                ? zoomedPost.imageUrls
+                : zoomedPost.imageUrl
+                  ? [zoomedPost.imageUrl]
+                  : []
+              ).map((url, idx) => ({
+                url,
+                mediaId: zoomedPost.mediaIds?.[idx],
+              }))
+            : undefined
+        }
+        initialIndex={zoomTarget?.kind === 'post' ? (zoomTarget.initialIndex ?? 0) : 0}
         title={
           zoomedPost
             ? zoomedPost.title
@@ -592,7 +815,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
         open={showPostModal}
         onClose={() => setShowPostModal(false)}
         title="نشر منشور جديد في الرئيسية"
-        subtitle={`باسم: ${activeMember.name}`}
+        subtitle={`باسم: ${activeMember.name}${hasSavedPostDraft ? ' · تم حفظ المسودة تلقائياً' : ''}`}
       >
         <form onSubmit={handleCreatePost} className="space-y-3.5">
           <input
@@ -605,79 +828,122 @@ export function OverviewSection(_props: OverviewSectionProps) {
             placeholder="عنوان المنشور أو اليومية"
             className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-[12px] px-3.5 text-sm text-[var(--text-primary)] outline-none"
           />
-          <textarea
-            required
-            rows={4}
-            aria-label="محتوى المنشور"
-            value={postBody}
-            onChange={(e) => setPostBody(e.target.value)}
-            placeholder="اكتب التفاصيل التي تظهر في الصفحة الرئيسية للثلاثي..."
-            className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-[12px] p-3.5 text-sm text-[var(--text-primary)] outline-none"
-          />
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                محتوى المنشور
+              </span>
+              <button
+                type="button"
+                onClick={() => setPostEditorOpen(true)}
+                className="text-xs font-semibold text-[var(--accent-primary)] inline-flex items-center gap-1 hover:underline"
+              >
+                <Expand className="w-3.5 h-3.5" />
+                <span>محرر عائم مريح</span>
+              </button>
+            </div>
+            <textarea
+              required
+              rows={4}
+              aria-label="محتوى المنشور"
+              value={postBody}
+              onChange={(e) => setPostBody(e.target.value)}
+              placeholder="اكتب التفاصيل التي تظهر في الصفحة الرئيسية للثلاثي..."
+              className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-[12px] p-3.5 text-sm text-[var(--text-primary)] outline-none"
+            />
+          </div>
 
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                إرفاق صورة (اختياري)
+                ألبوم صور المنشور ({postAlbum.length}/4) — حفظ بالدقة الأصلية
               </span>
               <div className="flex items-center gap-2">
                 <label className="btn-surface-pill min-h-[40px] px-3 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer">
                   <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>{postUploading ? 'جاري المعالجة...' : 'رفع صورة'}</span>
+                  <span>{postUploading ? 'جاري المعالجة...' : 'إضافة صور (حتى 4)'}</span>
                   <input
                     type="file"
                     accept="image/*"
-                    disabled={postUploading}
+                    multiple
+                    disabled={postUploading || postAlbum.length >= 4}
                     onChange={handlePostFileUpload}
                     className="sr-only"
                   />
                 </label>
-                {postImage && (
+                {postAlbum.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
-                      setPostImage('');
+                      setPostAlbum([]);
                       setPostUploadError(null);
                     }}
                     className="min-h-[40px] px-3 rounded-full bg-[var(--danger-soft)] border border-[var(--danger-border)] text-xs text-[var(--danger)] flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>إزالة</span>
+                    <span>مسح الكل</span>
                   </button>
                 )}
               </div>
             </div>
 
-            {postImage && (
-              <div className="aspect-[16/10] rounded-[12px] overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]">
-                <img
-                  src={postImage}
-                  alt="معاينة صورة المنشور"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
+            {postAlbum.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {postAlbum.map((item, idx) => (
+                  <div
+                    key={`${item.mediaId ?? 'preset'}_${idx}`}
+                    className="relative aspect-square rounded-[12px] overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]"
+                  >
+                    <img
+                      src={item.previewUrl}
+                      alt={`معاينة صورة ${idx + 1}`}
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`إزالة صورة ${idx + 1}`}
+                      onClick={() =>
+                        setPostAlbum((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="absolute top-1.5 left-1.5 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-rose-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
 
             <div className="flex flex-wrap gap-1.5">
-              {PRESET_MEDIA_IMAGES.map((img) => (
-                <button
-                  key={img.url}
-                  type="button"
-                  onClick={() => {
-                    setPostImage(img.url);
-                    setPostUploadError(null);
-                  }}
-                  className={`min-h-[36px] px-3 py-1 rounded-full border text-xs font-medium ${
-                    postImage === img.url
-                      ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
-                      : 'btn-surface-pill'
-                  }`}
-                >
-                  {img.label}
-                </button>
-              ))}
+              {PRESET_MEDIA_IMAGES.map((img) => {
+                const alreadyAdded = postAlbum.some((item) => item.previewUrl === img.url);
+                return (
+                  <button
+                    key={img.url}
+                    type="button"
+                    onClick={() => {
+                      setPostUploadError(null);
+                      setPostAlbum((prev) => {
+                        if (prev.some((p) => p.previewUrl === img.url)) {
+                          return prev.filter((p) => p.previewUrl !== img.url);
+                        }
+                        if (prev.length >= 4) return prev;
+                        return [...prev, { previewUrl: img.url }];
+                      });
+                    }}
+                    className={`min-h-[36px] px-3 py-1 rounded-full border text-xs font-medium ${
+                      alreadyAdded
+                        ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                        : 'btn-surface-pill'
+                    }`}
+                  >
+                    {img.label}
+                  </button>
+                );
+              })}
             </div>
 
             {postUploadError && (
@@ -711,6 +977,15 @@ export function OverviewSection(_props: OverviewSectionProps) {
         </form>
       </ActionModal>
 
+      <FloatingTextEditorModal
+        open={postEditorOpen}
+        onClose={() => setPostEditorOpen(false)}
+        title="تحرير محتوى المنشور"
+        value={postBody}
+        onChange={setPostBody}
+        draftSavedLabel="تُحفظ المسودة تلقائياً ولو أغلقت التطبيق"
+      />
+
       {/* Modal 5: Create 24h Ephemeral Story */}
       <ActionModal
         open={showSnapModal}
@@ -736,6 +1011,8 @@ export function OverviewSection(_props: OverviewSectionProps) {
                 type="button"
                 onClick={() => {
                   setSnapImage(preset.url);
+                  setSnapMediaId(undefined);
+                  setSnapOriginalDataUrl(undefined);
                   setSnapUploadError(null);
                 }}
                 className={`min-h-[38px] px-3 py-1.5 rounded-[12px] border text-xs font-medium ${
@@ -749,7 +1026,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
             ))}
             <label className="min-h-[38px] px-3 py-1.5 rounded-[12px] btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
               <ImagePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span>{snapUploading ? 'جاري الضغط...' : 'رفع صورة'}</span>
+              <span>{snapUploading ? 'جاري المعالجة...' : 'رفع صورة بالدقة الأصلية'}</span>
               <input
                 type="file"
                 accept="image/*"

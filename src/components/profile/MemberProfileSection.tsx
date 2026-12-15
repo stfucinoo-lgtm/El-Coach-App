@@ -2,11 +2,14 @@ import { useState } from 'react';
 import {
   AlertCircle,
   Award,
+  BookmarkCheck,
+  BookmarkPlus,
   BookOpen,
   Camera,
   Check,
   ChevronLeft,
   Edit3,
+  Expand,
   FileText,
   Heart,
   ImagePlus,
@@ -18,20 +21,22 @@ import {
   Wallet,
 } from 'lucide-react';
 import { PRESENCE_META } from '../../data/seedData';
+import { useDraftStorage } from '../../hooks/useDraftStorage';
 import {
   computeFinancialGoalBreakdown,
   filterActiveStories,
   formatRemainingStoryHours,
 } from '../../logic/tacticalRules';
 import { useClub } from '../../store/ClubContext';
-import type { Member, MemberId } from '../../types/club';
-import { compressPhotoFile } from '../../utils/imageResize';
-import { ActionModal } from '../common/ActionModal';
-import { BadgesGrid } from '../common/BadgesGrid';
+import type { Member } from '../../types/club';
+import { prepareOriginalAndPreviewMedia } from '../../utils/originalMediaStore';
+import { ActionModal, FloatingTextEditorModal } from '../common/ActionModal';
+import { BadgesGrid, PinnedBadgeFlair } from '../common/BadgesGrid';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { OudnaMonthlyVoteCard } from '../common/OudnaMonthlyVoteCard';
 import { PostFeedCard } from '../common/PostFeedCard';
+import { SavedMemoriesModal } from '../common/SavedMemoriesModal';
 import { EmptyState, SegmentedControl } from '../ui/StudioPrimitives';
 
 type ProfileFeedTab = 'posts' | 'snaps' | 'contributions';
@@ -66,8 +71,11 @@ export function MemberProfileSection({
     posts,
     postComments,
     snaps,
+    savedMemories,
     words,
     achievements,
+    setPinnedBadge,
+    saveSnapToMemories,
     addPrivatePost,
     togglePostLike,
     togglePostDislike,
@@ -81,14 +89,22 @@ export function MemberProfileSection({
 
   const [feedTab, setFeedTab] = useState<ProfileFeedTab>('posts');
   const [showAllBadgesModal, setShowAllBadgesModal] = useState(false);
+  const [showMemoriesModal, setShowMemoriesModal] = useState(false);
   const [showPostModal, setShowPostModal] = useState(false);
-  const [postTitle, setPostTitle] = useState('');
-  const [postBody, setPostBody] = useState('');
-  const [postImage, setPostImage] = useState('');
+  const [postTitle, setPostTitle, clearPostTitleDraft] = useDraftStorage<string>(
+    `profile_post_title_${activeMember.id}`,
+    ''
+  );
+  const [postBody, setPostBody, clearPostBodyDraft, hasSavedPostDraft] =
+    useDraftStorage<string>(`profile_post_body_${activeMember.id}`, '');
+  const [postAlbum, setPostAlbum] = useState<
+    { previewUrl: string; mediaId?: string; originalDataUrl?: string }[]
+  >([]);
   const [postUploading, setPostUploading] = useState(false);
   const [postUploadError, setPostUploadError] = useState<string | null>(null);
+  const [postEditorOpen, setPostEditorOpen] = useState(false);
   const [zoomTarget, setZoomTarget] = useState<
-    | { kind: 'post'; id: string; author?: Member }
+    | { kind: 'post'; id: string; author?: Member; initialIndex?: number }
     | { kind: 'comment'; id: string; author?: Member }
     | null
   >(null);
@@ -102,6 +118,9 @@ export function MemberProfileSection({
   const memberBadges = badgesByMember[member.id] ?? [];
   const earnedBadgesCount = memberBadges.filter((b) => b.earned).length;
   const presenceMeta = PRESENCE_META[member.presence];
+  const savedSnapIds = new Set(
+    savedMemories.map((mem) => mem.snapId).filter((id): id is string => Boolean(id))
+  );
 
   const memberPosts = posts.filter((p) => p.authorId === member.id);
   const memberSnaps = filterActiveStories(snaps).filter(
@@ -131,17 +150,31 @@ export function MemberProfileSection({
   const handlePostFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
+    const remainingSlots = Math.max(0, 4 - postAlbum.length);
+    if (remainingSlots === 0) {
+      setPostUploadError('الحد الأقصى 4 صور في المنشور الواحد.');
+      return;
+    }
     setPostUploadError(null);
     setPostUploading(true);
     try {
-      const compressed = await compressPhotoFile(file);
-      setPostImage(compressed);
+      const preparedItems = await Promise.all(
+        files.slice(0, remainingSlots).map((file) => prepareOriginalAndPreviewMedia(file))
+      );
+      setPostAlbum((prev) => [
+        ...prev,
+        ...preparedItems.map((item) => ({
+          previewUrl: item.previewDataUrl,
+          mediaId: item.mediaId,
+          originalDataUrl: item.originalDataUrl,
+        })),
+      ]);
     } catch (err) {
       setPostUploadError(
-        err instanceof Error ? err.message : 'تعذر قراءة الصورة المختارة.'
+        err instanceof Error ? err.message : 'تعذر قراءة الصور المختارة.'
       );
     } finally {
       setPostUploading(false);
@@ -151,14 +184,20 @@ export function MemberProfileSection({
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
     if (!postTitle.trim() || !postBody.trim() || postUploading) return;
+    const urls = postAlbum.map((item) => item.previewUrl);
+    const mediaIds = postAlbum.map((item) => item.mediaId ?? '');
+    const originals = postAlbum.map((item) => item.originalDataUrl ?? '');
     addPrivatePost({
       title: postTitle.trim(),
       body: postBody.trim(),
-      imageUrl: postImage || undefined,
+      imageUrl: urls[0] || undefined,
+      imageUrls: urls.length > 0 ? urls : undefined,
+      mediaIds: urls.length > 0 ? mediaIds : undefined,
+      originalDataUrls: urls.length > 0 ? originals : undefined,
     });
-    setPostTitle('');
-    setPostBody('');
-    setPostImage('');
+    clearPostTitleDraft();
+    clearPostBodyDraft();
+    setPostAlbum([]);
     setPostUploadError(null);
     setShowPostModal(false);
     setFeedTab('posts');
@@ -286,12 +325,17 @@ export function MemberProfileSection({
             </div>
           </div>
 
-          {/* Inline Name + Role + Metadata */}
+          {/* Inline Name + Pinned Badge + Role + Metadata */}
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <h2 className="text-2xl font-extrabold font-display text-[var(--text-primary)]">
                 {member.name}
               </h2>
+              <PinnedBadgeFlair
+                badgeId={member.pinnedBadgeId}
+                badges={memberBadges}
+                size="sm"
+              />
               <span className="text-sm font-semibold text-[var(--accent-primary)]">
                 {member.loreTitle || 'عضو الثلاثي'}
               </span>
@@ -388,7 +432,7 @@ export function MemberProfileSection({
 
       {/* 3. Clean Badges Showcase */}
       <section className="rounded-[24px] clean-card p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Award className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
             <h3 className="text-sm font-bold font-display text-[var(--text-primary)] truncate">
@@ -401,19 +445,31 @@ export function MemberProfileSection({
               {earnedBadgesCount}/{memberBadges.length}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowAllBadgesModal(true)}
-            className="min-h-[36px] px-2.5 rounded-full hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-0.5 shrink-0 transition-colors"
-          >
-            <span>عرض الكل</span>
-            <ChevronLeft className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowMemoriesModal(true)}
+              className="min-h-[36px] px-3 rounded-full btn-surface-pill text-xs font-semibold flex items-center gap-1.5"
+            >
+              <BookmarkCheck className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <span>أرشيف الذكريات ({savedMemories.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAllBadgesModal(true)}
+              className="min-h-[36px] px-2.5 rounded-full hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-0.5 transition-colors"
+            >
+              <span>عرض الكل</span>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <BadgesGrid
           badges={memberBadges}
           variant="profile"
+          pinnedBadgeId={member.pinnedBadgeId}
+          onPinBadge={isOwnProfile ? setPinnedBadge : undefined}
           onShowAll={() => setShowAllBadgesModal(true)}
         />
       </section>
@@ -485,8 +541,13 @@ export function MemberProfileSection({
                   onToggleCommentLike={toggleCommentLike}
                   onToggleCommentDislike={toggleCommentDislike}
                   onOpenAuthorProfile={openMemberProfile}
-                  onOpenZoom={(p, a) =>
-                    setZoomTarget({ kind: 'post', id: p.id, author: a ?? member })
+                  onOpenZoom={(p, a, initialIndex) =>
+                    setZoomTarget({
+                      kind: 'post',
+                      id: p.id,
+                      author: a ?? member,
+                      initialIndex,
+                    })
                   }
                   onOpenCommentZoom={(c, a) =>
                     setZoomTarget({ kind: 'comment', id: c.id, author: a })
@@ -508,52 +569,77 @@ export function MemberProfileSection({
                 />
               </div>
             ) : (
-              memberSnaps.map((snap) => (
-                <article
-                  key={snap.id}
-                  className="group relative aspect-[3/4] sm:aspect-[4/5] rounded-[24px] overflow-hidden bg-slate-900 border border-[var(--border-subtle)] shadow-sm"
-                >
-                  <img
-                    src={snap.imageUrl}
-                    alt={snap.caption}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/25 pointer-events-none" />
+              memberSnaps.map((snap) => {
+                const isSaved = savedSnapIds.has(snap.id);
+                return (
+                  <article
+                    key={snap.id}
+                    className="group relative aspect-[3/4] sm:aspect-[4/5] rounded-[24px] overflow-hidden bg-slate-900 border border-[var(--border-subtle)] shadow-sm"
+                  >
+                    <img
+                      src={snap.imageUrl}
+                      alt={snap.caption}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/25 pointer-events-none" />
 
-                  <div className="absolute top-3 right-3 left-3 flex items-center justify-between gap-2 text-xs text-white/95">
-                    <span className="truncate font-semibold drop-shadow">
-                      {snap.districtName}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => toggleSnapReaction(snap.id)}
-                      aria-label={`إعجاب بالصورة ${snap.caption}`}
-                      className={`min-h-[36px] px-2.5 rounded-full backdrop-blur-md border text-xs flex items-center gap-1 shrink-0 ${
-                        snap.reactions.includes(activeMember.id)
-                          ? 'bg-rose-500/35 border-rose-400/70 text-rose-100'
-                          : 'bg-black/45 border-white/25 text-white'
-                      }`}
-                    >
-                      <Heart className="w-3.5 h-3.5" />
-                      <span className="font-mono-nums">
-                        {snap.reactions.length}
+                    <div className="absolute top-3 right-3 left-3 flex items-center justify-between gap-1.5 text-xs text-white/95">
+                      <span className="truncate font-semibold drop-shadow">
+                        {snap.districtName}
                       </span>
-                    </button>
-                  </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            saveSnapToMemories(snap.id);
+                          }}
+                          disabled={isSaved}
+                          aria-label={isSaved ? 'محفوظة في الذكريات' : 'حفظ في الذكريات'}
+                          className={`min-h-[34px] px-2 rounded-full backdrop-blur-md border text-[11px] font-bold flex items-center gap-1 ${
+                            isSaved
+                              ? 'bg-emerald-500/85 border-emerald-300 text-slate-950'
+                              : 'bg-black/50 border-white/25 text-white hover:bg-black/75'
+                          }`}
+                        >
+                          {isSaved ? (
+                            <BookmarkCheck className="w-3.5 h-3.5" />
+                          ) : (
+                            <BookmarkPlus className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isSaved ? 'محفوظة' : 'حفظ'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleSnapReaction(snap.id)}
+                          aria-label={`إعجاب بالصورة ${snap.caption}`}
+                          className={`min-h-[34px] px-2.5 rounded-full backdrop-blur-md border text-xs flex items-center gap-1 shrink-0 ${
+                            snap.reactions.includes(activeMember.id)
+                              ? 'bg-rose-500/35 border-rose-400/70 text-rose-100'
+                              : 'bg-black/45 border-white/25 text-white'
+                          }`}
+                        >
+                          <Heart className="w-3.5 h-3.5" />
+                          <span className="font-mono-nums">
+                            {snap.reactions.length}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
 
-                  <div className="absolute bottom-3 right-3 left-3 space-y-0.5">
-                    <p className="text-xs sm:text-sm font-semibold text-white line-clamp-2 drop-shadow">
-                      {snap.caption}
-                    </p>
-                    <span className="text-xs font-mono-nums text-white/85">
-                      {formatRemainingStoryHours(snap)}
-                    </span>
-                  </div>
-                </article>
-              ))
+                    <div className="absolute bottom-3 right-3 left-3 space-y-0.5">
+                      <p className="text-xs sm:text-sm font-semibold text-white line-clamp-2 drop-shadow">
+                        {snap.caption}
+                      </p>
+                      <span className="text-xs font-mono-nums text-white/85">
+                        {formatRemainingStoryHours(snap)}
+                      </span>
+                    </div>
+                  </article>
+                );
+              })
             )}
           </div>
         )}
@@ -656,16 +742,25 @@ export function MemberProfileSection({
         subtitle={`المكتسبة: ${earnedBadgesCount} من ${memberBadges.length}`}
       >
         <div className="space-y-5">
-          <BadgesGrid badges={memberBadges} />
+          <BadgesGrid
+            badges={memberBadges}
+            pinnedBadgeId={member.pinnedBadgeId}
+            onPinBadge={isOwnProfile ? setPinnedBadge : undefined}
+          />
           <OudnaMonthlyVoteCard />
         </div>
       </ActionModal>
+
+      <SavedMemoriesModal
+        open={showMemoriesModal}
+        onClose={() => setShowMemoriesModal(false)}
+      />
 
       <ActionModal
         open={showPostModal}
         onClose={() => setShowPostModal(false)}
         title="نشر منشور جديد في ملفك الشخصي"
-        subtitle={`باسم: ${activeMember.name}`}
+        subtitle={`باسم: ${activeMember.name}${hasSavedPostDraft ? ' · تم حفظ المسودة تلقائياً' : ''}`}
       >
         <form onSubmit={handleCreatePost} className="space-y-4">
           <input
@@ -678,80 +773,123 @@ export function MemberProfileSection({
             placeholder="عنوان المنشور أو اليومية"
             className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
           />
-          <textarea
-            required
-            rows={4}
-            aria-label="محتوى المنشور"
-            value={postBody}
-            onChange={(e) => setPostBody(e.target.value)}
-            placeholder="اكتب ما تريد مشاركته في ملفك الشخصي مع الثلاثي..."
-            className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl p-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
-          />
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                محتوى المنشور
+              </span>
+              <button
+                type="button"
+                onClick={() => setPostEditorOpen(true)}
+                className="text-xs font-semibold text-[var(--accent-primary)] inline-flex items-center gap-1 hover:underline"
+              >
+                <Expand className="w-3.5 h-3.5" />
+                <span>محرر عائم مريح</span>
+              </button>
+            </div>
+            <textarea
+              required
+              rows={4}
+              aria-label="محتوى المنشور"
+              value={postBody}
+              onChange={(e) => setPostBody(e.target.value)}
+              placeholder="اكتب ما تريد مشاركته في ملفك الشخصي مع الثلاثي..."
+              className="w-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl p-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
+            />
+          </div>
 
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                إرفاق صورة (اختياري)
+                ألبوم صور المنشور ({postAlbum.length}/4) — حفظ بالدقة الأصلية
               </span>
               <div className="flex items-center gap-2">
                 <label className="btn-surface-pill min-h-[40px] px-3 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer">
                   <ImagePlus className="w-4 h-4 text-[var(--accent-primary)]" />
                   <span>
-                    {postUploading ? 'جاري المعالجة...' : 'رفع صورة من الجهاز'}
+                    {postUploading ? 'جاري المعالجة...' : 'إضافة صور (حتى 4)'}
                   </span>
                   <input
                     type="file"
                     accept="image/*"
-                    disabled={postUploading}
+                    multiple
+                    disabled={postUploading || postAlbum.length >= 4}
                     onChange={handlePostFileUpload}
                     className="sr-only"
                   />
                 </label>
-                {postImage && (
+                {postAlbum.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
-                      setPostImage('');
+                      setPostAlbum([]);
                       setPostUploadError(null);
                     }}
                     className="min-h-[40px] px-3 rounded-full bg-[var(--danger-soft)] border border-[var(--danger-border)] text-xs text-[var(--danger)] flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>إزالة</span>
+                    <span>مسح الكل</span>
                   </button>
                 )}
               </div>
             </div>
 
-            {postImage && (
-              <div className="aspect-[16/9] rounded-xl overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]">
-                <img
-                  src={postImage}
-                  alt="معاينة صورة المنشور"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
+            {postAlbum.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {postAlbum.map((item, idx) => (
+                  <div
+                    key={`${item.mediaId ?? 'preset'}_${idx}`}
+                    className="relative aspect-square rounded-xl overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]"
+                  >
+                    <img
+                      src={item.previewUrl}
+                      alt={`معاينة صورة ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`إزالة صورة ${idx + 1}`}
+                      onClick={() =>
+                        setPostAlbum((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="absolute top-1.5 left-1.5 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-rose-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
 
             <div className="flex flex-wrap gap-1.5">
-              {PRESET_POST_IMAGES.map((img) => (
-                <button
-                  key={img.url}
-                  type="button"
-                  onClick={() => {
-                    setPostImage(img.url);
-                    setPostUploadError(null);
-                  }}
-                  className={`min-h-[36px] px-3 py-1 rounded-full border text-xs font-medium ${
-                    postImage === img.url
-                      ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
-                      : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  {img.label}
-                </button>
-              ))}
+              {PRESET_POST_IMAGES.map((img) => {
+                const alreadyAdded = postAlbum.some((item) => item.previewUrl === img.url);
+                return (
+                  <button
+                    key={img.url}
+                    type="button"
+                    onClick={() => {
+                      setPostUploadError(null);
+                      setPostAlbum((prev) => {
+                        if (prev.some((p) => p.previewUrl === img.url)) {
+                          return prev.filter((p) => p.previewUrl !== img.url);
+                        }
+                        if (prev.length >= 4) return prev;
+                        return [...prev, { previewUrl: img.url }];
+                      });
+                    }}
+                    className={`min-h-[36px] px-3 py-1 rounded-full border text-xs font-medium ${
+                      alreadyAdded
+                        ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                        : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {img.label}
+                  </button>
+                );
+              })}
             </div>
 
             {postUploadError && (
@@ -785,10 +923,38 @@ export function MemberProfileSection({
         </form>
       </ActionModal>
 
+      <FloatingTextEditorModal
+        open={postEditorOpen}
+        onClose={() => setPostEditorOpen(false)}
+        title="تحرير محتوى المنشور"
+        value={postBody}
+        onChange={setPostBody}
+        draftSavedLabel="تُحفظ المسودة تلقائياً ولو أغلقت التطبيق"
+      />
+
       <ImageLightboxModal
-        open={Boolean(zoomedPost?.imageUrl || zoomedComment?.imageUrl)}
+        open={Boolean(
+          zoomedPost?.imageUrls?.length ||
+            zoomedPost?.imageUrl ||
+            zoomedComment?.imageUrl
+        )}
         onClose={() => setZoomTarget(null)}
         imageUrl={zoomedPost?.imageUrl ?? zoomedComment?.imageUrl ?? ''}
+        mediaId={zoomedPost?.mediaIds?.[0] ?? zoomedComment?.mediaId}
+        images={
+          zoomedPost
+            ? (zoomedPost.imageUrls && zoomedPost.imageUrls.length > 0
+                ? zoomedPost.imageUrls
+                : zoomedPost.imageUrl
+                  ? [zoomedPost.imageUrl]
+                  : []
+              ).map((url, idx) => ({
+                url,
+                mediaId: zoomedPost.mediaIds?.[idx],
+              }))
+            : undefined
+        }
+        initialIndex={zoomTarget?.kind === 'post' ? (zoomTarget.initialIndex ?? 0) : 0}
         title={
           zoomedPost
             ? zoomedPost.title

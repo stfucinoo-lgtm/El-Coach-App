@@ -177,4 +177,17 @@ describe('Firestore Rules & Dirty Dozen Adversarial Audit', () => {
     assert.match(rulesSource, /data\.id == data\.monthKey \+ '_' \+ data\.voterId/);
     assert.match(rulesSource, /'heartbeatAtMs', 'updatedAt'/);
   });
+
+  it('validates pinnedBadgeId, map marker ratings, multi-image posts, savedMemories, splitExpenses, weeklyChallenges, and mediaChunks', () => {
+    assert.match(rulesSource, /isSeatOwner\(clubId, seatId\) && incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(\['pinnedBadgeId', 'updatedBy', 'updatedAt'\]\)/);
+    assert.match(rulesSource, /function isValidImageRefList\(arr\)/);
+    assert.match(rulesSource, /function isValidSavedMemory\(data, clubId, memoryId\)/);
+    assert.match(rulesSource, /function isValidSplitExpense\(data, clubId, expenseId\)/);
+    assert.match(rulesSource, /function isValidWeeklyChallenge\(data, clubId, challengeId\)/);
+    assert.match(rulesSource, /function isValidMediaChunk\(data, clubId, chunkId\)/);
+    assert.match(rulesSource, /match \/savedMemories\/\{memoryId\}/);
+    assert.match(rulesSource, /match \/splitExpenses\/\{expenseId\}/);
+    assert.match(rulesSource, /match \/weeklyChallenges\/\{challengeId\}/);
+    assert.match(rulesSource, /match \/mediaChunks\/\{chunkId\}/);
+  });
 });

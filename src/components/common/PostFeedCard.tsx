@@ -3,17 +3,23 @@ import {
   AlertCircle,
   Check,
   Download,
+  Expand,
   Heart,
   ImagePlus,
+  Images,
   Maximize2,
   MessageCircle,
   Send,
   ThumbsDown,
   X,
 } from 'lucide-react';
+import { useDraftStorage } from '../../hooks/useDraftStorage';
+import { useClub } from '../../store/ClubContext';
 import type { Member, MemberId, PostComment, PrivatePost } from '../../types/club';
 import { downloadImageFile } from '../../utils/imageMedia';
-import { compressPhotoFile } from '../../utils/imageResize';
+import { prepareOriginalAndPreviewMedia } from '../../utils/originalMediaStore';
+import { FloatingTextEditorModal } from './ActionModal';
+import { PinnedBadgeFlair } from './BadgesGrid';
 import { MemberAvatar } from './MemberAvatar';
 
 interface PostFeedCardProps {
@@ -24,10 +30,18 @@ interface PostFeedCardProps {
   activeMemberId: MemberId;
   onToggleLike: (postId: string, options?: { fromDoubleTap?: boolean }) => void;
   onToggleDislike?: (postId: string) => void;
-  onAddComment?: (postId: string, input: { text: string; imageUrl?: string }) => void;
+  onAddComment?: (
+    postId: string,
+    input: {
+      text: string;
+      imageUrl?: string;
+      mediaId?: string;
+      originalDataUrl?: string;
+    }
+  ) => void;
   onToggleCommentLike?: (commentId: string) => void;
   onToggleCommentDislike?: (commentId: string) => void;
-  onOpenZoom: (post: PrivatePost, author?: Member) => void;
+  onOpenZoom: (post: PrivatePost, author?: Member, initialIndex?: number) => void;
   onOpenCommentZoom?: (comment: PostComment, author?: Member) => void;
   onOpenAuthorProfile?: (memberId: MemberId) => void;
 }
@@ -47,17 +61,31 @@ export function PostFeedCard({
   onOpenCommentZoom,
   onOpenAuthorProfile,
 }: PostFeedCardProps) {
+  const { badgesByMember, resolveOriginalImage } = useClub();
+
   const [heartBurst, setHeartBurst] = useState(false);
   const [showAllComments, setShowAllComments] = useState(false);
-  const [commentText, setCommentText] = useState('');
+  const [commentText, setCommentText, clearCommentDraft, hasSavedDraft] =
+    useDraftStorage<string>(`comment_${activeMemberId}_${post.id}`, '');
   const [commentImage, setCommentImage] = useState('');
+  const [commentMediaId, setCommentMediaId] = useState<string | undefined>(undefined);
+  const [commentOriginalUrl, setCommentOriginalUrl] = useState<string | undefined>(undefined);
   const [commentUploading, setCommentUploading] = useState(false);
   const [commentUploadError, setCommentUploadError] = useState<string | null>(null);
   const [imageDownloaded, setImageDownloaded] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
 
   const singleTapTimerRef = useRef<number | null>(null);
   const lastTouchTapRef = useRef<number>(0);
   const commentInputRef = useRef<HTMLInputElement | null>(null);
+
+  const albumImages =
+    post.imageUrls && post.imageUrls.length > 0
+      ? post.imageUrls.slice(0, 4)
+      : post.imageUrl
+        ? [post.imageUrl]
+        : [];
+  const primaryMediaId = post.mediaIds?.[0];
 
   const likes = post.likes ?? [];
   const dislikes = post.dislikes ?? [];
@@ -86,7 +114,7 @@ export function PostFeedCard({
     window.setTimeout(() => setHeartBurst(false), 620);
   };
 
-  const handleImageClick = () => {
+  const handleImageClick = (index = 0) => {
     if (singleTapTimerRef.current !== null) {
       window.clearTimeout(singleTapTimerRef.current);
       singleTapTimerRef.current = null;
@@ -102,7 +130,7 @@ export function PostFeedCard({
 
     singleTapTimerRef.current = window.setTimeout(() => {
       singleTapTimerRef.current = null;
-      onOpenZoom(post, author);
+      onOpenZoom(post, author, index);
     }, 240);
   };
 
@@ -122,8 +150,10 @@ export function PostFeedCard({
     setCommentUploadError(null);
     setCommentUploading(true);
     try {
-      const compressed = await compressPhotoFile(file);
-      setCommentImage(compressed);
+      const prepared = await prepareOriginalAndPreviewMedia(file);
+      setCommentImage(prepared.previewDataUrl);
+      setCommentMediaId(prepared.mediaId);
+      setCommentOriginalUrl(prepared.originalDataUrl);
     } catch (err) {
       setCommentUploadError(
         err instanceof Error ? err.message : 'تعذر قراءة الصورة المختارة.'
@@ -133,19 +163,28 @@ export function PostFeedCard({
     }
   };
 
-  const handleSubmitComment = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCommentNow = () => {
     if (!onAddComment || commentUploading) return;
     const cleanText = commentText.trim();
     if (!cleanText && !commentImage) return;
     onAddComment(post.id, {
       text: cleanText,
       imageUrl: commentImage || undefined,
+      mediaId: commentMediaId,
+      originalDataUrl: commentOriginalUrl,
     });
-    setCommentText('');
+    clearCommentDraft();
     setCommentImage('');
+    setCommentMediaId(undefined);
+    setCommentOriginalUrl(undefined);
     setCommentUploadError(null);
     setShowAllComments(true);
+    setEditorOpen(false);
+  };
+
+  const handleSubmitComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitCommentNow();
   };
 
   const canSubmitComment = Boolean(commentText.trim() || commentImage) && !commentUploading;
@@ -173,7 +212,7 @@ export function PostFeedCard({
             </button>
           )}
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {author && (
                 <button
                   type="button"
@@ -182,6 +221,13 @@ export function PostFeedCard({
                 >
                   {author.name}
                 </button>
+              )}
+              {author && (
+                <PinnedBadgeFlair
+                  badgeId={author.pinnedBadgeId}
+                  badges={badgesByMember[author.id]}
+                  size="xs"
+                />
               )}
               <span className="text-xs text-[var(--text-faint)] font-mono-nums">
                 · {post.createdAt}
@@ -199,72 +245,128 @@ export function PostFeedCard({
         {post.body}
       </p>
 
-      {/* Interactive Media (16:10 explicit dimensions for zero CLS) */}
-      {post.imageUrl && (
-        <div className="group relative aspect-[16/10] rounded-[14px] overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] select-none">
-          <button
-            type="button"
-            onClick={handleImageClick}
-            onDoubleClick={handleImageDoubleClick}
-            aria-label={`تكبير أو الإعجاب بصورة: ${post.title}`}
-            className="block w-full h-full cursor-zoom-in"
-          >
-            <img
-              src={post.imageUrl}
-              alt={post.title}
-              width={800}
-              height={500}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              draggable={false}
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-            />
-
-            {heartBurst && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
+      {/* Interactive Media Collage (1 to 4 images) */}
+      {albumImages.length > 0 && (
+        <div className="relative select-none">
+          {albumImages.length === 1 ? (
+            <div className="group relative aspect-[16/10] rounded-[14px] overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => handleImageClick(0)}
+                onDoubleClick={handleImageDoubleClick}
+                aria-label={`تكبير أو الإعجاب بصورة: ${post.title}`}
+                className="block w-full h-full cursor-zoom-in"
               >
-                <Heart className="w-16 h-16 text-rose-500 fill-rose-500 drop-shadow-xl animate-bounce" />
-              </div>
-            )}
-          </button>
+                <img
+                  src={albumImages[0]}
+                  alt={post.title}
+                  width={800}
+                  height={500}
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                />
+                {heartBurst && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
+                  >
+                    <Heart className="w-16 h-16 text-rose-500 fill-rose-500 drop-shadow-xl animate-bounce" />
+                  </div>
+                )}
+              </button>
 
-          <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onOpenZoom(post, author)}
-              aria-label={`تكبير صورة: ${post.title}`}
-              title="تكبير الصورة"
-              className="w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-colors"
-            >
-              <Maximize2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (!post.imageUrl) return;
-                void downloadImageFile(post.imageUrl, post.title).then(() => {
-                  setImageDownloaded(true);
-                  window.setTimeout(() => setImageDownloaded(false), 2000);
-                });
-              }}
-              aria-label={`تحميل صورة: ${post.title}`}
-              title="تحميل الصورة"
-              className={`w-9 h-9 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
-                imageDownloaded
-                  ? 'bg-emerald-500 border-emerald-300 text-slate-950'
-                  : 'bg-black/55 hover:bg-black/75 border-white/20 text-white'
+              <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenZoom(post, author, 0)}
+                  aria-label={`تكبير صورة: ${post.title}`}
+                  title="تكبير الصورة"
+                  className="w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-colors"
+                >
+                  <Maximize2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = albumImages[0];
+                    if (!url) return;
+                    void resolveOriginalImage(primaryMediaId, url).then((bestUrl) =>
+                      downloadImageFile(bestUrl || url, post.title).then(() => {
+                        setImageDownloaded(true);
+                        window.setTimeout(() => setImageDownloaded(false), 2000);
+                      })
+                    );
+                  }}
+                  aria-label={`تحميل صورة: ${post.title}`}
+                  title="تحميل الصورة بالجودة الأصلية"
+                  className={`w-9 h-9 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+                    imageDownloaded
+                      ? 'bg-emerald-500 border-emerald-300 text-slate-950'
+                      : 'bg-black/55 hover:bg-black/75 border-white/20 text-white'
+                  }`}
+                >
+                  {imageDownloaded ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div
+              className={`grid gap-1.5 rounded-[14px] overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] ${
+                albumImages.length === 2 ? 'grid-cols-2' : 'grid-cols-2'
               }`}
             >
-              {imageDownloaded ? (
-                <Check className="w-4 h-4" />
-              ) : (
-                <Download className="w-4 h-4" />
+              {albumImages.map((imgUrl, idx) => {
+                const isThreeLead = albumImages.length === 3 && idx === 0;
+                return (
+                  <button
+                    key={`${post.id}_img_${idx}`}
+                    type="button"
+                    onClick={() => handleImageClick(idx)}
+                    onDoubleClick={handleImageDoubleClick}
+                    aria-label={`عرض الصورة ${idx + 1} من ${albumImages.length} في: ${post.title}`}
+                    className={`group relative overflow-hidden bg-[var(--bg-surface-soft)] cursor-zoom-in ${
+                      isThreeLead
+                        ? 'row-span-2 min-h-[240px] sm:min-h-[280px]'
+                        : albumImages.length === 2
+                          ? 'aspect-[4/3]'
+                          : 'aspect-[4/3]'
+                    }`}
+                  >
+                    <img
+                      src={imgUrl}
+                      alt={`${post.title} — ${idx + 1}`}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  </button>
+                );
+              })}
+
+              <div className="pointer-events-none absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold flex items-center gap-1">
+                <Images className="w-3.5 h-3.5" />
+                <span>{albumImages.length} صور</span>
+              </div>
+
+              {heartBurst && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
+                >
+                  <Heart className="w-16 h-16 text-rose-500 fill-rose-500 drop-shadow-xl animate-bounce" />
+                </div>
               )}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -368,7 +470,7 @@ export function PostFeedCard({
                     )}
 
                     <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         <button
                           type="button"
                           onClick={() => cAuthor && onOpenAuthorProfile?.(cAuthor.id)}
@@ -376,6 +478,13 @@ export function PostFeedCard({
                         >
                           {cAuthor?.name ?? comment.authorId}
                         </button>
+                        {cAuthor && (
+                          <PinnedBadgeFlair
+                            badgeId={cAuthor.pinnedBadgeId}
+                            badges={badgesByMember[cAuthor.id]}
+                            size="xs"
+                          />
+                        )}
                         <span className="text-xs text-[var(--text-faint)] font-mono-nums shrink-0">
                           · {comment.createdAt}
                         </span>
@@ -476,6 +585,8 @@ export function PostFeedCard({
                     type="button"
                     onClick={() => {
                       setCommentImage('');
+                      setCommentMediaId(undefined);
+                      setCommentOriginalUrl(undefined);
                       setCommentUploadError(null);
                     }}
                     aria-label="إزالة صورة التعليق"
@@ -508,6 +619,16 @@ export function PostFeedCard({
                   className="flex-1 min-w-0 min-h-[38px] bg-transparent text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none px-1"
                 />
 
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(true)}
+                  aria-label="فتح المحرر المريح للتعليق"
+                  title="فتح شريط التحرير العائم"
+                  className="w-9 h-9 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
+                >
+                  <Expand className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                </button>
+
                 <label
                   title="إرفاق صورة للتعليق"
                   className="w-10 h-10 lg:w-9 lg:h-9 rounded-full btn-surface-pill flex items-center justify-center cursor-pointer shrink-0"
@@ -533,10 +654,27 @@ export function PostFeedCard({
                   <Send className="w-4 h-4" />
                 </button>
               </div>
+              {hasSavedDraft && commentText.trim().length > 0 && (
+                <div className="text-[11px] text-[var(--text-faint)] px-2">
+                  تم حفظ مسودة التعليق تلقائياً
+                </div>
+              )}
             </form>
           )}
         </div>
       )}
+
+      <FloatingTextEditorModal
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        title={`تحرير تعليق على: ${post.title}`}
+        value={commentText}
+        onChange={setCommentText}
+        maxLength={800}
+        placeholder="اكتب تعليقك بحرية..."
+        onConfirm={canSubmitComment ? submitCommentNow : undefined}
+        confirmLabel="نشر التعليق"
+      />
     </article>
   );
 }

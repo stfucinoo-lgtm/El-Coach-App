@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  BookmarkCheck,
+  BookmarkPlus,
   Camera,
   ChevronLeft,
   ChevronRight,
@@ -10,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatRemainingStoryHours } from '../../logic/tacticalRules';
+import { useClub } from '../../store/ClubContext';
 import type { InstantSnap, Member, MemberId } from '../../types/club';
 import { MemberAvatar } from './MemberAvatar';
 
@@ -20,6 +23,8 @@ interface StoryViewerModalProps {
   activeMemberId: MemberId;
   stories: InstantSnap[];
   onToggleReaction: (snapId: string) => void;
+  savedSnapIds?: Set<string>;
+  onSaveToMemory?: (snap: InstantSnap) => void;
   onAddStory?: () => void;
 }
 
@@ -30,9 +35,13 @@ export function StoryViewerModal({
   activeMemberId,
   stories,
   onToggleReaction,
+  savedSnapIds,
+  onSaveToMemory,
   onAddStory,
 }: StoryViewerModalProps) {
+  const { resolveOriginalImage } = useClub();
   const [index, setIndex] = useState(0);
+  const [resolvedUrl, setResolvedUrl] = useState<string>('');
 
   useEffect(() => {
     setIndex(0);
@@ -50,11 +59,29 @@ export function StoryViewerModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [open, stories.length, onClose]);
 
-  if (!open || !member || typeof document === 'undefined') return null;
-
   const safeIdx = Math.min(index, Math.max(0, stories.length - 1));
   const current = stories[safeIdx];
+
+  useEffect(() => {
+    if (!open || !current) {
+      setResolvedUrl('');
+      return;
+    }
+    setResolvedUrl(current.imageUrl);
+    if (!current.mediaId) return;
+    let cancelled = false;
+    void resolveOriginalImage(current.mediaId, current.imageUrl).then((best) => {
+      if (!cancelled && best) setResolvedUrl(best);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, current, resolveOriginalImage]);
+
+  if (!open || !member || typeof document === 'undefined') return null;
+
   const isSelf = member.id === activeMemberId;
+  const isSaved = current ? Boolean(savedSnapIds?.has(current.id)) : false;
 
   return createPortal(
     <div
@@ -71,7 +98,7 @@ export function StoryViewerModal({
         {current ? (
           <>
             <img
-              src={current.imageUrl}
+              src={resolvedUrl || current.imageUrl}
               alt={current.caption}
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover"
@@ -169,9 +196,9 @@ export function StoryViewerModal({
               </div>
             )}
 
-            {/* Bottom Caption + Reaction */}
-            <div className="relative z-10 p-4 flex items-end justify-between gap-3 text-white">
-              <div className="min-w-0 space-y-1">
+            {/* Bottom Caption + Save to Memories + Reaction */}
+            <div className="relative z-10 p-4 flex items-end justify-between gap-2.5 text-white">
+              <div className="min-w-0 flex-1 space-y-1">
                 <p className="text-sm font-semibold leading-relaxed">
                   {current.caption}
                 </p>
@@ -180,27 +207,52 @@ export function StoryViewerModal({
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onToggleReaction(current.id)}
-                aria-label="إعجاب باللحظة الفورية"
-                className={`min-h-[44px] px-3.5 rounded-full backdrop-blur-md border text-xs font-bold flex items-center gap-1.5 shrink-0 ${
-                  current.reactions.includes(activeMemberId)
-                    ? 'bg-rose-500 border-rose-300 text-white'
-                    : 'bg-black/50 border-white/25 text-white hover:bg-black/70'
-                }`}
-              >
-                <Heart
-                  className={`w-4 h-4 ${
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onSaveToMemory && (
+                  <button
+                    type="button"
+                    onClick={() => onSaveToMemory(current)}
+                    disabled={isSaved}
+                    aria-label={
+                      isSaved ? 'محفوظة في الذكريات' : 'حفظ في الذكريات الدائمة'
+                    }
+                    className={`min-h-[44px] px-3 rounded-full backdrop-blur-md border text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                      isSaved
+                        ? 'bg-emerald-500/90 border-emerald-300 text-slate-950'
+                        : 'bg-black/55 border-white/25 text-white hover:bg-black/75'
+                    }`}
+                  >
+                    {isSaved ? (
+                      <BookmarkCheck className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <BookmarkPlus className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{isSaved ? 'محفوظة' : 'حفظ في الذكريات'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onToggleReaction(current.id)}
+                  aria-label="إعجاب باللحظة الفورية"
+                  className={`min-h-[44px] px-3.5 rounded-full backdrop-blur-md border text-xs font-bold flex items-center gap-1.5 shrink-0 ${
                     current.reactions.includes(activeMemberId)
-                      ? 'fill-current'
-                      : ''
+                      ? 'bg-rose-500 border-rose-300 text-white'
+                      : 'bg-black/50 border-white/25 text-white hover:bg-black/70'
                   }`}
-                />
-                <span className="font-mono-nums">
-                  {current.reactions.length}
-                </span>
-              </button>
+                >
+                  <Heart
+                    className={`w-4 h-4 ${
+                      current.reactions.includes(activeMemberId)
+                        ? 'fill-current'
+                        : ''
+                    }`}
+                  />
+                  <span className="font-mono-nums">
+                    {current.reactions.length}
+                  </span>
+                </button>
+              </div>
             </div>
           </>
         ) : (

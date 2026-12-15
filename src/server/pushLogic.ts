@@ -33,6 +33,7 @@ export interface PushDispatchPayload {
   section: NavSection;
   tag: string;
   urgent: boolean;
+  targetMemberIds?: MemberId[];
 }
 
 const VALID_CATEGORIES = new Set<PushCategory>([
@@ -200,6 +201,7 @@ export function sanitizePushDispatchInput(
     section?: unknown;
     tag?: unknown;
     urgent?: unknown;
+    targetMemberIds?: unknown;
   };
 
   const category =
@@ -221,6 +223,16 @@ export function sanitizePushDispatchInput(
   const rawTag = typeof input.tag === 'string' ? input.tag.trim() : '';
   const safeTag = rawTag.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 64) || `${category}_${Date.now()}`;
 
+  const rawTargets = Array.isArray(input.targetMemberIds)
+    ? Array.from(
+        new Set(
+          input.targetMemberIds.filter(
+            (id): id is MemberId => id === 'rashid' || id === 'sultan' || id === 'fahad'
+          )
+        )
+      ).slice(0, 3)
+    : undefined;
+
   return {
     ok: true,
     value: {
@@ -230,6 +242,7 @@ export function sanitizePushDispatchInput(
       section,
       tag: safeTag,
       urgent: Boolean(input.urgent) || category === 'calls',
+      ...(rawTargets && rawTargets.length > 0 ? { targetMemberIds: rawTargets } : {}),
     },
   };
 }
@@ -262,10 +275,18 @@ export function selectTargetSubscriptions(
     senderMemberId: MemberId;
     senderEndpoint?: string;
     category: PushCategory;
+    targetMemberIds?: MemberId[];
   }
 ): StoredPushSubscription[] {
+  const targetSet =
+    opts.targetMemberIds && opts.targetMemberIds.length > 0
+      ? new Set<MemberId>(opts.targetMemberIds)
+      : null;
   return subscriptions.filter((sub) => {
     if (opts.category !== 'test' && sub.memberId === opts.senderMemberId) {
+      return false;
+    }
+    if (targetSet && !targetSet.has(sub.memberId)) {
       return false;
     }
     if (opts.senderEndpoint && sub.endpoint === opts.senderEndpoint && opts.category !== 'test') {

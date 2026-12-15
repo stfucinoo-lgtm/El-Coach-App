@@ -19,29 +19,44 @@ import {
   SIGNAL_STALE_MS,
   sortCallSignalsChronologically,
 } from '../logic/callSignalingLogic';
+import {
+  chunkStringPayload,
+  extractDataUrlMimeType,
+  MAX_ORIGINAL_CHUNKS,
+  MEDIA_CHUNK_MAX_CHARS,
+  reassembleStringChunks,
+} from '../utils/originalMediaStore';
 import type {
   Achievement,
+  BadgeId,
   CallPeer,
   CallSignal,
   ChatMessage,
   ChatMessageKind,
+  ChatPlaceCard,
   ChatPoll,
+  ChatReplyMeta,
   ClubGoal,
   InstantSnap,
   LexiconWord,
   LoreDistrict,
   LoreEventMarker,
+  MarkerCategory,
   Member,
   MemberId,
   OudnaVote,
+  PlaceRating,
   PostComment,
   PresenceCode,
   PrivatePost,
+  SavedMemory,
+  SplitExpense,
   TradeUpdate,
   UnResolution,
   UnVoteChoice,
   VoteValue,
   WalletTransaction,
+  WeeklyChallenge,
 } from '../types/club';
 
 export const CLUB_ID = 'el-coach-main';
@@ -127,6 +142,102 @@ function tsMillis(val: unknown): number {
   return 0;
 }
 
+function sanitizeMediaId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleaned || cleaned.length > 96) return undefined;
+  return cleaned;
+}
+
+function sanitizeImageArray(raw: unknown, max = 4): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = sanitizeImageUrl(item, '');
+    if (clean) out.push(clean);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function sanitizeMediaIdArray(raw: unknown, max = 4): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = sanitizeMediaId(item);
+    if (clean) out.push(clean);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function sanitizePlaceRatings(raw: unknown): Partial<Record<MemberId, PlaceRating>> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const input = raw as Record<string, unknown>;
+  const out: Partial<Record<MemberId, PlaceRating>> = {};
+  for (const seat of VALID_SEATS) {
+    const entry = input[seat];
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as Record<string, unknown>;
+    const numStars = Number(e.stars);
+    if (!Number.isFinite(numStars) || numStars < 1 || numStars > 5) continue;
+    const stars = Math.round(numStars) as 1 | 2 | 3 | 4 | 5;
+    out[seat] = {
+      memberId: seat,
+      stars,
+      note: clampText(typeof e.note === 'string' ? e.note : '', 200),
+      updatedAt: clampText(typeof e.updatedAt === 'string' ? e.updatedAt : 'الآن', 40, 'الآن'),
+      updatedAtMs:
+        typeof e.updatedAtMs === 'number' && Number.isFinite(e.updatedAtMs)
+          ? Math.max(0, Math.round(e.updatedAtMs))
+          : 0,
+    };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeReplyTo(raw: unknown): ChatReplyMeta | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const messageId = clampText(typeof r.messageId === 'string' ? r.messageId : '', 80);
+  const senderId = r.senderId as MemberId;
+  if (!messageId || !VALID_SEATS.includes(senderId)) return undefined;
+  return {
+    messageId,
+    senderId,
+    senderName: clampText(typeof r.senderName === 'string' ? r.senderName : '', 60, senderId),
+    excerpt: clampText(typeof r.excerpt === 'string' ? r.excerpt : '', 160, 'رسالة'),
+  };
+}
+
+function sanitizeMentions(raw: unknown): MemberId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const set = new Set<MemberId>();
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_SEATS.includes(item as MemberId)) {
+      set.add(item as MemberId);
+    }
+  }
+  return set.size > 0 ? Array.from(set) : undefined;
+}
+
+function sanitizePlaceCard(raw: unknown): ChatPlaceCard | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const p = raw as Record<string, unknown>;
+  const markerId = clampText(typeof p.markerId === 'string' ? p.markerId : '', 80);
+  const title = clampText(typeof p.title === 'string' ? p.title : '', 100);
+  if (!markerId || !title) return undefined;
+  return {
+    markerId,
+    title,
+    category: (typeof p.category === 'string' ? p.category : 'meetup') as MarkerCategory,
+    districtName: typeof p.districtName === 'string' ? clampText(p.districtName, 80) : undefined,
+    lat: typeof p.lat === 'number' && Number.isFinite(p.lat) ? p.lat : 35.697,
+    lng: typeof p.lng === 'number' && Number.isFinite(p.lng) ? p.lng : -0.633,
+  };
+}
+
 export interface LocalClubSeedData {
   tradingBalance: number;
   personalFogMode: boolean;
@@ -142,6 +253,9 @@ export interface LocalClubSeedData {
   snaps: InstantSnap[];
   posts: PrivatePost[];
   postComments?: PostComment[];
+  savedMemories?: SavedMemory[];
+  splitExpenses?: SplitExpense[];
+  weeklyChallenges?: WeeklyChallenge[];
 }
 
 export interface EnsureMembershipResult {
@@ -168,6 +282,9 @@ async function seedLocalWorkspaceToCloud(uid: string, seed: LocalClubSeedData): 
   seed.snaps.slice(0, 25).forEach((sn) => tasks.push(cloudCreateSnap(uid, sn)));
   seed.posts.slice(0, 25).forEach((p) => tasks.push(cloudCreatePost(uid, p)));
   (seed.postComments ?? []).slice(0, 25).forEach((c) => tasks.push(cloudCreatePostComment(uid, c)));
+  (seed.savedMemories ?? []).slice(0, 25).forEach((mem) => tasks.push(cloudCreateSavedMemory(uid, mem)));
+  (seed.splitExpenses ?? []).slice(0, 25).forEach((exp) => tasks.push(cloudCreateSplitExpense(uid, exp)));
+  (seed.weeklyChallenges ?? []).slice(0, 25).forEach((ch) => tasks.push(cloudCreateWeeklyChallenge(uid, ch)));
   if (tasks.length > 0) {
     await Promise.all(tasks);
   }
@@ -283,6 +400,7 @@ export async function ensureClubMembershipAndSeats(
             presence: member.presence,
             customStatus: clampText(member.customStatus, 160),
             personalBalance: Math.max(0, member.personalBalance),
+            pinnedBadgeId: member.pinnedBadgeId ?? '',
             lat: member.location.lat,
             lng: member.location.lng,
             mapX: member.location.mapX,
@@ -335,6 +453,9 @@ export interface CloudSyncCallbacks {
   onPosts: (posts: PrivatePost[]) => void;
   onPostComments: (comments: PostComment[]) => void;
   onOudnaVotes?: (votes: OudnaVote[]) => void;
+  onSavedMemories?: (memories: SavedMemory[]) => void;
+  onSplitExpenses?: (expenses: SplitExpense[]) => void;
+  onWeeklyChallenges?: (challenges: WeeklyChallenge[]) => void;
 }
 
 export function subscribeToClubWorkspace(
@@ -383,6 +504,10 @@ export function subscribeToClubWorkspace(
             presence: (d.presence as PresenceCode) ?? base.presence,
             customStatus: String(d.customStatus ?? ''),
             personalBalance: Number(d.personalBalance ?? 0),
+            pinnedBadgeId:
+              typeof d.pinnedBadgeId === 'string'
+                ? (d.pinnedBadgeId as BadgeId | '')
+                : (base.pinnedBadgeId ?? ''),
             lastActiveAtMs:
               typeof d.lastActiveAtMs === 'number' && Number.isFinite(d.lastActiveAtMs)
                 ? d.lastActiveAtMs
@@ -460,6 +585,7 @@ export function subscribeToClubWorkspace(
             status: d.status ?? 'active',
             crossedOut: Boolean(d.crossedOut),
             crossedOutReason: d.crossedOutReason ? String(d.crossedOutReason) : undefined,
+            ratings: sanitizePlaceRatings(d.ratings),
             createdBy: d.createdBy,
             timestamp: String(d.timestampLabel ?? 'الآن'),
             _ts: tsMillis(d.createdAt),
@@ -647,12 +773,19 @@ export function subscribeToClubWorkspace(
         const list = snap.docs.map((docSnap) => {
           const d = docSnap.data();
           const kind = (
-            d.kind === 'voice' || d.kind === 'poll' || d.kind === 'text' ? d.kind : 'text'
+            d.kind === 'voice' || d.kind === 'poll' || d.kind === 'place' || d.kind === 'text'
+              ? d.kind
+              : 'text'
           ) as ChatMessageKind;
           const poll =
             d.poll && typeof d.poll === 'object'
               ? sanitizePollForFirestore(d.poll as ChatPoll)
               : undefined;
+          const serverTs = tsMillis(d.createdAt);
+          const createdAtMs =
+            typeof d.createdAtMs === 'number' && Number.isFinite(d.createdAtMs) && d.createdAtMs > 0
+              ? d.createdAtMs
+              : serverTs;
           return {
             id: String(d.id ?? docSnap.id),
             senderId: d.senderId as MemberId,
@@ -662,10 +795,14 @@ export function subscribeToClubWorkspace(
             audioDurationSec:
               typeof d.audioDurationSec === 'number' ? d.audioDurationSec : undefined,
             poll,
+            replyTo: sanitizeReplyTo(d.replyTo),
+            mentions: sanitizeMentions(d.mentions),
+            placeCard: sanitizePlaceCard(d.placeCard),
             createdAt: String(d.createdLabel ?? 'الآن'),
+            createdAtMs,
             encryptedTag: String(d.encryptedTag ?? 'E2EE'),
             reactions: Array.isArray(d.reactions) ? (d.reactions as MemberId[]) : [],
-            _ts: tsMillis(d.createdAt),
+            _ts: createdAtMs || serverTs,
           };
         });
         list.sort((a, b) => a._ts - b._ts || a.id.localeCompare(b.id));
@@ -699,6 +836,7 @@ export function subscribeToClubWorkspace(
             senderId: d.senderId as MemberId,
             caption: String(d.caption ?? ''),
             imageUrl: String(d.imageUrl ?? FALLBACK_SNAP),
+            mediaId: sanitizeMediaId(d.mediaId),
             districtName: String(d.districtName ?? ''),
             createdAt: String(d.createdLabel ?? 'الآن'),
             createdAtMs,
@@ -714,7 +852,7 @@ export function subscribeToClubWorkspace(
     )
   );
 
-  // 13. Private Posts (with Likes, Dislikes & Acknowledgements)
+  // 13. Private Posts (with multi-image album support, Likes, Dislikes & Acknowledgements)
   const postsPath = `clubs/${CLUB_ID}/posts`;
   unsubscribers.push(
     onSnapshot(
@@ -723,12 +861,23 @@ export function subscribeToClubWorkspace(
         const list = snap.docs.map((docSnap) => {
           const d = docSnap.data();
           const serverTs = tsMillis(d.createdAt);
+          const legacyImageUrl = d.imageUrl ? String(d.imageUrl) : '';
+          const parsedAlbum = sanitizeImageArray(d.imageUrls, 4);
+          const imageUrls =
+            parsedAlbum.length > 0
+              ? parsedAlbum
+              : legacyImageUrl
+                ? [legacyImageUrl]
+                : undefined;
+          const mediaIds = sanitizeMediaIdArray(d.mediaIds, 4);
           return {
             id: String(d.id ?? docSnap.id),
             authorId: d.authorSeatId as MemberId,
             title: String(d.title ?? ''),
             body: String(d.body ?? ''),
-            imageUrl: d.imageUrl ? String(d.imageUrl) : undefined,
+            imageUrl: imageUrls?.[0] ?? (legacyImageUrl || undefined),
+            imageUrls,
+            mediaIds: mediaIds.length > 0 ? mediaIds : undefined,
             createdAt: String(d.createdLabel ?? 'الآن'),
             createdAtMs: serverTs,
             acknowledgedBy: Array.isArray(d.acknowledgedBy) ? (d.acknowledgedBy as MemberId[]) : [],
@@ -759,6 +908,7 @@ export function subscribeToClubWorkspace(
             authorId: d.authorSeatId as MemberId,
             text: String(d.text ?? ''),
             imageUrl: d.imageUrl ? String(d.imageUrl) : undefined,
+            mediaId: sanitizeMediaId(d.mediaId),
             createdAt: String(d.createdLabel ?? 'الآن'),
             createdAtMs: serverTs,
             likes: Array.isArray(d.likes) ? (d.likes as MemberId[]) : [],
@@ -806,6 +956,139 @@ export function subscribeToClubWorkspace(
           callbacks.onOudnaVotes?.(list);
         },
         (error) => handleFirestoreError(error, OperationType.LIST, oudnaVotesPath)
+      )
+    );
+  }
+
+  // 16. Saved Memories Archive
+  if (callbacks.onSavedMemories) {
+    const memoriesPath = `clubs/${CLUB_ID}/savedMemories`;
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'clubs', CLUB_ID, 'savedMemories'), where('clubId', '==', CLUB_ID), limit(100)),
+        (snap) => {
+          const list = snap.docs
+            .map((docSnap): (SavedMemory & { _ts: number }) | null => {
+              const d = docSnap.data();
+              const senderId = d.senderId as MemberId;
+              const savedBy = (d.savedBySeatId ?? d.savedBy) as MemberId;
+              if (!VALID_SEATS.includes(senderId) || !VALID_SEATS.includes(savedBy)) return null;
+              const serverTs = tsMillis(d.createdAt);
+              const createdAtMs =
+                typeof d.savedAtMs === 'number' && Number.isFinite(d.savedAtMs) && d.savedAtMs > 0
+                  ? d.savedAtMs
+                  : typeof d.createdAtMs === 'number' && Number.isFinite(d.createdAtMs) && d.createdAtMs > 0
+                    ? d.createdAtMs
+                    : serverTs;
+              const srcSnap = d.sourceSnapId ?? d.snapId;
+              return {
+                id: String(d.id ?? docSnap.id),
+                snapId: typeof srcSnap === 'string' && srcSnap ? srcSnap : undefined,
+                senderId,
+                savedBy,
+                caption: String(d.caption ?? ''),
+                imageUrl: String(d.imageUrl ?? FALLBACK_SNAP),
+                mediaId: sanitizeMediaId(d.mediaId),
+                districtName: String(d.districtName ?? ''),
+                monthKey: String(d.monthKey ?? ''),
+                createdAt: String(d.createdLabel ?? 'الآن'),
+                createdAtMs,
+                _ts: createdAtMs || serverTs,
+              };
+            })
+            .filter((item): item is SavedMemory & { _ts: number } => item !== null);
+          list.sort((a, b) => b._ts - a._ts);
+          callbacks.onSavedMemories?.(list.map(({ _ts: _ignored, ...rest }) => rest));
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, memoriesPath)
+      )
+    );
+  }
+
+  // 17. Auto Split Expenses
+  if (callbacks.onSplitExpenses) {
+    const splitsPath = `clubs/${CLUB_ID}/splitExpenses`;
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'clubs', CLUB_ID, 'splitExpenses'), where('clubId', '==', CLUB_ID), limit(100)),
+        (snap) => {
+          const list = snap.docs
+            .map((docSnap): (SplitExpense & { _ts: number }) | null => {
+              const d = docSnap.data();
+              const paidBy = d.paidBy as MemberId;
+              if (!VALID_SEATS.includes(paidBy)) return null;
+              const participants = Array.isArray(d.participants)
+                ? Array.from(new Set(d.participants.filter((m): m is MemberId => VALID_SEATS.includes(m))))
+                : [];
+              const settledBy = Array.isArray(d.settledBy)
+                ? Array.from(new Set(d.settledBy.filter((m): m is MemberId => VALID_SEATS.includes(m))))
+                : [];
+              const serverTs = tsMillis(d.createdAt);
+              const createdAtMs =
+                typeof d.createdAtMs === 'number' && Number.isFinite(d.createdAtMs) && d.createdAtMs > 0
+                  ? d.createdAtMs
+                  : serverTs;
+              return {
+                id: String(d.id ?? docSnap.id),
+                title: String(d.title ?? ''),
+                totalAmount: Math.max(0, Number(d.totalAmount ?? 0)),
+                paidBy,
+                participants,
+                settledBy,
+                note: typeof d.note === 'string' && d.note ? d.note : undefined,
+                monthKey: String(d.monthKey ?? ''),
+                createdAt: String(d.createdLabel ?? 'الآن'),
+                createdAtMs,
+                _ts: createdAtMs || serverTs,
+              };
+            })
+            .filter((item): item is SplitExpense & { _ts: number } => item !== null);
+          list.sort((a, b) => b._ts - a._ts);
+          callbacks.onSplitExpenses?.(list.map(({ _ts: _ignored, ...rest }) => rest));
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, splitsPath)
+      )
+    );
+  }
+
+  // 18. Weekly Quick Challenges
+  if (callbacks.onWeeklyChallenges) {
+    const challengesPath = `clubs/${CLUB_ID}/weeklyChallenges`;
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(db, 'clubs', CLUB_ID, 'weeklyChallenges'), where('clubId', '==', CLUB_ID), limit(60)),
+        (snap) => {
+          const list = snap.docs
+            .map((docSnap): (WeeklyChallenge & { _ts: number }) | null => {
+              const d = docSnap.data();
+              const createdBy = d.createdBy as MemberId;
+              if (!VALID_SEATS.includes(createdBy)) return null;
+              const completedBy = Array.isArray(d.completedBy)
+                ? Array.from(new Set(d.completedBy.filter((m): m is MemberId => VALID_SEATS.includes(m))))
+                : [];
+              const serverTs = tsMillis(d.createdAt);
+              const createdAtMs =
+                typeof d.createdAtMs === 'number' && Number.isFinite(d.createdAtMs) && d.createdAtMs > 0
+                  ? d.createdAtMs
+                  : serverTs;
+              return {
+                id: String(d.id ?? docSnap.id),
+                title: String(d.title ?? ''),
+                description: String(d.description ?? ''),
+                points: Math.max(1, Number(d.rewardPoints ?? d.points ?? 2)),
+                weekKey: String(d.weekKey ?? ''),
+                createdBy,
+                completedBy,
+                createdAt: String(d.createdLabel ?? 'هذا الأسبوع'),
+                createdAtMs,
+                _ts: createdAtMs || serverTs,
+              };
+            })
+            .filter((item): item is WeeklyChallenge & { _ts: number } => item !== null);
+          list.sort((a, b) => b._ts - a._ts);
+          callbacks.onWeeklyChallenges?.(list.map(({ _ts: _ignored, ...rest }) => rest));
+        },
+        (error) => handleFirestoreError(error, OperationType.LIST, challengesPath)
       )
     );
   }
@@ -858,6 +1141,23 @@ export async function cloudUpdateSeatProfile(
   }
   try {
     await updateDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', seatId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudUpdateSeatPinnedBadge(
+  uid: string,
+  seatId: MemberId,
+  pinnedBadgeId: BadgeId | ''
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/squadSeats/${seatId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', seatId), {
+      pinnedBadgeId: clampText(pinnedBadgeId, 40),
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1159,6 +1459,22 @@ export async function cloudUpdateMarker(
   }
 }
 
+export async function cloudUpdateMarkerRatings(
+  markerId: string,
+  ratings: Partial<Record<MemberId, PlaceRating>>
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/markers/${markerId}`;
+  const cleaned = sanitizePlaceRatings(ratings) ?? {};
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'markers', markerId), {
+      ratings: cleaned,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function cloudDeleteMarker(markerId: string): Promise<void> {
   const path = `clubs/${CLUB_ID}/markers/${markerId}`;
   try {
@@ -1398,6 +1714,7 @@ export async function cloudCreateMessage(uid: string, msg: ChatMessage): Promise
       authorId: uid,
       text: clampText(msg.text, 1000, 'رسالة'),
       createdLabel: clampText(msg.createdAt, 40, 'الآن'),
+      createdAtMs: Math.max(0, Math.round(msg.createdAtMs ?? Date.now())),
       encryptedTag: clampText(msg.encryptedTag, 60, 'E2EE'),
       reactions: msg.reactions.slice(0, 3),
       createdAt: serverTimestamp(),
@@ -1417,6 +1734,18 @@ export async function cloudCreateMessage(uid: string, msg: ChatMessage): Promise
     }
     if (msg.kind === 'poll' && msg.poll) {
       payload.poll = sanitizePollForFirestore(msg.poll);
+    }
+    const cleanPlace = sanitizePlaceCard(msg.placeCard);
+    if (msg.kind === 'place' && cleanPlace) {
+      payload.placeCard = cleanPlace;
+    }
+    const cleanReply = sanitizeReplyTo(msg.replyTo);
+    if (cleanReply) {
+      payload.replyTo = cleanReply;
+    }
+    const cleanMentions = sanitizeMentions(msg.mentions);
+    if (cleanMentions && cleanMentions.length > 0) {
+      payload.mentions = cleanMentions;
     }
 
     await setDoc(doc(db, 'clubs', CLUB_ID, 'messages', msg.id), payload);
@@ -1457,7 +1786,8 @@ export async function cloudCreateSnap(uid: string, snap: InstantSnap): Promise<v
   const nowMs = snap.createdAtMs && snap.createdAtMs > 0 ? snap.createdAtMs : Date.now();
   const expMs = snap.expiresAtMs && snap.expiresAtMs > 0 ? snap.expiresAtMs : nowMs + 86_400_000;
   try {
-    await setDoc(doc(db, 'clubs', CLUB_ID, 'snaps', snap.id), {
+    const cleanMediaId = sanitizeMediaId(snap.mediaId);
+    const payload: Record<string, unknown> = {
       clubId: CLUB_ID,
       id: snap.id,
       senderId: snap.senderId,
@@ -1471,7 +1801,9 @@ export async function cloudCreateSnap(uid: string, snap: InstantSnap): Promise<v
       reactions: snap.reactions.slice(0, 3),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (cleanMediaId) payload.mediaId = cleanMediaId;
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'snaps', snap.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -1495,21 +1827,37 @@ export async function cloudUpdateSnapReactions(
 export async function cloudCreatePost(uid: string, post: PrivatePost): Promise<void> {
   const path = `clubs/${CLUB_ID}/posts/${post.id}`;
   try {
-    await setDoc(doc(db, 'clubs', CLUB_ID, 'posts', post.id), {
+    const album = sanitizeImageArray(
+      post.imageUrls && post.imageUrls.length > 0
+        ? post.imageUrls
+        : post.imageUrl
+          ? [post.imageUrl]
+          : [],
+      4
+    );
+    const cleanMediaIds = sanitizeMediaIdArray(post.mediaIds, 4);
+    const payload: Record<string, unknown> = {
       clubId: CLUB_ID,
       id: post.id,
       authorSeatId: post.authorId,
       authorId: uid,
       title: clampText(post.title, 120),
       body: clampText(post.body, 1500),
-      imageUrl: sanitizeImageUrl(post.imageUrl, ''),
+      imageUrl: album[0] ?? sanitizeImageUrl(post.imageUrl, ''),
       createdLabel: clampText(post.createdAt, 40, 'الآن'),
       acknowledgedBy: post.acknowledgedBy.slice(0, 3),
       likes: (post.likes ?? []).slice(0, 3),
       dislikes: (post.dislikes ?? []).slice(0, 3),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (album.length > 0) {
+      payload.imageUrls = album;
+    }
+    if (cleanMediaIds.length > 0) {
+      payload.mediaIds = cleanMediaIds;
+    }
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'posts', post.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -1554,9 +1902,10 @@ export async function cloudCreatePostComment(
   const path = `clubs/${CLUB_ID}/postComments/${comment.id}`;
   const cleanText = clampText(comment.text, 800);
   const cleanImage = sanitizeImageUrl(comment.imageUrl, '');
+  const cleanMediaId = sanitizeMediaId(comment.mediaId);
   if (!cleanText && !cleanImage) return;
   try {
-    await setDoc(doc(db, 'clubs', CLUB_ID, 'postComments', comment.id), {
+    const payload: Record<string, unknown> = {
       clubId: CLUB_ID,
       id: comment.id,
       postId: comment.postId,
@@ -1569,7 +1918,9 @@ export async function cloudCreatePostComment(
       dislikes: (comment.dislikes ?? []).slice(0, 3),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (cleanMediaId) payload.mediaId = cleanMediaId;
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'postComments', comment.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -1589,6 +1940,200 @@ export async function cloudUpdatePostCommentReactions(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// --- Saved Memories Archive ---
+
+export async function cloudCreateSavedMemory(
+  uid: string,
+  memory: SavedMemory
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/savedMemories/${memory.id}`;
+  try {
+    const cleanMediaId = sanitizeMediaId(memory.mediaId);
+    const payload: Record<string, unknown> = {
+      clubId: CLUB_ID,
+      id: memory.id,
+      sourceSnapId: clampText(memory.snapId || memory.id, 128),
+      senderId: memory.senderId,
+      savedBySeatId: memory.savedBy,
+      authorId: uid,
+      caption: clampText(memory.caption, 200, 'ذكرى محفوظة'),
+      imageUrl: sanitizeImageUrl(memory.imageUrl, FALLBACK_SNAP),
+      districtName: clampText(memory.districtName, 80),
+      monthKey: /^\d{4}-\d{2}$/.test(memory.monthKey) ? memory.monthKey : '2026-12',
+      createdLabel: clampText(memory.createdAt, 40, 'الآن'),
+      savedAtMs: Math.max(0, Math.round(memory.createdAtMs || Date.now())),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanMediaId) payload.mediaId = cleanMediaId;
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'savedMemories', memory.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudDeleteSavedMemory(memoryId: string): Promise<void> {
+  const path = `clubs/${CLUB_ID}/savedMemories/${memoryId}`;
+  try {
+    await deleteDoc(doc(db, 'clubs', CLUB_ID, 'savedMemories', memoryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Auto Split Expenses ---
+
+export async function cloudCreateSplitExpense(
+  uid: string,
+  expense: SplitExpense,
+  authorSeatId: MemberId = expense.paidBy
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/splitExpenses/${expense.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'splitExpenses', expense.id), {
+      clubId: CLUB_ID,
+      id: expense.id,
+      title: clampText(expense.title, 120, 'مصروف مشترك'),
+      totalAmount: Math.max(1, Math.round(expense.totalAmount)),
+      paidBy: expense.paidBy,
+      participants: Array.from(new Set(expense.participants)).slice(0, 3),
+      settledBy: Array.from(new Set(expense.settledBy)).slice(0, 3),
+      authorSeatId,
+      authorId: uid,
+      monthKey: /^\d{4}-\d{2}$/.test(expense.monthKey) ? expense.monthKey : '2026-12',
+      createdLabel: clampText(expense.createdAt, 40, 'الآن'),
+      createdAtMs: Math.max(0, Math.round(expense.createdAtMs || Date.now())),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudUpdateSplitExpenseSettled(
+  expenseId: string,
+  settledBy: MemberId[]
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/splitExpenses/${expenseId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'splitExpenses', expenseId), {
+      settledBy: Array.from(new Set(settledBy)).slice(0, 3),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// --- Weekly Quick Challenges ---
+
+export async function cloudCreateWeeklyChallenge(
+  uid: string,
+  challenge: WeeklyChallenge
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/weeklyChallenges/${challenge.id}`;
+  try {
+    await setDoc(doc(db, 'clubs', CLUB_ID, 'weeklyChallenges', challenge.id), {
+      clubId: CLUB_ID,
+      id: challenge.id,
+      title: clampText(challenge.title, 120, 'تحدي أسبوعي'),
+      description: clampText(challenge.description, 300),
+      rewardPoints: Math.max(1, Math.min(50, Math.round(challenge.points))),
+      weekKey: clampText(challenge.weekKey, 20, '2026-W50'),
+      createdBy: challenge.createdBy,
+      authorId: uid,
+      completedBy: Array.from(new Set(challenge.completedBy)).slice(0, 3),
+      createdLabel: clampText(challenge.createdAt, 40, 'هذا الأسبوع'),
+      createdAtMs: Math.max(0, Math.round(challenge.createdAtMs || Date.now())),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function cloudUpdateWeeklyChallengeCompleted(
+  challengeId: string,
+  completedBy: MemberId[]
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/weeklyChallenges/${challengeId}`;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'weeklyChallenges', challengeId), {
+      completedBy: Array.from(new Set(completedBy)).slice(0, 3),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// --- Chunked Original Cloud Photo Storage (Zero Composite Indexes) ---
+
+export async function cloudUploadOriginalMedia(
+  uid: string,
+  mediaId: string,
+  rawDataUrl: string
+): Promise<void> {
+  const cleanId = sanitizeMediaId(mediaId);
+  if (!cleanId || !rawDataUrl || !rawDataUrl.startsWith('data:image/')) return;
+  const chunks = chunkStringPayload(rawDataUrl, MEDIA_CHUNK_MAX_CHARS);
+  if (chunks.length === 0 || chunks.length > MAX_ORIGINAL_CHUNKS) return;
+  const mimeType = extractDataUrlMimeType(rawDataUrl);
+
+  await Promise.all(
+    chunks.map((chunkData, chunkIndex) => {
+      const chunkId = `${cleanId}_c${chunkIndex}`;
+      return setDoc(doc(db, 'clubs', CLUB_ID, 'mediaChunks', chunkId), {
+        clubId: CLUB_ID,
+        id: chunkId,
+        mediaId: cleanId,
+        chunkIndex,
+        totalChunks: chunks.length,
+        mimeType,
+        data: chunkData,
+        authorId: uid,
+        createdAt: serverTimestamp(),
+      });
+    })
+  );
+}
+
+export async function cloudDownloadOriginalMedia(mediaId: string): Promise<string | null> {
+  const cleanId = sanitizeMediaId(mediaId);
+  if (!cleanId) return null;
+  try {
+    const firstSnap = await getDoc(doc(db, 'clubs', CLUB_ID, 'mediaChunks', `${cleanId}_c0`));
+    if (!firstSnap.exists()) return null;
+    const firstData = firstSnap.data();
+    const totalChunks = Math.max(
+      1,
+      Math.min(MAX_ORIGINAL_CHUNKS, Number(firstData.totalChunks ?? 1))
+    );
+    const parts: { chunkIndex: number; data: string }[] = [
+      { chunkIndex: 0, data: String(firstData.data ?? '') },
+    ];
+    if (totalChunks > 1) {
+      const restSnaps = await Promise.all(
+        Array.from({ length: totalChunks - 1 }, (_, i) =>
+          getDoc(doc(db, 'clubs', CLUB_ID, 'mediaChunks', `${cleanId}_c${i + 1}`))
+        )
+      );
+      restSnaps.forEach((snap, idx) => {
+        if (snap.exists()) {
+          parts.push({ chunkIndex: idx + 1, data: String(snap.data().data ?? '') });
+        }
+      });
+    }
+    if (parts.length !== totalChunks) return null;
+    const full = reassembleStringChunks(parts);
+    return full.startsWith('data:image/') ? full : null;
+  } catch {
+    return null;
   }
 }
 

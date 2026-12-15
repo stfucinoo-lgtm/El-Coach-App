@@ -97,6 +97,16 @@ test('selectTargetSubscriptions excludes sender and respects muted categories', 
     callTargets.map((s) => s.memberId),
     ['fahad']
   );
+
+  const mentionTargets = selectTargetSubscriptions(subs, {
+    senderMemberId: 'rashid',
+    category: 'chat',
+    targetMemberIds: ['fahad'],
+  });
+  assert.deepEqual(
+    mentionTargets.map((s) => s.memberId),
+    ['fahad']
+  );
 });
 
 test('upsertPushSubscription deduplicates by endpoint and preserves latest member assignment', () => {

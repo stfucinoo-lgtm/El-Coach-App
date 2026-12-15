@@ -30,6 +30,7 @@ export interface Member {
   presence: PresenceCode;
   customStatus: string;
   personalBalance: number;
+  pinnedBadgeId?: BadgeId | '';
   lastActiveAtMs?: number;
   location: {
     lat: number;
@@ -72,6 +73,14 @@ export type MarkerCategory =
   | 'trade_meet'
   | 'lore_signal';
 
+export interface PlaceRating {
+  memberId: MemberId;
+  stars: 1 | 2 | 3 | 4 | 5;
+  note: string;
+  updatedAt: string;
+  updatedAtMs?: number;
+}
+
 export interface LoreEventMarker {
   id: string;
   title: string;
@@ -87,6 +96,7 @@ export interface LoreEventMarker {
   status: 'active' | 'completed';
   crossedOut?: boolean;
   crossedOutReason?: string;
+  ratings?: Partial<Record<MemberId, PlaceRating>>;
   createdBy: MemberId;
   timestamp: string;
 }
@@ -146,7 +156,7 @@ export interface LexiconWord {
   ratings: Partial<Record<MemberId, number>>; // 0..100 per member
 }
 
-export type ChatMessageKind = 'text' | 'voice' | 'poll';
+export type ChatMessageKind = 'text' | 'voice' | 'poll' | 'place';
 
 export interface ChatPollOption {
   id: string;
@@ -159,6 +169,22 @@ export interface ChatPoll {
   options: ChatPollOption[];
 }
 
+export interface ChatReplyMeta {
+  messageId: string;
+  senderId: MemberId;
+  senderName: string;
+  excerpt: string;
+}
+
+export interface ChatPlaceCard {
+  markerId: string;
+  title: string;
+  category: MarkerCategory;
+  districtName?: string;
+  lat: number;
+  lng: number;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: MemberId;
@@ -167,7 +193,11 @@ export interface ChatMessage {
   audioUrl?: string;
   audioDurationSec?: number;
   poll?: ChatPoll;
+  replyTo?: ChatReplyMeta;
+  mentions?: MemberId[];
+  placeCard?: ChatPlaceCard;
   createdAt: string;
+  createdAtMs?: number;
   encryptedTag: string;
   reactions: MemberId[];
 }
@@ -177,11 +207,26 @@ export interface InstantSnap {
   senderId: MemberId;
   caption: string;
   imageUrl: string;
+  mediaId?: string;
   districtName: string;
   createdAt: string;
   createdAtMs?: number;
   expiresAtMs?: number;
   reactions: MemberId[];
+}
+
+export interface SavedMemory {
+  id: string;
+  snapId?: string;
+  senderId: MemberId;
+  savedBy: MemberId;
+  caption: string;
+  imageUrl: string;
+  mediaId?: string;
+  districtName: string;
+  monthKey: string;
+  createdAt: string;
+  createdAtMs: number;
 }
 
 export interface PrivatePost {
@@ -190,6 +235,8 @@ export interface PrivatePost {
   title: string;
   body: string;
   imageUrl?: string;
+  imageUrls?: string[];
+  mediaIds?: string[];
   createdAt: string;
   createdAtMs?: number;
   acknowledgedBy: MemberId[];
@@ -203,6 +250,7 @@ export interface PostComment {
   authorId: MemberId;
   text: string;
   imageUrl?: string;
+  mediaId?: string;
   createdAt: string;
   createdAtMs?: number;
   likes?: MemberId[];
@@ -247,7 +295,8 @@ export type BadgeId =
   | 'league_leader'
   | 'oudna_user'
   | 'comms_spark'
-  | 'goal_driver';
+  | 'goal_driver'
+  | 'solidarity';
 
 export interface MemberBadge {
   id: BadgeId;
@@ -256,6 +305,79 @@ export interface MemberBadge {
   metricLabel: string;
   tier: 'gold' | 'emerald' | 'sky' | 'amber' | 'violet';
   earned: boolean;
+}
+
+export interface SplitExpense {
+  id: string;
+  title: string;
+  totalAmount: number;
+  paidBy: MemberId;
+  participants: MemberId[];
+  settledBy: MemberId[];
+  note?: string;
+  monthKey: string;
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface SplitSettlement {
+  fromMemberId: MemberId;
+  toMemberId: MemberId;
+  amount: number;
+}
+
+export interface WeeklyChallenge {
+  id: string;
+  title: string;
+  description: string;
+  points: number;
+  weekKey: string;
+  createdBy: MemberId;
+  completedBy: MemberId[];
+  createdAt: string;
+  createdAtMs: number;
+}
+
+export interface HallOfFameMonthEntry {
+  monthKey: string;
+  monthLabel: string;
+  leaderId: MemberId | null;
+  leaderName: string;
+  leaderPoints: number;
+  oudnaWinnerId: MemberId | null;
+  oudnaWinnerName: string;
+  oudnaVotesCount: number;
+  bestWordTerm: string;
+  bestWordAuthorName: string;
+  bestWordScore: number;
+  topSolidarityId: MemberId | null;
+  topSolidarityName: string;
+  topSolidarityTotal: number;
+  resolutionsCount: number;
+  memoriesCount: number;
+}
+
+export interface CatchUpSummary {
+  hasUpdates: boolean;
+  newMessagesCount: number;
+  mentionsCount: number;
+  newPostsCount: number;
+  pendingUnVotesCount: number;
+  oudnaVotePending: boolean;
+  unsettledSplitsOwed: number;
+  totalActionable: number;
+}
+
+export type TypingActivity = 'idle' | 'typing' | 'recording';
+
+export interface MediaChunk {
+  id: string; // e.g. `${mediaId}_${chunkIndex}`
+  mediaId: string;
+  chunkIndex: number;
+  totalChunks: number;
+  mimeType: string;
+  data: string;
+  createdAtMs: number;
 }
 
 export interface MonthlyWrappedSummary {

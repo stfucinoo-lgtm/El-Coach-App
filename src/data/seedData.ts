@@ -9,10 +9,13 @@ import type {
   Member,
   PresenceCode,
   PrivatePost,
+  SavedMemory,
+  SplitExpense,
   ThreatLevel,
   TradeUpdate,
   UnResolution,
   WalletTransaction,
+  WeeklyChallenge,
 } from '../types/club';
 
 export const ACTIVE_MONTH_KEY = '2026-12';
@@ -178,5 +181,11 @@ export const INITIAL_SNAPS: InstantSnap[] = [];
 export const INITIAL_POSTS: PrivatePost[] = [];
 
 export const INITIAL_UN_RESOLUTIONS: UnResolution[] = [];
+
+export const INITIAL_SAVED_MEMORIES: SavedMemory[] = [];
+
+export const INITIAL_SPLIT_EXPENSES: SplitExpense[] = [];
+
+export const INITIAL_WEEKLY_CHALLENGES: WeeklyChallenge[] = [];
 
 

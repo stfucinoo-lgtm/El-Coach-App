@@ -14,6 +14,9 @@
 11. Web Push metadata (`pushMeta`) denies blanket listing (`allow list: if false`) and restricts `metaId` to `'vapid_v1'` with immutable key material for non-admins; `pushDevices` requires `https://` endpoints and verified club membership (`isClubMember`).
 12. Cross-account profile edits are blocked: non-admin club members may update profile details (`name`, `loreTitle`, `deviceLabel`, `bio`, `avatarUrl`), presence/status, and `lastActiveAtMs` online heartbeats only on their own bound `squadSeats/{seatId}` (`isSeatOwner`).
 13. Monthly `oudnaVotes/{voteId}` documents enforce deterministic keys (`voteId == monthKey + '_' + voterId`, `monthKey` matching `^[0-9]{4}-[0-9]{2}$`) and restrict creation/update for non-admins to the owning voter seat (`isSeatOwner(clubId, incoming().voterId)`).
+14. Seat owners may pin/unpin only their own earned badge flair (`pinnedBadgeId`) via `isSeatOwner`.
+15. Archived monthly memories (`savedMemories`), outing split bills (`splitExpenses`), and weekly challenges (`weeklyChallenges`) enforce verified `isClubMember`, bounded arrays, and strict update key whitelists (`settledBy` / `completedBy`).
+16. Original-resolution photos are stored out-of-band in immutable `mediaChunks` (`data <= 750KB`, max 32 slices) rather than bloating feed documents, and ephemeral typing/recording presence travels over authenticated WebSockets without Firestore writes.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 1. **Unauthenticated Read/Write**: `auth = null` attempting `get/write` on `/clubs/el-coach-main/squadSeats/rashid` -> `PERMISSION_DENIED`.

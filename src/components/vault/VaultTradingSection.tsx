@@ -3,17 +3,21 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   CandlestickChart,
+  Check,
   Edit3,
   Landmark,
   Plus,
+  Receipt,
+  Scale,
   TrendingDown,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
 import { calculateDepositPoints } from '../../logic/tacticalRules';
 import { useClub } from '../../store/ClubContext';
-import type { TradeUpdate } from '../../types/club';
+import type { MemberId, TradeUpdate } from '../../types/club';
 import { ActionModal } from '../common/ActionModal';
+import { HeartDollarIcon } from '../common/BadgesGrid';
 import { FinancialGoalsPanel } from '../common/FinancialGoalsPanel';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { SparklineCurve } from '../common/TelemetryCharts';
@@ -28,12 +32,16 @@ export function VaultTradingSection() {
     tradingBalance,
     trades,
     scoringRules,
+    splitExpenses,
+    splitSummary,
     depositToSharedWallet,
     setSharedWalletBalance,
     setTradingAccountBalance,
     setPersonalWalletBalance,
     addPersonalTransaction,
     addTradeUpdate,
+    addSplitExpense,
+    toggleSplitExpenseSettled,
   } = useClub();
 
   const [showSharedModal, setShowSharedModal] = useState(false);
@@ -62,6 +70,15 @@ export function VaultTradingSection() {
   const [tradeSide, setTradeSide] = useState<TradeUpdate['side']>('long');
   const [tradePnl, setTradePnl] = useState('');
   const [tradeSummary, setTradeSummary] = useState('');
+
+  const [showSplitModal, setShowSplitModal] = useState(false);
+  const [splitTitle, setSplitTitle] = useState('');
+  const [splitAmount, setSplitAmount] = useState('');
+  const [splitPaidBy, setSplitPaidBy] = useState<MemberId>(activeMember.id);
+  const [splitParticipants, setSplitParticipants] = useState<MemberId[]>(() =>
+    members.map((m) => m.id)
+  );
+  const [splitNote, setSplitNote] = useState('');
 
   const sharedTxs = transactions.filter((t) => t.walletType === 'shared');
   const personalTxs = transactions.filter((t) => t.walletType === 'personal');
@@ -177,6 +194,51 @@ export function VaultTradingSection() {
     if (Number.isNaN(val) || val < 0) return;
     setPersonalWalletBalance(activeMember.id, val, editPersonalNote);
     setShowEditPersonalModal(false);
+  };
+
+  const sortedSplitExpenses = [...splitExpenses].sort(
+    (a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
+  );
+  const splitPerHeadPreview =
+    splitParticipants.length > 0 && Number(splitAmount) > 0
+      ? Math.round(Number(splitAmount) / splitParticipants.length)
+      : 0;
+
+  const handleOpenSplitModal = () => {
+    setSplitPaidBy(activeMember.id);
+    setSplitParticipants(members.map((m) => m.id));
+    setSplitTitle('');
+    setSplitAmount('');
+    setSplitNote('');
+    setShowSplitModal(true);
+  };
+
+  const handleToggleSplitParticipant = (id: MemberId) => {
+    setSplitParticipants((prev) => {
+      if (prev.includes(id)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((item) => item !== id);
+      }
+      return [...prev, id];
+    });
+  };
+
+  const handleSplitSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Math.round(Number(splitAmount));
+    if (!splitTitle.trim() || !amt || amt <= 0) return;
+    const ensuredParticipants = Array.from(new Set([...splitParticipants, splitPaidBy]));
+    addSplitExpense({
+      title: splitTitle.trim(),
+      totalAmount: amt,
+      paidBy: splitPaidBy,
+      participants: ensuredParticipants,
+      note: splitNote.trim() || undefined,
+    });
+    setSplitTitle('');
+    setSplitAmount('');
+    setSplitNote('');
+    setShowSplitModal(false);
   };
 
   return (
@@ -562,6 +624,178 @@ export function VaultTradingSection() {
               })
             )}
           </div>
+        </div>
+      </section>
+
+      {/* Automatic Outing Expense Split & Solidarity Ledger */}
+      <section
+        aria-label="تقسيم مصاريف الخرجات تلقائياً"
+        className="clean-card rounded-[20px] p-5 sm:p-6 space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--success-soft)] border border-[var(--success-border)] flex items-center justify-center shrink-0">
+              <HeartDollarIcon className="w-5 h-5 text-[var(--success)]" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
+                تقسيم مصاريف الخرجات تلقائياً (Split)
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                سجّل فاتورة العشاء أو الملعب ليُحسب نصيب كل شخص تلقائياً وتُمنح نقاط وسام المتضامن (+2 للدافع · +1 للمسدد)
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleOpenSplitModal}
+            className="btn-cta-emerald min-h-[44px] px-4 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Receipt className="w-4 h-4" />
+            <span>تسجيل فاتورة مشتركة</span>
+          </button>
+        </div>
+
+        {/* Net Balances: Who owes whom */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+              <Scale className="w-4 h-4 text-[var(--accent-primary)]" />
+              <span>ملخص &laquo;من له ومن عليه&raquo;</span>
+            </div>
+            <span className="text-xs font-mono-nums text-[var(--text-muted)]">
+              إجمالي الخرجات: {splitSummary.totalSpent.toLocaleString('en-US')} DA
+            </span>
+          </div>
+
+          {splitSummary.settlements.length === 0 ? (
+            <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-xs font-semibold text-[var(--success)] flex items-center gap-2">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>كل الحسابات مسوّاة بالكامل — لا توجد مبالغ معلّقة بين الثلاثي.</span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {splitSummary.settlements.map((st, idx) => {
+                const fromMember = members.find((m) => m.id === st.fromMemberId);
+                const toMember = members.find((m) => m.id === st.toMemberId);
+                return (
+                  <div
+                    key={`${st.fromMemberId}_${st.toMemberId}_${idx}`}
+                    className="rounded-xl bg-[var(--bg-surface)] border border-[var(--warning-border)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold text-[var(--text-primary)]">
+                        {fromMember?.name.split(' ')[0] ?? st.fromMemberId}
+                      </span>
+                      <span className="mx-1.5 text-[var(--text-muted)]">يدفع لـ</span>
+                      <span className="font-bold text-[var(--accent-primary)]">
+                        {toMember?.name.split(' ')[0] ?? st.toMemberId}
+                      </span>
+                    </div>
+                    <span className="font-mono-nums font-extrabold text-[var(--warning)] shrink-0">
+                      {st.amount.toLocaleString('en-US')} DA
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Recorded Outing Bills */}
+        <div className="space-y-2.5">
+          <h4 className="text-xs font-semibold text-[var(--text-muted)]">
+            سجل الفواتير المشتركة ({sortedSplitExpenses.length})
+          </h4>
+          {sortedSplitExpenses.length === 0 ? (
+            <p className="py-5 text-center text-xs text-[var(--text-faint)] rounded-2xl border border-dashed border-[var(--border-subtle)]">
+              لم تُسجل أي فاتورة خرجة بعد — اضغط &laquo;تسجيل فاتورة مشتركة&raquo; للبدء.
+            </p>
+          ) : (
+            <div className="space-y-3 max-h-96 overflow-y-auto pr-0.5">
+              {sortedSplitExpenses.map((exp) => {
+                const payer = members.find((m) => m.id === exp.paidBy);
+                const participants = exp.participants.length > 0 ? exp.participants : [exp.paidBy];
+                const share = Math.round(exp.totalAmount / participants.length);
+                return (
+                  <article
+                    key={exp.id}
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] p-3.5 sm:p-4 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[var(--text-primary)]">
+                          {exp.title}
+                        </div>
+                        <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                          دفعها{' '}
+                          <strong className="text-[var(--accent-primary)]">
+                            {payer?.name ?? exp.paidBy}
+                          </strong>{' '}
+                          · نصيب الفرد{' '}
+                          <span className="font-mono-nums font-semibold text-[var(--text-primary)]">
+                            {share.toLocaleString('en-US')} DA
+                          </span>{' '}
+                          · {exp.createdAt}
+                        </div>
+                        {exp.note && (
+                          <p className="text-xs text-[var(--text-secondary)] mt-1">
+                            {exp.note}
+                          </p>
+                        )}
+                      </div>
+                      <span className="font-mono-nums font-extrabold text-sm text-[var(--text-primary)] shrink-0">
+                        {exp.totalAmount.toLocaleString('en-US')} DA
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                      {participants.map((pid) => {
+                        const participant = members.find((m) => m.id === pid);
+                        if (!participant) return null;
+                        if (pid === exp.paidBy) {
+                          return (
+                            <span
+                              key={pid}
+                              className="min-h-[34px] px-3 rounded-full bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] text-xs font-semibold text-[var(--accent-primary)] inline-flex items-center gap-1"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{participant.name.split(' ')[0]} (الدافع)</span>
+                            </span>
+                          );
+                        }
+                        const isSettled = (exp.settledBy ?? []).includes(pid);
+                        return (
+                          <button
+                            key={pid}
+                            type="button"
+                            onClick={() => toggleSplitExpenseSettled(exp.id, pid)}
+                            aria-pressed={isSettled}
+                            className={`min-h-[34px] px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                              isSettled
+                                ? 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
+                                : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent-primary)]'
+                            }`}
+                          >
+                            <Check
+                              className={`w-3.5 h-3.5 ${
+                                isSettled ? 'opacity-100' : 'opacity-35'
+                              }`}
+                            />
+                            <span>
+                              {participant.name.split(' ')[0]}:{' '}
+                              {isSettled ? 'تم التسديد' : `عليه ${share.toLocaleString('en-US')} DA`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 
@@ -951,6 +1185,150 @@ export function VaultTradingSection() {
             <button
               type="button"
               onClick={() => setShowEditPersonalModal(false)}
+              className="btn-surface-pill min-h-[44px] px-4 rounded-xl text-xs font-semibold"
+            >
+              إلغاء
+            </button>
+          </div>
+        </form>
+      </ActionModal>
+
+      {/* Pop-up Modal: New Split Outing Expense */}
+      <ActionModal
+        open={showSplitModal}
+        onClose={() => setShowSplitModal(false)}
+        title="تسجيل فاتورة خرجة وتقسيمها تلقائياً"
+        subtitle="يحسب نصيب كل مشارك ويحتسب نقاط وسام المتضامن"
+      >
+        <form onSubmit={handleSplitSubmit} className="space-y-4">
+          <div>
+            <label
+              htmlFor="split-title"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+            >
+              وصف الفاتورة أو الخرجة
+            </label>
+            <input
+              id="split-title"
+              type="text"
+              required
+              autoFocus
+              value={splitTitle}
+              onChange={(e) => setSplitTitle(e.target.value)}
+              placeholder="مثال: عشاء الكورنيش أو حجز ملعب 5 ضد 5"
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="split-amount"
+                className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+              >
+                المبلغ الإجمالي (DA)
+              </label>
+              <input
+                id="split-amount"
+                type="number"
+                min={10}
+                required
+                value={splitAmount}
+                onChange={(e) => setSplitAmount(e.target.value)}
+                placeholder="مثال: 4500"
+                className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] font-mono-nums outline-none"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="split-paid-by"
+                className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+              >
+                من دفع الفاتورة؟
+              </label>
+              <select
+                id="split-paid-by"
+                value={splitPaidBy}
+                onChange={(e) => {
+                  const nextPayer = e.target.value as MemberId;
+                  setSplitPaidBy(nextPayer);
+                  setSplitParticipants((prev) =>
+                    prev.includes(nextPayer) ? prev : [...prev, nextPayer]
+                  );
+                }}
+                className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-xl px-3 text-sm text-[var(--text-primary)] outline-none"
+              >
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="block text-xs font-semibold text-[var(--text-secondary)]">
+              المشاركون في القسمة
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {members.map((m) => {
+                const selected = splitParticipants.includes(m.id);
+                const isPayer = m.id === splitPaidBy;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={isPayer}
+                    onClick={() => handleToggleSplitParticipant(m.id)}
+                    aria-pressed={selected}
+                    className={`min-h-[40px] px-3.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      selected
+                        ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                        : 'btn-surface-pill opacity-75'
+                    }`}
+                  >
+                    <Check className={`w-3.5 h-3.5 ${selected ? 'opacity-100' : 'opacity-25'}`} />
+                    <span>{m.name.split(' ')[0]}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {splitPerHeadPreview > 0 && (
+              <div className="text-xs font-semibold text-[var(--success)] font-mono-nums pt-1">
+                نصيب كل مشارك: {splitPerHeadPreview.toLocaleString('en-US')} DA
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label
+              htmlFor="split-note"
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5"
+            >
+              ملاحظة (اختياري)
+            </label>
+            <input
+              id="split-note"
+              type="text"
+              value={splitNote}
+              onChange={(e) => setSplitNote(e.target.value)}
+              placeholder="مثال: شامل المشروبات والحجز"
+              className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="submit"
+              className="btn-cta-emerald flex-1 min-h-[44px] rounded-xl text-sm font-bold"
+            >
+              حفظ الفاتورة وتقسيمها
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSplitModal(false)}
               className="btn-surface-pill min-h-[44px] px-4 rounded-xl text-xs font-semibold"
             >
               إلغاء

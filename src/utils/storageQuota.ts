@@ -6,6 +6,7 @@ interface QuotaTrimmableSnap {
 
 interface QuotaTrimmablePost {
   imageUrl?: string;
+  imageUrls?: string[];
 }
 
 interface QuotaTrimmableComment {
@@ -16,11 +17,16 @@ interface QuotaTrimmableMessage {
   audioUrl?: string;
 }
 
+interface QuotaTrimmableMemory {
+  imageUrl: string;
+}
+
 export interface QuotaTrimmableState {
   snaps: QuotaTrimmableSnap[];
   posts: QuotaTrimmablePost[];
   postComments: QuotaTrimmableComment[];
   messages: QuotaTrimmableMessage[];
+  savedMemories?: QuotaTrimmableMemory[];
 }
 
 function isInlineDataUrl(value: string | undefined): boolean {
@@ -44,9 +50,15 @@ export function serializeStateForStorage<T extends QuotaTrimmableState>(
   const trimmed: T = {
     ...state,
     snaps: state.snaps.map((s) => ({ ...s })),
-    posts: state.posts.map((p) => ({ ...p })),
+    posts: state.posts.map((p) => ({
+      ...p,
+      ...(p.imageUrls ? { imageUrls: [...p.imageUrls] } : {}),
+    })),
     postComments: state.postComments.map((c) => ({ ...c })),
     messages: state.messages.map((m) => ({ ...m })),
+    ...(state.savedMemories
+      ? { savedMemories: state.savedMemories.map((m) => ({ ...m })) }
+      : {}),
   };
 
   // Strip oldest postComments images (comments are appended chronologically -> oldest at index 0)
@@ -69,10 +81,30 @@ export function serializeStateForStorage<T extends QuotaTrimmableState>(
 
   // Strip oldest posts images (posts are prepended newest-first -> oldest at end)
   for (let i = trimmed.posts.length - 1; i >= 0; i -= 1) {
-    if (isInlineDataUrl(trimmed.posts[i].imageUrl)) {
-      delete trimmed.posts[i].imageUrl;
+    const p = trimmed.posts[i];
+    let changed = false;
+    if (isInlineDataUrl(p.imageUrl)) {
+      delete p.imageUrl;
+      changed = true;
+    }
+    if (Array.isArray(p.imageUrls) && p.imageUrls.some((u) => isInlineDataUrl(u))) {
+      p.imageUrls = p.imageUrls.map((u) => (isInlineDataUrl(u) ? '' : u)).filter(Boolean);
+      changed = true;
+    }
+    if (changed) {
       const serialized = JSON.stringify(trimmed);
       if (serialized.length <= maxChars) return serialized;
+    }
+  }
+
+  // Strip oldest savedMemories inline images
+  if (trimmed.savedMemories) {
+    for (let i = trimmed.savedMemories.length - 1; i >= 0; i -= 1) {
+      if (isInlineDataUrl(trimmed.savedMemories[i].imageUrl)) {
+        trimmed.savedMemories[i].imageUrl = '';
+        const serialized = JSON.stringify(trimmed);
+        if (serialized.length <= maxChars) return serialized;
+      }
     }
   }
 

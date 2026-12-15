@@ -5,6 +5,7 @@ import {
   Flame,
   Landmark,
   Lock,
+  Pin,
   ShieldAlert,
   Target,
   Trophy,
@@ -31,9 +32,28 @@ export function HorseIcon({ className }: { className?: string }) {
   );
 }
 
+export function HeartDollarIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M12 20.6S4.2 15.6 3.2 9.9C2.5 6.4 5.2 3.8 8.3 3.8c1.7 0 3.1.9 3.7 2.1.6-1.2 2-2.1 3.7-2.1 3.1 0 5.8 2.6 5.1 6.1-1 5.7-8.8 10.7-8.8 10.7Z" />
+      <path d="M12 8.1v7.8" />
+      <path d="M14 9.7c0-.7-.9-1.2-2-1.2s-2 .5-2 1.2c0 .8.9 1.1 2 1.3 1.1.2 2 .6 2 1.4 0 .8-.9 1.3-2 1.3s-2-.5-2-1.2" />
+    </svg>
+  );
+}
+
 type BadgeIconComponent = ComponentType<{ className?: string }>;
 
-const BADGE_ICONS: Record<BadgeId, BadgeIconComponent> = {
+export const BADGE_ICONS: Record<BadgeId, BadgeIconComponent> = {
   golden_pen: Feather,
   veto_king: ShieldAlert,
   budget_captain: Landmark,
@@ -41,6 +61,7 @@ const BADGE_ICONS: Record<BadgeId, BadgeIconComponent> = {
   oudna_user: HorseIcon,
   comms_spark: Flame,
   goal_driver: Target,
+  solidarity: HeartDollarIcon,
 };
 
 const TIER_STYLES: Record<
@@ -79,10 +100,42 @@ const TIER_STYLES: Record<
   },
 };
 
+export function PinnedBadgeFlair({
+  badgeId,
+  badges,
+  size = 'xs',
+}: {
+  badgeId?: BadgeId | '';
+  badges?: MemberBadge[];
+  size?: 'xs' | 'sm';
+}) {
+  if (!badgeId || !badges?.length) return null;
+  const badge = badges.find((b) => b.id === badgeId && b.earned);
+  if (!badge) return null;
+  const Icon = BADGE_ICONS[badge.id];
+  const tone = TIER_STYLES[badge.tier];
+  const sizeClass =
+    size === 'sm'
+      ? 'px-2.5 py-0.5 text-xs gap-1.5'
+      : 'px-2 py-0.5 text-[11px] gap-1';
+
+  return (
+    <span
+      title={`وسام مثبّت: ${badge.title}`}
+      className={`inline-flex items-center rounded-full border font-semibold shrink-0 ${sizeClass} ${tone.border} ${tone.accentText}`}
+    >
+      <Icon className={`${size === 'sm' ? 'w-3.5 h-3.5' : 'w-3 h-3'} shrink-0 ${tone.iconColor}`} />
+      <span className="truncate max-w-[120px]">{badge.title}</span>
+    </span>
+  );
+}
+
 interface BadgesGridProps {
   badges: MemberBadge[];
   compact?: boolean;
   variant?: 'grid' | 'profile';
+  pinnedBadgeId?: BadgeId | '';
+  onPinBadge?: (badgeId: BadgeId | '') => void;
   onShowAll?: () => void;
 }
 
@@ -90,6 +143,8 @@ export function BadgesGrid({
   badges,
   compact = false,
   variant = 'grid',
+  pinnedBadgeId = '',
+  onPinBadge,
   onShowAll,
 }: BadgesGridProps) {
   const earned = badges.filter((b) => b.earned);
@@ -132,10 +187,15 @@ export function BadgesGrid({
             {earned.map((badge) => {
               const Icon = BADGE_ICONS[badge.id];
               const tone = TIER_STYLES[badge.tier];
+              const isPinned = pinnedBadgeId === badge.id;
               return (
                 <div
                   key={badge.id}
-                  className="rounded-2xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] px-3.5 py-3 flex items-center gap-3"
+                  className={`rounded-2xl border px-3.5 py-3 flex items-center gap-3 transition-colors ${
+                    isPinned
+                      ? `${tone.border}`
+                      : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)]'
+                  }`}
                 >
                   <div
                     className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${tone.border}`}
@@ -147,7 +207,29 @@ export function BadgesGrid({
                       <span className="text-xs sm:text-[13px] font-bold text-[var(--text-primary)] truncate">
                         {badge.title}
                       </span>
-                      <Check className={`w-3.5 h-3.5 shrink-0 ${tone.iconColor}`} />
+                      {onPinBadge ? (
+                        <button
+                          type="button"
+                          onClick={() => onPinBadge(isPinned ? '' : badge.id)}
+                          aria-pressed={isPinned}
+                          aria-label={
+                            isPinned
+                              ? `إلغاء تثبيت وسام ${badge.title}`
+                              : `تثبيت وسام ${badge.title} بجانب الاسم`
+                          }
+                          title={isPinned ? 'إلغاء التثبيت' : 'تثبيت بجانب الاسم'}
+                          className={`min-h-[30px] px-2 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
+                            isPinned
+                              ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
+                              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <Pin className="w-3 h-3" />
+                          <span>{isPinned ? 'مثبّت' : 'تثبيت'}</span>
+                        </button>
+                      ) : (
+                        <Check className={`w-3.5 h-3.5 shrink-0 ${tone.iconColor}`} />
+                      )}
                     </div>
                     <div className="text-xs font-mono-nums text-[var(--text-muted)] truncate mt-0.5">
                       {badge.metricLabel}
@@ -168,7 +250,7 @@ export function BadgesGrid({
                   لا توجد أوسمة مكتسبة بعد
                 </div>
                 <p className="text-xs text-[var(--text-muted)] truncate">
-                  شارك في المنشورات أو الدردشة أو الأهداف لفتح أول وسام
+                  شارك في المنشورات أو الدردشة أو الأهداف أو تقسيم الفواتير لفتح أول وسام
                 </p>
               </div>
             </div>
@@ -221,14 +303,13 @@ export function BadgesGrid({
             {earned.map((badge) => {
               const Icon = BADGE_ICONS[badge.id];
               const tone = TIER_STYLES[badge.tier];
+              const isPinned = pinnedBadgeId === badge.id;
               return (
                 <div
                   key={badge.id}
                   className={`isolate rounded-2xl border p-3.5 flex items-start gap-3 ${tone.border}`}
                 >
-                  <div
-                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-[var(--bg-surface)] border border-[var(--border-subtle)]`}
-                  >
+                  <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                     <Icon className={`w-4.5 h-4.5 ${tone.iconColor}`} />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
@@ -236,12 +317,34 @@ export function BadgesGrid({
                       <h5 className="text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-snug">
                         {badge.title}
                       </h5>
-                      <span
-                        className={`inline-flex items-center gap-1 text-xs font-semibold shrink-0 ${tone.accentText}`}
-                      >
-                        <Check className="w-3 h-3" />
-                        <span>مكتسب</span>
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onPinBadge && (
+                          <button
+                            type="button"
+                            onClick={() => onPinBadge(isPinned ? '' : badge.id)}
+                            aria-pressed={isPinned}
+                            aria-label={
+                              isPinned
+                                ? `إلغاء تثبيت وسام ${badge.title}`
+                                : `تثبيت وسام ${badge.title} بجانب الاسم`
+                            }
+                            className={`min-h-[30px] px-2.5 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                              isPinned
+                                ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
+                                : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--accent-primary)]'
+                            }`}
+                          >
+                            <Pin className="w-3 h-3" />
+                            <span>{isPinned ? 'مثبّت بجانب الاسم' : 'تثبيت'}</span>
+                          </button>
+                        )}
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs font-semibold shrink-0 ${tone.accentText}`}
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>مكتسب</span>
+                        </span>
+                      </div>
                     </div>
                     <p className="text-xs text-[var(--text-muted)] leading-snug">
                       {badge.subtitle}

@@ -1,7 +1,9 @@
 import type {
   Achievement,
+  CatchUpSummary,
   ChatMessage,
   ClubGoal,
+  HallOfFameMonthEntry,
   InstantSnap,
   LexiconWord,
   LoreDistrict,
@@ -12,10 +14,15 @@ import type {
   MemberId,
   MonthlyWrappedSummary,
   OudnaVote,
+  PlaceRating,
   PrivatePost,
+  SavedMemory,
   ScoringRulesConfig,
+  SplitExpense,
+  SplitSettlement,
   UnResolution,
   WalletTransaction,
+  WeeklyChallenge,
 } from '../types/club';
 
 export const DEFAULT_SCORING_RULES: ScoringRulesConfig = {
@@ -174,8 +181,162 @@ export interface MemberLeagueStanding {
   walletDepositPoints: number;
   wordPoints: number;
   goldenPenBonus: number;
+  challengePoints: number;
+  solidarityPoints: number;
   totalPoints: number;
   hasGoldenPen: boolean;
+}
+
+export function getCurrentWeekKey(now = new Date()): string {
+  const date = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const dayNum = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((date.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function computeWeeklyChallengePoints(
+  challenges: WeeklyChallenge[],
+  memberId: MemberId
+): number {
+  return challenges.reduce((sum, ch) => {
+    if (ch.completedBy.includes(memberId)) {
+      return sum + Math.max(0, Number(ch.points) || 0);
+    }
+    return sum;
+  }, 0);
+}
+
+export interface MemberSplitSummary {
+  memberId: MemberId;
+  netBalance: number;
+  totalPaid: number;
+  totalShare: number;
+  paidBillsCount: number;
+  settledBillsCount: number;
+  solidarityPoints: number;
+}
+
+export function computeSplitBalances(
+  expenses: SplitExpense[],
+  members: Pick<Member, 'id'>[]
+): {
+  byMember: MemberSplitSummary[];
+  settlements: SplitSettlement[];
+  unsettledBillsCount: number;
+  totalSpent: number;
+} {
+  const seatIds = members.map((m) => m.id);
+  const net = new Map<MemberId, number>();
+  const totalPaid = new Map<MemberId, number>();
+  const totalShare = new Map<MemberId, number>();
+  const paidBillsCount = new Map<MemberId, number>();
+  const settledBillsCount = new Map<MemberId, number>();
+  const solidarityPoints = new Map<MemberId, number>();
+
+  for (const id of seatIds) {
+    net.set(id, 0);
+    totalPaid.set(id, 0);
+    totalShare.set(id, 0);
+    paidBillsCount.set(id, 0);
+    settledBillsCount.set(id, 0);
+    solidarityPoints.set(id, 0);
+  }
+
+  let unsettledBillsCount = 0;
+  let totalSpent = 0;
+
+  for (const exp of expenses) {
+    const amount = Math.max(0, Math.round(Number(exp.totalAmount) || 0));
+    if (amount <= 0) continue;
+    totalSpent += amount;
+
+    const validParticipants = Array.from(
+      new Set(
+        (exp.participants.length > 0 ? exp.participants : [exp.paidBy]).filter((id) =>
+          seatIds.includes(id)
+        )
+      )
+    );
+    if (validParticipants.length === 0) continue;
+
+    const payer = seatIds.includes(exp.paidBy) ? exp.paidBy : validParticipants[0];
+    const perHead = Math.round(amount / validParticipants.length);
+    const settledSet = new Set(exp.settledBy ?? []);
+
+    totalPaid.set(payer, (totalPaid.get(payer) ?? 0) + amount);
+    if (validParticipants.length >= 2) {
+      paidBillsCount.set(payer, (paidBillsCount.get(payer) ?? 0) + 1);
+      solidarityPoints.set(payer, (solidarityPoints.get(payer) ?? 0) + 2);
+    }
+
+    let billHasOpenDebt = false;
+    for (const participant of validParticipants) {
+      totalShare.set(participant, (totalShare.get(participant) ?? 0) + perHead);
+      if (participant === payer) continue;
+
+      if (settledSet.has(participant)) {
+        settledBillsCount.set(participant, (settledBillsCount.get(participant) ?? 0) + 1);
+        solidarityPoints.set(participant, (solidarityPoints.get(participant) ?? 0) + 1);
+      } else {
+        billHasOpenDebt = true;
+        net.set(participant, (net.get(participant) ?? 0) - perHead);
+        net.set(payer, (net.get(payer) ?? 0) + perHead);
+      }
+    }
+
+    if (billHasOpenDebt) {
+      unsettledBillsCount += 1;
+    }
+  }
+
+  const creditors: { id: MemberId; amt: number }[] = [];
+  const debtors: { id: MemberId; amt: number }[] = [];
+
+  for (const id of seatIds) {
+    const val = Math.round(net.get(id) ?? 0);
+    if (val > 0) creditors.push({ id, amt: val });
+    else if (val < 0) debtors.push({ id, amt: Math.abs(val) });
+  }
+
+  creditors.sort((a, b) => b.amt - a.amt);
+  debtors.sort((a, b) => b.amt - a.amt);
+
+  const settlements: SplitSettlement[] = [];
+  let ci = 0;
+  let di = 0;
+  while (ci < creditors.length && di < debtors.length) {
+    const creditor = creditors[ci];
+    const debtor = debtors[di];
+    const transfer = Math.min(creditor.amt, debtor.amt);
+    if (transfer > 0) {
+      settlements.push({
+        fromMemberId: debtor.id,
+        toMemberId: creditor.id,
+        amount: transfer,
+      });
+    }
+    creditor.amt -= transfer;
+    debtor.amt -= transfer;
+    if (creditor.amt <= 0) ci += 1;
+    if (debtor.amt <= 0) di += 1;
+  }
+
+  return {
+    byMember: seatIds.map((id) => ({
+      memberId: id,
+      netBalance: Math.round(net.get(id) ?? 0),
+      totalPaid: totalPaid.get(id) ?? 0,
+      totalShare: totalShare.get(id) ?? 0,
+      paidBillsCount: paidBillsCount.get(id) ?? 0,
+      settledBillsCount: settledBillsCount.get(id) ?? 0,
+      solidarityPoints: solidarityPoints.get(id) ?? 0,
+    })),
+    settlements,
+    unsettledBillsCount,
+    totalSpent,
+  };
 }
 
 export function computeLeaderboard(params: {
@@ -183,6 +344,8 @@ export function computeLeaderboard(params: {
   achievements: Achievement[];
   transactions: WalletTransaction[];
   words: LexiconWord[];
+  splitExpenses?: SplitExpense[];
+  weeklyChallenges?: WeeklyChallenge[];
   activeMonthKey: string;
   config?: ScoringRulesConfig;
 }): MemberLeagueStanding[] {
@@ -193,6 +356,7 @@ export function computeLeaderboard(params: {
     params.activeMonthKey,
     memberIds
   );
+  const splits = computeSplitBalances(params.splitExpenses ?? [], params.members);
 
   const standings: MemberLeagueStanding[] = params.members.map((member) => {
     const achievementPoints = params.achievements
@@ -217,6 +381,12 @@ export function computeLeaderboard(params: {
 
     const hasGoldenPen = goldenPen.winnerId === member.id;
     const goldenPenBonus = hasGoldenPen ? config.goldenPenMonthlyBonus : 0;
+    const challengePoints = computeWeeklyChallengePoints(
+      params.weeklyChallenges ?? [],
+      member.id
+    );
+    const solidarityPoints =
+      splits.byMember.find((s) => s.memberId === member.id)?.solidarityPoints ?? 0;
 
     return {
       memberId: member.id,
@@ -224,8 +394,15 @@ export function computeLeaderboard(params: {
       walletDepositPoints,
       wordPoints,
       goldenPenBonus,
+      challengePoints,
+      solidarityPoints,
       totalPoints:
-        achievementPoints + walletDepositPoints + wordPoints + goldenPenBonus,
+        achievementPoints +
+        walletDepositPoints +
+        wordPoints +
+        goldenPenBonus +
+        challengePoints +
+        solidarityPoints,
       hasGoldenPen,
     };
   });
@@ -551,6 +728,7 @@ export function computeMemberBadges(params: {
   snaps: InstantSnap[];
   posts: PrivatePost[];
   oudnaVotes?: OudnaVote[];
+  splitExpenses?: SplitExpense[];
   activeMonthKey: string;
 }): MemberBadge[] {
   const { memberId, members, leaderboard } = params;
@@ -617,6 +795,13 @@ export function computeMemberBadges(params: {
     0
   );
 
+  // 8. Solidarity (المتضامن — Shared outing expense splitter)
+  const splitSummary = computeSplitBalances(params.splitExpenses ?? [], members);
+  const mySplit = splitSummary.byMember.find((s) => s.memberId === memberId);
+  const paidShared = mySplit?.paidBillsCount ?? 0;
+  const settledShared = mySplit?.settledBillsCount ?? 0;
+  const hasSolidarity = paidShared + settledShared >= 1;
+
   return [
     {
       id: 'golden_pen',
@@ -681,6 +866,16 @@ export function computeMemberBadges(params: {
         myGoalTotal > 0 ? `${myGoalTotal.toLocaleString('en-US')} DA` : 'ساهم في هدف مالي',
       tier: 'emerald',
       earned: myGoalTotal > 0,
+    },
+    {
+      id: 'solidarity',
+      title: 'المتضامن',
+      subtitle: 'يدفع أو يسوي فواتير الخرجات المشتركة بسلاسة (+نقاط دوري)',
+      metricLabel: hasSolidarity
+        ? `${paidShared} فواتير مدفوعة · ${settledShared} تسوية`
+        : 'شارك أو سوِّ فاتورة خرجة',
+      tier: 'emerald',
+      earned: hasSolidarity,
     },
   ];
 }
@@ -921,6 +1116,196 @@ export function applyDoubleTapLike(
   return {
     likes: cleanLikes.includes(memberId) ? cleanLikes : [...cleanLikes, memberId],
     dislikes: cleanDislikes.filter((id) => id !== memberId),
+  };
+}
+
+export function computePlaceRatingStats(
+  ratings?: Partial<Record<MemberId, PlaceRating>>
+): {
+  average: number;
+  count: number;
+  entries: PlaceRating[];
+} {
+  if (!ratings) return { average: 0, count: 0, entries: [] };
+  const entries = Object.values(ratings)
+    .filter((item): item is PlaceRating => Boolean(item && item.stars >= 1 && item.stars <= 5))
+    .sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
+  if (entries.length === 0) return { average: 0, count: 0, entries: [] };
+  const sum = entries.reduce((acc, r) => acc + r.stars, 0);
+  return {
+    average: Math.round((sum / entries.length) * 10) / 10,
+    count: entries.length,
+    entries,
+  };
+}
+
+export function computeHallOfFameArchive(params: {
+  members: Member[];
+  leaderboard: MemberLeagueStanding[];
+  words: LexiconWord[];
+  resolutions: UnResolution[];
+  oudnaVotes: OudnaVote[];
+  savedMemories: SavedMemory[];
+  splitExpenses: SplitExpense[];
+  activeMonthKey: string;
+}): HallOfFameMonthEntry[] {
+  const seatIds = params.members.map((m) => m.id);
+  const monthKeys = new Set<string>();
+  const isMonthKey = (k: string | undefined): k is string =>
+    Boolean(k && /^\d{4}-\d{2}$/.test(k));
+
+  if (isMonthKey(params.activeMonthKey)) monthKeys.add(params.activeMonthKey);
+  for (const w of params.words) if (isMonthKey(w.monthKey)) monthKeys.add(w.monthKey);
+  for (const r of params.resolutions) if (isMonthKey(r.monthKey)) monthKeys.add(r.monthKey);
+  for (const v of params.oudnaVotes) if (isMonthKey(v.monthKey)) monthKeys.add(v.monthKey);
+  for (const m of params.savedMemories) if (isMonthKey(m.monthKey)) monthKeys.add(m.monthKey);
+  for (const e of params.splitExpenses) if (isMonthKey(e.monthKey)) monthKeys.add(e.monthKey);
+
+  const sortedMonths = Array.from(monthKeys).sort((a, b) => b.localeCompare(a));
+
+  return sortedMonths.map((monthKey) => {
+    const monthWords = params.words.filter((w) => w.monthKey === monthKey);
+    const monthExpenses = params.splitExpenses.filter((e) => e.monthKey === monthKey);
+    const monthMemories = params.savedMemories.filter((m) => m.monthKey === monthKey);
+    const monthResolutions = params.resolutions.filter((r) => r.monthKey === monthKey);
+
+    let leaderId: MemberId | null = null;
+    let leaderPoints = 0;
+
+    if (monthKey === params.activeMonthKey) {
+      const top = params.leaderboard[0];
+      if (top && top.totalPoints > 0) {
+        leaderId = top.memberId;
+        leaderPoints = top.totalPoints;
+      }
+    } else {
+      const gp = determineGoldenPenWinner(monthWords, monthKey, seatIds);
+      const monthSplits = computeSplitBalances(monthExpenses, params.members);
+      for (const id of seatIds) {
+        const wPts = monthWords
+          .filter((w) => w.authorId === id)
+          .reduce((s, w) => s + calculateWordRating(w.ratings).leaguePoints, 0);
+        const gpBonus = gp.winnerId === id ? DEFAULT_SCORING_RULES.goldenPenMonthlyBonus : 0;
+        const sPts = monthSplits.byMember.find((x) => x.memberId === id)?.solidarityPoints ?? 0;
+        const total = wPts + gpBonus + sPts;
+        if (total > leaderPoints) {
+          leaderPoints = total;
+          leaderId = id;
+        }
+      }
+    }
+
+    const leaderMember = leaderId
+      ? params.members.find((m) => m.id === leaderId)
+      : undefined;
+
+    const oudna = determineOudnaWinner(params.oudnaVotes, monthKey, seatIds);
+    const oudnaWinner = oudna.winnerId
+      ? params.members.find((m) => m.id === oudna.winnerId)
+      : undefined;
+
+    let bestWord: LexiconWord | null = null;
+    let bestWordScore = -1;
+    for (const w of monthWords) {
+      const rating = calculateWordRating(w.ratings);
+      if (rating.average > bestWordScore) {
+        bestWordScore = rating.average;
+        bestWord = w;
+      }
+    }
+
+    const paidByMember = new Map<MemberId, number>();
+    for (const exp of monthExpenses) {
+      paidByMember.set(exp.paidBy, (paidByMember.get(exp.paidBy) ?? 0) + exp.totalAmount);
+    }
+    let topSolidarityId: MemberId | null = null;
+    let topSolidarityTotal = 0;
+    for (const [id, amt] of paidByMember.entries()) {
+      if (amt > topSolidarityTotal) {
+        topSolidarityTotal = amt;
+        topSolidarityId = id;
+      }
+    }
+
+    return {
+      monthKey,
+      monthLabel: formatArabicMonthLabel(monthKey),
+      leaderId,
+      leaderName: leaderMember?.name ?? 'بانتظار النقاط',
+      leaderPoints,
+      oudnaWinnerId: oudna.winnerId,
+      oudnaWinnerName: oudnaWinner?.name ?? 'لم يُحسم',
+      oudnaVotesCount: oudna.winnerVotes,
+      bestWordTerm: bestWord?.term ?? 'لا توجد كلمة',
+      bestWordAuthorName: bestWord
+        ? params.members.find((m) => m.id === bestWord.authorId)?.name ?? 'عضو'
+        : '—',
+      bestWordScore: Math.max(0, bestWordScore),
+      topSolidarityId,
+      topSolidarityName: topSolidarityId
+        ? params.members.find((m) => m.id === topSolidarityId)?.name ?? 'عضو'
+        : '—',
+      topSolidarityTotal,
+      resolutionsCount: monthResolutions.length,
+      memoriesCount: monthMemories.length,
+    };
+  });
+}
+
+export function computeCatchUpSummary(params: {
+  memberId: MemberId;
+  lastVisitAtMs: number;
+  messages: ChatMessage[];
+  posts: PrivatePost[];
+  resolutions: UnResolution[];
+  oudnaVotes: OudnaVote[];
+  splitExpenses: SplitExpense[];
+  members: Member[];
+  activeMonthKey: string;
+}): CatchUpSummary {
+  const { memberId, lastVisitAtMs } = params;
+  const cutoff = Math.max(0, lastVisitAtMs || 0);
+
+  const newMessages = params.messages.filter(
+    (m) => m.senderId !== memberId && (m.createdAtMs ?? 0) > cutoff
+  );
+  const mentionsCount = newMessages.filter((m) =>
+    (m.mentions ?? []).includes(memberId)
+  ).length;
+  const newPostsCount = params.posts.filter(
+    (p) => p.authorId !== memberId && (p.createdAtMs ?? 0) > cutoff
+  ).length;
+
+  const pendingUnVotesCount = params.resolutions.filter((r) => {
+    if (r.monthKey !== params.activeMonthKey || r.vetoedBy) return false;
+    return !r.votes[memberId];
+  }).length;
+
+  const oudnaVotePending = !params.oudnaVotes.some(
+    (v) => v.monthKey === params.activeMonthKey && v.voterId === memberId
+  );
+
+  const splitStats = computeSplitBalances(params.splitExpenses, params.members);
+  const unsettledSplitsOwed = splitStats.settlements
+    .filter((s) => s.fromMemberId === memberId)
+    .reduce((sum, s) => sum + s.amount, 0);
+
+  const totalActionable =
+    newMessages.length +
+    newPostsCount +
+    pendingUnVotesCount +
+    (oudnaVotePending ? 1 : 0) +
+    (unsettledSplitsOwed > 0 ? 1 : 0);
+
+  return {
+    hasUpdates: totalActionable > 0,
+    newMessagesCount: newMessages.length,
+    mentionsCount,
+    newPostsCount,
+    pendingUnVotesCount,
+    oudnaVotePending,
+    unsettledSplitsOwed,
+    totalActionable,
   };
 }
 

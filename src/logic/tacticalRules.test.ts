@@ -5,11 +5,16 @@ import {
   calculateAchievementPoints,
   calculateDepositPoints,
   calculateWordRating,
+  computeCatchUpSummary,
   computeFinancialGoalBreakdown,
+  computeHallOfFameArchive,
   computeLeaderboard,
   computeMemberBadges,
   computeMonthlyWrapped,
+  computePlaceRatingStats,
   computePolygonCentroid,
+  computeSplitBalances,
+  computeWeeklyChallengePoints,
   computeZoomMarkerScale,
   determineGoldenPenWinner,
   determineOudnaWinner,
@@ -18,6 +23,7 @@ import {
   findNearestDistrictId,
   formatRemainingStoryHours,
   getCurrentMonthKey,
+  getCurrentWeekKey,
   getMemberMonthlyVetoUsage,
   isStoryActive,
   latLngToMapPercent,
@@ -31,7 +37,21 @@ import {
   resolveMarkerVisuals,
   SELECTABLE_MARKER_CATEGORIES,
 } from '../data/markerCatalog';
-import type { Achievement, ClubGoal, InstantSnap, LexiconWord, Member, OudnaVote, UnResolution, WalletTransaction } from '../types/club';
+import type {
+  Achievement,
+  ChatMessage,
+  ClubGoal,
+  InstantSnap,
+  LexiconWord,
+  Member,
+  OudnaVote,
+  PrivatePost,
+  SavedMemory,
+  SplitExpense,
+  UnResolution,
+  WalletTransaction,
+  WeeklyChallenge,
+} from '../types/club';
 
 test('calculateAchievementPoints sums 3-member +1/-1 votes accurately', () => {
   const approved: Achievement = {
@@ -847,6 +867,278 @@ test('determineOudnaWinner resolves monthly winner, ties, and rolls over across 
   );
   assert.equal(nextMonth.winnerId, null);
   assert.equal(nextMonth.totalVotes, 0);
+});
+
+test('computeSplitBalances calculates net owes, minimal settlements, solidarity points, and solidarity badge', () => {
+  const members: Member[] = [
+    {
+      id: 'rashid',
+      name: 'ياسين',
+      loreTitle: '',
+      deviceLabel: '',
+      avatarUrl: '',
+      accentColor: '#059669',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 0,
+      location: { lat: 0, lng: 0, mapX: 0, mapY: 0, districtId: '', lorePlaceName: '', source: 'manual', updatedAt: '' },
+    },
+    {
+      id: 'sultan',
+      name: 'ياسر',
+      loreTitle: '',
+      deviceLabel: '',
+      avatarUrl: '',
+      accentColor: '#38BDF8',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 0,
+      location: { lat: 0, lng: 0, mapX: 0, mapY: 0, districtId: '', lorePlaceName: '', source: 'manual', updatedAt: '' },
+    },
+    {
+      id: 'fahad',
+      name: 'سيفو',
+      loreTitle: '',
+      deviceLabel: '',
+      avatarUrl: '',
+      accentColor: '#22C55E',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 0,
+      location: { lat: 0, lng: 0, mapX: 0, mapY: 0, districtId: '', lorePlaceName: '', source: 'manual', updatedAt: '' },
+    },
+  ];
+
+  const expenses: SplitExpense[] = [
+    {
+      id: 'sp1',
+      title: 'عشاء الكورنيش',
+      totalAmount: 3000,
+      paidBy: 'rashid',
+      participants: ['rashid', 'sultan', 'fahad'],
+      settledBy: ['fahad'],
+      monthKey: '2026-12',
+      createdAt: 'الآن',
+      createdAtMs: 1000,
+    },
+  ];
+
+  const res = computeSplitBalances(expenses, members);
+  assert.equal(res.totalSpent, 3000);
+  assert.equal(res.unsettledBillsCount, 1);
+  assert.deepEqual(res.settlements, [
+    { fromMemberId: 'sultan', toMemberId: 'rashid', amount: 1000 },
+  ]);
+  assert.equal(res.byMember.find((b) => b.memberId === 'rashid')?.solidarityPoints, 2);
+  assert.equal(res.byMember.find((b) => b.memberId === 'fahad')?.solidarityPoints, 1);
+  assert.equal(res.byMember.find((b) => b.memberId === 'sultan')?.solidarityPoints, 0);
+
+  const challenges: WeeklyChallenge[] = [
+    {
+      id: 'wc1',
+      title: 'زيارة حي جديد',
+      description: 'استكشاف حي وهراني جديد',
+      points: 4,
+      weekKey: getCurrentWeekKey(new Date('2026-12-15T12:00:00Z')),
+      createdBy: 'rashid',
+      completedBy: ['sultan'],
+      createdAt: 'الآن',
+      createdAtMs: 1000,
+    },
+  ];
+  assert.equal(computeWeeklyChallengePoints(challenges, 'sultan'), 4);
+
+  const board = computeLeaderboard({
+    members,
+    achievements: [],
+    transactions: [],
+    words: [],
+    splitExpenses: expenses,
+    weeklyChallenges: challenges,
+    activeMonthKey: '2026-12',
+  });
+  assert.equal(board.find((r) => r.memberId === 'sultan')?.challengePoints, 4);
+  assert.equal(board.find((r) => r.memberId === 'rashid')?.solidarityPoints, 2);
+
+  const rashidBadges = computeMemberBadges({
+    memberId: 'rashid',
+    members,
+    leaderboard: board,
+    achievements: [],
+    transactions: [],
+    words: [],
+    resolutions: [],
+    districts: [],
+    markers: [],
+    goals: [],
+    messages: [],
+    snaps: [],
+    posts: [],
+    splitExpenses: expenses,
+    activeMonthKey: '2026-12',
+  });
+  const sultanBadges = computeMemberBadges({
+    memberId: 'sultan',
+    members,
+    leaderboard: board,
+    achievements: [],
+    transactions: [],
+    words: [],
+    resolutions: [],
+    districts: [],
+    markers: [],
+    goals: [],
+    messages: [],
+    snaps: [],
+    posts: [],
+    splitExpenses: expenses,
+    activeMonthKey: '2026-12',
+  });
+  assert.equal(rashidBadges.length, 8);
+  assert.equal(rashidBadges.find((b) => b.id === 'solidarity')?.earned, true);
+  assert.equal(sultanBadges.find((b) => b.id === 'solidarity')?.earned, false);
+});
+
+test('computePlaceRatingStats, computeHallOfFameArchive, and computeCatchUpSummary summarize activity accurately', () => {
+  const members: Member[] = [
+    {
+      id: 'rashid',
+      name: 'ياسين',
+      loreTitle: '',
+      deviceLabel: '',
+      avatarUrl: '',
+      accentColor: '#059669',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 0,
+      location: { lat: 0, lng: 0, mapX: 0, mapY: 0, districtId: '', lorePlaceName: '', source: 'manual', updatedAt: '' },
+    },
+    {
+      id: 'sultan',
+      name: 'ياسر',
+      loreTitle: '',
+      deviceLabel: '',
+      avatarUrl: '',
+      accentColor: '#38BDF8',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 0,
+      location: { lat: 0, lng: 0, mapX: 0, mapY: 0, districtId: '', lorePlaceName: '', source: 'manual', updatedAt: '' },
+    },
+    {
+      id: 'fahad',
+      name: 'سيفو',
+      loreTitle: '',
+      deviceLabel: '',
+      avatarUrl: '',
+      accentColor: '#22C55E',
+      presence: 'available',
+      customStatus: '',
+      personalBalance: 0,
+      location: { lat: 0, lng: 0, mapX: 0, mapY: 0, districtId: '', lorePlaceName: '', source: 'manual', updatedAt: '' },
+    },
+  ];
+
+  const ratingStats = computePlaceRatingStats({
+    rashid: { memberId: 'rashid', stars: 5, note: 'ممتاز', updatedAt: 'الآن', updatedAtMs: 2 },
+    sultan: { memberId: 'sultan', stars: 4, note: 'مقبول', updatedAt: 'الآن', updatedAtMs: 1 },
+  });
+  assert.equal(ratingStats.average, 4.5);
+  assert.equal(ratingStats.count, 2);
+
+  const memories: SavedMemory[] = [
+    {
+      id: 'mem1',
+      senderId: 'rashid',
+      savedBy: 'sultan',
+      caption: 'ذكرى وهران',
+      imageUrl: '',
+      districtName: 'الحي الملكي',
+      monthKey: '2026-11',
+      createdAt: '2026-11-20',
+      createdAtMs: 1000,
+    },
+  ];
+
+  const archive = computeHallOfFameArchive({
+    members,
+    leaderboard: [
+      {
+        memberId: 'rashid',
+        achievementPoints: 5,
+        walletDepositPoints: 0,
+        wordPoints: 0,
+        goldenPenBonus: 0,
+        challengePoints: 0,
+        solidarityPoints: 0,
+        totalPoints: 5,
+        hasGoldenPen: false,
+      },
+    ],
+    words: [
+      {
+        id: 'w_nov',
+        term: 'صمود',
+        meaning: 'ثبات',
+        example: 'مثال',
+        loreContext: 'وهران',
+        authorId: 'fahad',
+        monthKey: '2026-11',
+        createdAt: '2026-11-10',
+        ratings: { rashid: 90, sultan: 90 },
+      },
+    ],
+    resolutions: [],
+    oudnaVotes: [],
+    savedMemories: memories,
+    splitExpenses: [],
+    activeMonthKey: '2026-12',
+  });
+  assert.equal(archive.length, 2);
+  assert.equal(archive[0].monthKey, '2026-12');
+  assert.equal(archive[1].monthKey, '2026-11');
+  assert.equal(archive[1].bestWordTerm, 'صمود');
+  assert.equal(archive[1].memoriesCount, 1);
+
+  const messages: ChatMessage[] = [
+    {
+      id: 'm1',
+      senderId: 'sultan',
+      text: '@ياسين وصلت؟',
+      mentions: ['rashid'],
+      createdAt: 'الآن',
+      createdAtMs: 5000,
+      encryptedTag: 'ENC',
+      reactions: [],
+    },
+  ];
+  const posts: PrivatePost[] = [
+    {
+      id: 'p1',
+      authorId: 'fahad',
+      title: 'منشور',
+      body: 'نص',
+      createdAt: 'الآن',
+      createdAtMs: 5500,
+      acknowledgedBy: [],
+    },
+  ];
+  const catchUp = computeCatchUpSummary({
+    memberId: 'rashid',
+    lastVisitAtMs: 2000,
+    messages,
+    posts,
+    resolutions: [],
+    oudnaVotes: [],
+    splitExpenses: [],
+    members,
+    activeMonthKey: '2026-12',
+  });
+  assert.equal(catchUp.newMessagesCount, 1);
+  assert.equal(catchUp.mentionsCount, 1);
+  assert.equal(catchUp.newPostsCount, 1);
+  assert.equal(catchUp.oudnaVotePending, true);
+  assert.equal(catchUp.hasUpdates, true);
 });
 
 

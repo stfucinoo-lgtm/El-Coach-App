@@ -57,8 +57,40 @@ service cloud.firestore {
       );
     }
 
+    function isValidImageRefList(arr) {
+      return arr is list && arr.size() <= 4 &&
+        (arr.size() < 1 || isValidImageRef(arr[0])) &&
+        (arr.size() < 2 || isValidImageRef(arr[1])) &&
+        (arr.size() < 3 || isValidImageRef(arr[2])) &&
+        (arr.size() < 4 || isValidImageRef(arr[3]));
+    }
+
     function isValidSmallStringList(arr, maxItems, maxItemLen) {
       return arr is list && arr.size() <= maxItems && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    function isValidReplyMap(reply) {
+      return reply is map &&
+        reply.keys().hasAll(['id', 'senderId', 'text']) &&
+        reply.keys().hasOnly(['id', 'senderId', 'text']) &&
+        isValidId(reply.id) &&
+        isValidSeatId(reply.senderId) &&
+        reply.text is string &&
+        reply.text.size() <= 160;
+    }
+
+    function isValidPlaceCardMap(card) {
+      return card is map &&
+        card.keys().hasAll(['markerId', 'title', 'category']) &&
+        card.keys().hasOnly(['markerId', 'title', 'category', 'districtName']) &&
+        isValidId(card.markerId) &&
+        card.title is string &&
+        card.title.size() >= 1 &&
+        card.title.size() <= 120 &&
+        card.category is string &&
+        card.category.size() >= 1 &&
+        card.category.size() <= 32 &&
+        (!('districtName' in card) || (card.districtName is string && card.districtName.size() <= 80));
     }
 
     function isValidAudioRef(url) {
@@ -140,7 +172,7 @@ service cloud.firestore {
           'clubId', 'id', 'name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'accentColor',
           'presence', 'customStatus', 'personalBalance', 'lat', 'lng', 'mapX', 'mapY',
           'districtId', 'lorePlaceName', 'locationSource', 'locationUpdatedAt', 'lastActiveAtMs',
-          'authorId', 'updatedBy', 'createdAt', 'updatedAt'
+          'pinnedBadgeId', 'authorId', 'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
         data.clubId == clubId &&
@@ -164,6 +196,7 @@ service cloud.firestore {
         data.locationSource in ['manual', 'gps'] &&
         data.locationUpdatedAt is string && data.locationUpdatedAt.size() <= 60 &&
         (!('lastActiveAtMs' in data) || (data.lastActiveAtMs is number && data.lastActiveAtMs >= 0)) &&
+        (!('pinnedBadgeId' in data) || data.pinnedBadgeId in ['', 'founder', 'golden_pen', 'oudna_user', 'whale', 'strategist', 'veteran', 'director', 'solidarity']) &&
         isValidId(data.authorId) &&
         isValidId(data.updatedBy) &&
         data.updatedBy == request.auth.uid &&
@@ -212,7 +245,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'clubId', 'id', 'title', 'category', 'ownerId', 'districtId', 'lat', 'lng',
           'mapX', 'mapY', 'description', 'rewardPoints', 'status', 'crossedOut',
-          'crossedOutReason', 'createdBy', 'authorId', 'timestampLabel', 'createdAt', 'updatedAt'
+          'crossedOutReason', 'createdBy', 'ratings', 'authorId', 'timestampLabel', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
         data.clubId == clubId &&
@@ -229,6 +262,7 @@ service cloud.firestore {
         data.crossedOut is bool &&
         data.crossedOutReason is string && data.crossedOutReason.size() <= 160 &&
         isValidSeatId(data.createdBy) &&
+        (!('ratings' in data) || (data.ratings is map && data.ratings.size() <= 3)) &&
         isValidId(data.authorId) &&
         data.timestampLabel is string && data.timestampLabel.size() <= 60 &&
         data.createdAt is timestamp &&
@@ -389,7 +423,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'clubId', 'id', 'senderId', 'authorId', 'text', 'kind', 'audioUrl',
-          'audioDurationSec', 'poll', 'createdLabel', 'encryptedTag', 'reactions',
+          'audioDurationSec', 'poll', 'replyTo', 'mentions', 'placeCard',
+          'createdAtMs', 'createdLabel', 'encryptedTag', 'reactions',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
@@ -399,10 +434,14 @@ service cloud.firestore {
         isValidSeatId(data.senderId) &&
         isValidId(data.authorId) &&
         data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
-        (!('kind' in data) || data.kind in ['text', 'voice', 'poll']) &&
+        (!('kind' in data) || data.kind in ['text', 'voice', 'poll', 'place']) &&
         (!('audioUrl' in data) || isValidAudioRef(data.audioUrl)) &&
         (!('audioDurationSec' in data) || (data.audioDurationSec is number && data.audioDurationSec >= 0 && data.audioDurationSec <= 180)) &&
         (!('poll' in data) || isValidPollMap(data.poll)) &&
+        (!('replyTo' in data) || isValidReplyMap(data.replyTo)) &&
+        (!('mentions' in data) || isValidSmallStringList(data.mentions, 3, 16)) &&
+        (!('placeCard' in data) || isValidPlaceCardMap(data.placeCard)) &&
+        (!('createdAtMs' in data) || (data.createdAtMs is number && data.createdAtMs >= 0)) &&
         data.createdLabel is string && data.createdLabel.size() <= 40 &&
         data.encryptedTag is string && data.encryptedTag.size() <= 60 &&
         isValidSmallStringList(data.reactions, 3, 16) &&
@@ -484,7 +523,7 @@ service cloud.firestore {
           'districtName', 'createdLabel', 'reactions', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'clubId', 'id', 'senderId', 'authorId', 'caption', 'imageUrl',
+          'clubId', 'id', 'senderId', 'authorId', 'caption', 'imageUrl', 'mediaId',
           'districtName', 'createdLabel', 'createdAtMs', 'expiresAtMs', 'reactions', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
@@ -495,6 +534,7 @@ service cloud.firestore {
         isValidId(data.authorId) &&
         data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 200 &&
         isValidImageRef(data.imageUrl) &&
+        (!('mediaId' in data) || isValidId(data.mediaId)) &&
         data.districtName is string && data.districtName.size() <= 80 &&
         data.createdLabel is string && data.createdLabel.size() <= 40 &&
         (!('createdAtMs' in data) || (data.createdAtMs is number && data.createdAtMs >= 0)) &&
@@ -511,7 +551,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'clubId', 'id', 'authorSeatId', 'authorId', 'title', 'body',
-          'imageUrl', 'createdLabel', 'acknowledgedBy', 'likes', 'dislikes', 'createdAt', 'updatedAt'
+          'imageUrl', 'imageUrls', 'mediaIds', 'createdLabel', 'acknowledgedBy', 'likes', 'dislikes', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
         data.clubId == clubId &&
@@ -522,6 +562,8 @@ service cloud.firestore {
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
         data.body is string && data.body.size() >= 1 && data.body.size() <= 1500 &&
         isValidImageRef(data.imageUrl) &&
+        (!('imageUrls' in data) || isValidImageRefList(data.imageUrls)) &&
+        (!('mediaIds' in data) || isValidSmallStringList(data.mediaIds, 4, 128)) &&
         data.createdLabel is string && data.createdLabel.size() <= 40 &&
         isValidSmallStringList(data.acknowledgedBy, 3, 16) &&
         (!('likes' in data) || isValidSmallStringList(data.likes, 3, 16)) &&
@@ -537,7 +579,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'clubId', 'id', 'postId', 'authorSeatId', 'authorId', 'text',
-          'imageUrl', 'createdLabel', 'likes', 'dislikes', 'createdAt', 'updatedAt'
+          'imageUrl', 'mediaId', 'createdLabel', 'likes', 'dislikes', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.clubId) &&
         data.clubId == clubId &&
@@ -548,6 +590,7 @@ service cloud.firestore {
         isValidId(data.authorId) &&
         data.text is string && data.text.size() <= 800 &&
         isValidImageRef(data.imageUrl) &&
+        (!('mediaId' in data) || isValidId(data.mediaId)) &&
         (data.text.size() >= 1 || data.imageUrl != '') &&
         data.createdLabel is string && data.createdLabel.size() <= 40 &&
         isValidSmallStringList(data.likes, 3, 16) &&
@@ -623,6 +666,107 @@ service cloud.firestore {
         data.updatedAtMs >= 0 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidSavedMemory(data, clubId, memoryId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'sourceSnapId', 'senderId', 'savedBySeatId', 'authorId',
+          'caption', 'imageUrl', 'districtName', 'monthKey', 'createdLabel', 'savedAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'sourceSnapId', 'senderId', 'savedBySeatId', 'authorId',
+          'caption', 'imageUrl', 'mediaId', 'districtName', 'monthKey', 'createdLabel', 'savedAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == memoryId &&
+        data.sourceSnapId is string && data.sourceSnapId.size() >= 1 && data.sourceSnapId.size() <= 128 &&
+        isValidSeatId(data.senderId) &&
+        isValidSeatId(data.savedBySeatId) &&
+        isValidId(data.authorId) &&
+        data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 200 &&
+        isValidImageRef(data.imageUrl) &&
+        (!('mediaId' in data) || isValidId(data.mediaId)) &&
+        data.districtName is string && data.districtName.size() <= 80 &&
+        data.monthKey is string && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+        data.createdLabel is string && data.createdLabel.size() <= 40 &&
+        data.savedAtMs is number && data.savedAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSplitExpense(data, clubId, expenseId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'title', 'totalAmount', 'paidBy', 'participants',
+          'settledBy', 'authorSeatId', 'authorId', 'monthKey', 'createdLabel', 'createdAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'title', 'totalAmount', 'paidBy', 'participants',
+          'settledBy', 'authorSeatId', 'authorId', 'monthKey', 'createdLabel', 'createdAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == expenseId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.totalAmount is number && data.totalAmount >= 1 && data.totalAmount <= 100000000 &&
+        isValidSeatId(data.paidBy) &&
+        data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 3 &&
+        isValidSmallStringList(data.settledBy, 3, 16) &&
+        isValidSeatId(data.authorSeatId) &&
+        isValidId(data.authorId) &&
+        data.monthKey is string && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+        data.createdLabel is string && data.createdLabel.size() <= 40 &&
+        data.createdAtMs is number && data.createdAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklyChallenge(data, clubId, challengeId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'title', 'description', 'rewardPoints', 'weekKey',
+          'createdBy', 'authorId', 'completedBy', 'createdLabel', 'createdAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'title', 'description', 'rewardPoints', 'weekKey',
+          'createdBy', 'authorId', 'completedBy', 'createdLabel', 'createdAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == challengeId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() <= 300 &&
+        data.rewardPoints is number && data.rewardPoints >= 1 && data.rewardPoints <= 50 &&
+        data.weekKey is string && data.weekKey.size() >= 6 && data.weekKey.size() <= 20 &&
+        isValidSeatId(data.createdBy) &&
+        isValidId(data.authorId) &&
+        isValidSmallStringList(data.completedBy, 3, 16) &&
+        data.createdLabel is string && data.createdLabel.size() <= 40 &&
+        data.createdAtMs is number && data.createdAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMediaChunk(data, clubId, chunkId) {
+      return data.keys().hasAll([
+          'clubId', 'id', 'mediaId', 'chunkIndex', 'totalChunks', 'mimeType', 'data', 'authorId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clubId', 'id', 'mediaId', 'chunkIndex', 'totalChunks', 'mimeType', 'data', 'authorId', 'createdAt'
+        ]) &&
+        isValidId(data.clubId) &&
+        data.clubId == clubId &&
+        isValidId(data.id) &&
+        data.id == chunkId &&
+        isValidId(data.mediaId) &&
+        data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex < 32 &&
+        data.totalChunks is number && data.totalChunks >= 1 && data.totalChunks <= 32 &&
+        data.mimeType is string && data.mimeType.size() <= 40 &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 750000 &&
+        isValidId(data.authorId) &&
+        data.createdAt is timestamp;
     }
 
     // --- Collection Rules ---
@@ -717,6 +861,7 @@ service cloud.firestore {
               isClubMember(clubId) &&
               (
                 (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'updatedBy', 'updatedAt'])) ||
+                (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['pinnedBadgeId', 'updatedBy', 'updatedAt'])) ||
                 (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['presence', 'customStatus', 'updatedBy', 'updatedAt'])) ||
                 (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['lastActiveAtMs', 'updatedBy', 'updatedAt'])) ||
                 incoming().diff(existing()).affectedKeys().hasOnly(['personalBalance', 'updatedBy', 'updatedAt']) ||
@@ -781,7 +926,8 @@ service cloud.firestore {
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'ownerId', 'description', 'rewardPoints', 'lat', 'lng', 'mapX', 'mapY', 'updatedAt']) ||
                 incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
-                incoming().diff(existing()).affectedKeys().hasOnly(['crossedOut', 'crossedOutReason', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['crossedOut', 'crossedOutReason', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['ratings', 'updatedAt'])
               )
             )
           );
@@ -1156,6 +1302,86 @@ service cloud.firestore {
             )
           );
         allow delete: if isAdmin() && isValidId(clubId) && isValidId(voteId);
+      }
+
+      match /savedMemories/{memoryId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(memoryId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(memoryId) &&
+          isValidSavedMemory(incoming(), clubId, memoryId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isAdmin() && isValidId(clubId) && isValidId(memoryId) &&
+          isValidSavedMemory(incoming(), clubId, memoryId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time;
+        allow delete: if isVerified() && isValidId(clubId) && isValidId(memoryId) &&
+          (isAdmin() || (isClubMember(clubId) && (existing().authorId == request.auth.uid || isSeatOwner(clubId, existing().savedBySeatId))));
+      }
+
+      match /splitExpenses/{expenseId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(expenseId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(expenseId) &&
+          isValidSplitExpense(incoming(), clubId, expenseId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(expenseId) &&
+          isValidSplitExpense(incoming(), clubId, expenseId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['settledBy', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(clubId) && isValidId(expenseId) &&
+          (isAdmin() || (isClubMember(clubId) && existing().authorId == request.auth.uid));
+      }
+
+      match /weeklyChallenges/{challengeId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(challengeId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(challengeId) &&
+          isValidWeeklyChallenge(incoming(), clubId, challengeId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isClubMember(clubId);
+        allow update: if isVerified() && isValidId(clubId) && isValidId(challengeId) &&
+          isValidWeeklyChallenge(incoming(), clubId, challengeId) &&
+          incoming().clubId == existing().clubId &&
+          incoming().id == existing().id &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isClubMember(clubId) && incoming().diff(existing()).affectedKeys().hasOnly(['completedBy', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(clubId) && isValidId(challengeId) &&
+          (isAdmin() || (isClubMember(clubId) && existing().authorId == request.auth.uid));
+      }
+
+      match /mediaChunks/{chunkId} {
+        allow get: if isVerified() && isValidId(clubId) && isValidId(chunkId) && (isClubMember(clubId) || isAdmin());
+        allow list: if isVerified() && resource.data.clubId == clubId && isClubMember(clubId);
+        allow create: if isVerified() && isValidId(clubId) && isValidId(chunkId) &&
+          isValidMediaChunk(incoming(), clubId, chunkId) &&
+          incoming().authorId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isClubMember(clubId);
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(clubId) && isValidId(chunkId) &&
+          (isAdmin() || (isClubMember(clubId) && existing().authorId == request.auth.uid));
       }
     }
   }

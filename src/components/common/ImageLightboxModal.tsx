@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Heart,
   RotateCcw,
+  Sparkles,
   ThumbsDown,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useClub } from '../../store/ClubContext';
 import {
   IMAGE_ZOOM_STEP,
   MAX_IMAGE_ZOOM,
@@ -20,10 +24,19 @@ import {
   type PanOffset,
 } from '../../utils/imageMedia';
 
+export interface LightboxAlbumItem {
+  url: string;
+  mediaId?: string;
+  caption?: string;
+}
+
 interface ImageLightboxModalProps {
   open: boolean;
   onClose: () => void;
   imageUrl: string;
+  mediaId?: string;
+  images?: LightboxAlbumItem[];
+  initialIndex?: number;
   title: string;
   subtitle?: string;
   body?: string;
@@ -40,6 +53,9 @@ export function ImageLightboxModal({
   open,
   onClose,
   imageUrl,
+  mediaId,
+  images,
+  initialIndex = 0,
   title,
   subtitle,
   body,
@@ -51,6 +67,15 @@ export function ImageLightboxModal({
   dislikesCount = 0,
   onToggleDislike,
 }: ImageLightboxModalProps) {
+  const { resolveOriginalImage } = useClub();
+
+  const album = useMemo<LightboxAlbumItem[]>(() => {
+    if (images && images.length > 0) return images.filter((it) => Boolean(it.url));
+    return imageUrl ? [{ url: imageUrl, mediaId }] : [];
+  }, [images, imageUrl, mediaId]);
+
+  const [activeIndex, setActiveIndex] = useState(initialIndex);
+  const [resolvedByKey, setResolvedByKey] = useState<Record<string, string>>({});
   const [scale, setScale] = useState(MIN_IMAGE_ZOOM);
   const [pan, setPan] = useState<PanOffset>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -64,6 +89,7 @@ export function ImageLightboxModal({
   scaleRef.current = scale;
   const clickTimerRef = useRef<number | null>(null);
   const lastTouchTapRef = useRef<number>(0);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const dragStartRef = useRef<{
     pointerId: number;
     clientX: number;
@@ -77,6 +103,44 @@ export function ImageLightboxModal({
     initialScale: number;
   } | null>(null);
   const suppressClickRef = useRef(false);
+
+  const safeIndex = Math.min(Math.max(0, activeIndex), Math.max(0, album.length - 1));
+  const currentItem = album[safeIndex];
+  const currentCacheKey = currentItem
+    ? `${currentItem.mediaId ?? ''}::${currentItem.url}`
+    : '';
+  const displayUrl =
+    (currentCacheKey && resolvedByKey[currentCacheKey]) || currentItem?.url || '';
+  const hasOriginalUpgraded = Boolean(
+    currentItem?.mediaId &&
+      resolvedByKey[currentCacheKey] &&
+      resolvedByKey[currentCacheKey] !== currentItem.url
+  );
+
+  useEffect(() => {
+    if (open) {
+      const clampedInit = Math.min(Math.max(0, initialIndex), Math.max(0, album.length - 1));
+      setActiveIndex(clampedInit);
+      setScale(MIN_IMAGE_ZOOM);
+      setPan({ x: 0, y: 0 });
+    }
+  }, [open, initialIndex, album.length]);
+
+  useEffect(() => {
+    if (!open || !currentItem) return;
+    if (!currentItem.mediaId || resolvedByKey[currentCacheKey]) return;
+    let cancelled = false;
+    void resolveOriginalImage(currentItem.mediaId, currentItem.url).then((resolved) => {
+      if (cancelled || !resolved) return;
+      setResolvedByKey((prev) => ({
+        ...prev,
+        [currentCacheKey]: resolved,
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, currentItem, currentCacheKey, resolvedByKey, resolveOriginalImage]);
 
   const clampPanForCurrentBoxes = useCallback(
     (nextPan: PanOffset, targetScale: number): PanOffset => {
@@ -109,6 +173,20 @@ export function ImageLightboxModal({
     setPan({ x: 0, y: 0 });
   }, []);
 
+  const goPrev = useCallback(() => {
+    if (album.length <= 1) return;
+    setActiveIndex((i) => Math.max(0, i - 1));
+    setScale(MIN_IMAGE_ZOOM);
+    setPan({ x: 0, y: 0 });
+  }, [album.length]);
+
+  const goNext = useCallback(() => {
+    if (album.length <= 1) return;
+    setActiveIndex((i) => Math.min(album.length - 1, i + 1));
+    setScale(MIN_IMAGE_ZOOM);
+    setPan({ x: 0, y: 0 });
+  }, [album.length]);
+
   useEffect(() => {
     if (!open) {
       setScale(MIN_IMAGE_ZOOM);
@@ -124,6 +202,14 @@ export function ImageLightboxModal({
 
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        goPrev();
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goNext();
+      }
       if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         setScale((prev) => {
@@ -153,7 +239,7 @@ export function ImageLightboxModal({
         window.clearTimeout(clickTimerRef.current);
       }
     };
-  }, [open, onClose, clampPanForCurrentBoxes, handleResetZoom]);
+  }, [open, onClose, clampPanForCurrentBoxes, handleResetZoom, goPrev, goNext]);
 
   useEffect(() => {
     const stageEl = stageRef.current;
@@ -171,7 +257,7 @@ export function ImageLightboxModal({
     };
   }, [open, applyZoom]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!open || typeof document === 'undefined' || !currentItem) return null;
 
   const isZoomed = scale > MIN_IMAGE_ZOOM;
 
@@ -279,6 +365,12 @@ export function ImageLightboxModal({
       const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
       pinchStartRef.current = { distance: dist, initialScale: scale };
       dragStartRef.current = null;
+      swipeStartRef.current = null;
+    } else if (e.touches.length === 1 && !isZoomed && album.length > 1) {
+      swipeStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+      };
     }
   };
 
@@ -297,13 +389,24 @@ export function ImageLightboxModal({
     if (e.touches.length < 2) {
       pinchStartRef.current = null;
     }
+    if (swipeStartRef.current && e.changedTouches.length === 1 && !isZoomed && album.length > 1) {
+      const dx = e.changedTouches[0].clientX - swipeStartRef.current.x;
+      const dy = e.changedTouches[0].clientY - swipeStartRef.current.y;
+      swipeStartRef.current = null;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        if (dx < 0) goNext();
+        else goPrev();
+      }
+    }
   };
 
   const handleDownload = async () => {
-    if (!imageUrl || downloading) return;
+    if (!currentItem || downloading) return;
     setDownloading(true);
     try {
-      await downloadImageFile(imageUrl, title);
+      const bestUrl = await resolveOriginalImage(currentItem.mediaId, displayUrl);
+      const suffix = album.length > 1 ? `_${safeIndex + 1}` : '';
+      await downloadImageFile(bestUrl || displayUrl, `${title}${suffix}`);
       setDownloaded(true);
       window.setTimeout(() => setDownloaded(false), 2200);
     } finally {
@@ -327,9 +430,25 @@ export function ImageLightboxModal({
         className="flex flex-wrap items-center justify-between gap-3 text-white z-10"
       >
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm sm:text-base font-bold font-display truncate">
-            {title}
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm sm:text-base font-bold font-display truncate">
+              {title}
+            </h3>
+            {album.length > 1 && (
+              <span
+                dir="ltr"
+                className="px-2 py-0.5 rounded-full bg-white/15 border border-white/20 text-[11px] font-mono-nums font-bold shrink-0"
+              >
+                {safeIndex + 1} / {album.length}
+              </span>
+            )}
+            {hasOriginalUpgraded && (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold shrink-0">
+                <Sparkles className="w-3 h-3" />
+                <span>جودة أصلية</span>
+              </span>
+            )}
+          </div>
           {subtitle && (
             <p className="text-xs text-white/75 truncate">{subtitle}</p>
           )}
@@ -377,13 +496,13 @@ export function ImageLightboxModal({
             </button>
           </div>
 
-          {/* Download Posted Image Button */}
+          {/* Download Original-Resolution Image Button */}
           <button
             type="button"
             onClick={() => void handleDownload()}
             disabled={downloading}
-            aria-label="تحميل الصورة"
-            title="تحميل الصورة"
+            aria-label="تحميل الصورة بالجودة الأصلية"
+            title="تحميل الصورة بالجودة الأصلية"
             className={`min-h-[44px] px-3 sm:px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
               downloaded
                 ? 'bg-emerald-500 border-emerald-400 text-slate-950'
@@ -422,10 +541,40 @@ export function ImageLightboxModal({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className={`relative flex-1 min-h-0 flex items-center justify-center overflow-hidden my-3 select-none ${
+        className={`relative flex-1 min-h-0 flex items-center justify-center overflow-hidden my-2 select-none ${
           isZoomed ? 'touch-none' : ''
         }`}
       >
+        {album.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                goPrev();
+              }}
+              disabled={safeIndex === 0}
+              aria-label="الصورة السابقة"
+              className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 border border-white/25 text-white disabled:opacity-25 flex items-center justify-center transition-colors"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                goNext();
+              }}
+              disabled={safeIndex === album.length - 1}
+              aria-label="الصورة التالية"
+              className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-black/55 hover:bg-black/80 border border-white/25 text-white disabled:opacity-25 flex items-center justify-center transition-colors"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          </>
+        )}
+
         <div
           className="relative flex items-center justify-center"
           style={{
@@ -438,13 +587,13 @@ export function ImageLightboxModal({
         >
           <img
             ref={imgRef}
-            src={imageUrl}
-            alt={title}
+            src={displayUrl}
+            alt={currentItem.caption || title}
             draggable={false}
             referrerPolicy="no-referrer"
             onClick={handleImageSingleClick}
             onDoubleClick={handleImageDoubleClick}
-            className={`max-w-[92vw] max-h-[70vh] rounded-2xl object-contain ${
+            className={`max-w-[92vw] ${album.length > 1 ? 'max-h-[60vh]' : 'max-h-[70vh]'} rounded-2xl object-contain ${
               isZoomed
                 ? isDragging
                   ? 'cursor-grabbing'
@@ -464,60 +613,90 @@ export function ImageLightboxModal({
         </div>
       </div>
 
-      {/* Bottom Info & Reaction Bar */}
+      {/* Bottom Thumbnail Strip (for 2-4 image albums) & Reaction Bar */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-w-2xl w-full mx-auto rounded-[20px] bg-white/10 backdrop-blur-xl border border-white/15 px-4 py-3 flex items-center justify-between gap-3 text-white"
+        className="max-w-2xl w-full mx-auto space-y-2.5"
       >
-        <div className="min-w-0 flex-1">
-          {body ? (
-            <p className="text-xs sm:text-sm text-white/90 line-clamp-2 leading-relaxed">
-              {body}
-            </p>
-          ) : (
-            <p className="text-xs text-white/75">
-              اسحب للتحريك عند التكبير أو استخدم العجلة وأزرار + / -
-            </p>
-          )}
-        </div>
+        {album.length > 1 && (
+          <div className="flex items-center justify-center gap-2 overflow-x-auto py-1">
+            {album.map((item, idx) => (
+              <button
+                key={`${item.mediaId ?? 'img'}_${idx}`}
+                type="button"
+                onClick={() => {
+                  setActiveIndex(idx);
+                  setScale(MIN_IMAGE_ZOOM);
+                  setPan({ x: 0, y: 0 });
+                }}
+                aria-label={`عرض الصورة ${idx + 1} من ${album.length}`}
+                className={`w-12 h-12 rounded-xl overflow-hidden border-2 shrink-0 transition-all ${
+                  idx === safeIndex
+                    ? 'border-emerald-400 scale-105'
+                    : 'border-white/20 opacity-65 hover:opacity-100'
+                }`}
+              >
+                <img
+                  src={item.url}
+                  alt={`صورة مصغرة ${idx + 1}`}
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            ))}
+          </div>
+        )}
 
-        <div className="flex items-center gap-2 shrink-0">
-          {onToggleLike && (
-            <button
-              type="button"
-              onClick={() => {
-                onToggleLike();
-                if (!liked) triggerHeartFlash();
-              }}
-              aria-label={liked ? 'إلغاء الإعجاب' : 'إعجاب'}
-              className={`min-h-[44px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
-                liked
-                  ? 'bg-rose-500 border-rose-400 text-white'
-                  : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
-              }`}
-            >
-              <Heart className={`w-4 h-4 ${liked ? 'fill-current' : ''}`} />
-              <span className="font-mono-nums">{likesCount}</span>
-            </button>
-          )}
+        <div className="rounded-[20px] bg-white/10 backdrop-blur-xl border border-white/15 px-4 py-3 flex items-center justify-between gap-3 text-white">
+          <div className="min-w-0 flex-1">
+            {body || currentItem.caption ? (
+              <p className="text-xs sm:text-sm text-white/90 line-clamp-2 leading-relaxed">
+                {currentItem.caption || body}
+              </p>
+            ) : (
+              <p className="text-xs text-white/75">
+                اسحب للتحريك عند التكبير أو استخدم الأسهم للتنقل بين الصور
+              </p>
+            )}
+          </div>
 
-          {onToggleDislike && (
-            <button
-              type="button"
-              onClick={onToggleDislike}
-              aria-label={disliked ? 'إلغاء عدم الإعجاب' : 'عدم إعجاب'}
-              className={`min-h-[44px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
-                disliked
-                  ? 'bg-amber-500 border-amber-300 text-slate-950'
-                  : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
-              }`}
-            >
-              <ThumbsDown
-                className={`w-4 h-4 ${disliked ? 'fill-current' : ''}`}
-              />
-              <span className="font-mono-nums">{dislikesCount}</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {onToggleLike && (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleLike();
+                  if (!liked) triggerHeartFlash();
+                }}
+                aria-label={liked ? 'إلغاء الإعجاب' : 'إعجاب'}
+                className={`min-h-[44px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  liked
+                    ? 'bg-rose-500 border-rose-400 text-white'
+                    : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
+                }`}
+              >
+                <Heart className={`w-4 h-4 ${liked ? 'fill-current' : ''}`} />
+                <span className="font-mono-nums">{likesCount}</span>
+              </button>
+            )}
+
+            {onToggleDislike && (
+              <button
+                type="button"
+                onClick={onToggleDislike}
+                aria-label={disliked ? 'إلغاء عدم الإعجاب' : 'عدم إعجاب'}
+                className={`min-h-[44px] px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  disliked
+                    ? 'bg-amber-500 border-amber-300 text-slate-950'
+                    : 'bg-white/15 border-white/25 text-white hover:bg-white/25'
+                }`}
+              >
+                <ThumbsDown
+                  className={`w-4 h-4 ${disliked ? 'fill-current' : ''}`}
+                />
+                <span className="font-mono-nums">{dislikesCount}</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>,

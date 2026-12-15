@@ -844,6 +844,7 @@ async function startServer(): Promise<void> {
       senderMemberId: authCtx.memberId,
       senderEndpoint,
       category: dispatchCheck.value.category,
+      targetMemberIds: dispatchCheck.value.targetMemberIds,
     });
 
     const stats = await deliverPushToTargets(targets, dispatchCheck.value, authCtx.cloudToken);
@@ -921,6 +922,7 @@ async function startServer(): Promise<void> {
   // --- Realtime Presence, WebRTC Call Room & Monthly Oudna Vote Hub ---
   const onlineHeartbeatsBySeat: Partial<Record<MemberId, number>> = {};
   const activeCallPeersBySeat = new Map<MemberId, CallPeer>();
+  const typingStateBySeat = new Map<MemberId, { activity: 'typing' | 'recording'; expiresAtMs: number }>();
   let serverCallSignals: CallSignal[] = [];
   const wsTickets = new Map<string, { memberId: MemberId; expiresAtMs: number }>();
 
@@ -930,12 +932,30 @@ async function startServer(): Promise<void> {
   }
   const wsClients = new Set<WsClientEntry>();
 
+  function getTypingSnapshot(nowMs = Date.now()): Partial<Record<MemberId, 'typing' | 'recording'>> {
+    const out: Partial<Record<MemberId, 'typing' | 'recording'>> = {};
+    for (const [seat, state] of typingStateBySeat.entries()) {
+      if (state.expiresAtMs > nowMs) {
+        out[seat] = state.activity;
+      } else {
+        typingStateBySeat.delete(seat);
+      }
+    }
+    return out;
+  }
+
   function pruneRealtimeState(nowMs = Date.now()): boolean {
     let changed = false;
     for (const seat of Object.keys(onlineHeartbeatsBySeat) as MemberId[]) {
       const ts = onlineHeartbeatsBySeat[seat] ?? 0;
       if (nowMs - ts > ONLINE_HEARTBEAT_STALE_MS) {
         delete onlineHeartbeatsBySeat[seat];
+        changed = true;
+      }
+    }
+    for (const [seat, tState] of typingStateBySeat.entries()) {
+      if (tState.expiresAtMs <= nowMs) {
+        typingStateBySeat.delete(seat);
         changed = true;
       }
     }
@@ -964,6 +984,7 @@ async function startServer(): Promise<void> {
     return {
       serverNowMs: nowMs,
       onlineBySeat: { ...onlineHeartbeatsBySeat },
+      typingByMember: getTypingSnapshot(nowMs),
       callPeers: Array.from(activeCallPeersBySeat.values()),
       callSignals: sortCallSignalsChronologically(serverCallSignals),
       oudnaVotes: store.oudnaVotes ?? [],
@@ -1068,10 +1089,15 @@ async function startServer(): Promise<void> {
   }
 
   const realtimePruneInterval = setInterval(() => {
-    if (pruneRealtimeState(Date.now())) {
+    const prevTyping = typingStateBySeat.size;
+    const changed = pruneRealtimeState(Date.now());
+    if (changed) {
+      if (typingStateBySeat.size !== prevTyping) {
+        broadcastWsJson({ type: 'typing_state', typingByMember: getTypingSnapshot() });
+      }
       broadcastRealtimeState();
     }
-  }, 12_000);
+  }, 4_500);
   realtimePruneInterval.unref();
 
   app.post('/api/realtime/ws-ticket', verifyMutationCsrf, async (req, res) => {
@@ -1334,6 +1360,20 @@ async function startServer(): Promise<void> {
           serverCallSignals = serverCallSignals.filter(
             (s) => !(s.id === msg.signalId && (s.toSeat === memberId || s.fromSeat === memberId))
           );
+        } else if (msgType === 'typing') {
+          const activity = msg.activity;
+          if (activity === 'typing' || activity === 'recording') {
+            typingStateBySeat.set(memberId, {
+              activity,
+              expiresAtMs: Date.now() + 4_500,
+            });
+          } else {
+            typingStateBySeat.delete(memberId);
+          }
+          broadcastWsJson({
+            type: 'typing_state',
+            typingByMember: getTypingSnapshot(),
+          });
         }
       } catch {
         // Ignore malformed WS frames
@@ -1342,6 +1382,12 @@ async function startServer(): Promise<void> {
 
     ws.on('close', () => {
       wsClients.delete(entry);
+      if (typingStateBySeat.delete(memberId)) {
+        broadcastWsJson({
+          type: 'typing_state',
+          typingByMember: getTypingSnapshot(),
+        });
+      }
     });
   });
 

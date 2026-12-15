@@ -7,10 +7,13 @@ import {
   INITIAL_MEMBERS,
   INITIAL_MESSAGES,
   INITIAL_POSTS,
+  INITIAL_SAVED_MEMORIES,
   INITIAL_SNAPS,
+  INITIAL_SPLIT_EXPENSES,
   INITIAL_TRADES,
   INITIAL_TRANSACTIONS,
   INITIAL_UN_RESOLUTIONS,
+  INITIAL_WEEKLY_CHALLENGES,
   INITIAL_WORDS,
 } from '../data/seedData';
 import {
@@ -31,14 +34,18 @@ import {
 } from '../logic/callSignalingLogic';
 import {
   applyDoubleTapLike,
+  computeCatchUpSummary,
+  computeHallOfFameArchive,
   computeLeaderboard,
   computeMemberBadges,
   computeMonthlyWrapped,
   computePolygonCentroid,
+  computeSplitBalances,
   DEFAULT_SCORING_RULES,
   determineGoldenPenWinner,
   determineOudnaWinner,
   getCurrentMonthKey,
+  getCurrentWeekKey,
   getMemberMonthlyVetoUsage,
   latLngToMapPercent,
   STORY_TTL_MS,
@@ -57,13 +64,18 @@ import {
   cloudCreatePost,
   cloudCreatePostComment,
   cloudCreateResolution,
+  cloudCreateSavedMemory,
   cloudCreateSnap,
+  cloudCreateSplitExpense,
   cloudCreateTrade,
   cloudCreateTransaction,
+  cloudCreateWeeklyChallenge,
   cloudCreateWord,
   cloudDeleteCallSignal,
   cloudDeleteDistrict,
   cloudDeleteMarker,
+  cloudDeleteSavedMemory,
+  cloudDownloadOriginalMedia,
   cloudRateWord,
   cloudRemoveCallPeer,
   cloudSendCallSignal,
@@ -74,6 +86,7 @@ import {
   cloudUpdateDistrict,
   cloudUpdateGoalValue,
   cloudUpdateMarker,
+  cloudUpdateMarkerRatings,
   cloudUpdateMessageReactions,
   cloudUpdatePostAck,
   cloudUpdatePostCommentReactions,
@@ -81,9 +94,13 @@ import {
   cloudUpdateSeatBalance,
   cloudUpdateSeatLocation,
   cloudUpdateSeatOnlineHeartbeat,
+  cloudUpdateSeatPinnedBadge,
   cloudUpdateSeatPresence,
   cloudUpdateSeatProfile,
   cloudUpdateSnapReactions,
+  cloudUpdateSplitExpenseSettled,
+  cloudUpdateWeeklyChallengeCompleted,
+  cloudUploadOriginalMedia,
   cloudUpsertCallPeer,
   cloudVetoResolution,
   cloudVoteAchievement,
@@ -116,10 +133,14 @@ import {
 } from '../services/notifications';
 import type {
   Achievement,
+  BadgeId,
   CallPeer,
   CallSignal,
+  CatchUpSummary,
   ChatMessage,
+  ChatReplyMeta,
   ClubGoal,
+  HallOfFameMonthEntry,
   InstantSnap,
   LexiconWord,
   LoreDistrict,
@@ -131,16 +152,25 @@ import type {
   NavSection,
   NotificationPrefs,
   OudnaVote,
+  PlaceRating,
   PostComment,
   PresenceCode,
   PrivatePost,
+  SavedMemory,
   ScoringRulesConfig,
+  SplitExpense,
   TradeUpdate,
+  TypingActivity,
   UnResolution,
   UnVoteChoice,
   VoteValue,
   WalletTransaction,
+  WeeklyChallenge,
 } from '../types/club';
+import {
+  loadOriginalMediaLocal,
+  saveOriginalMediaLocal,
+} from '../utils/originalMediaStore';
 import { serializeStateForStorage } from '../utils/storageQuota';
 
 const STORAGE_KEY = 'el_coach_app_clean_v7';
@@ -213,6 +243,9 @@ interface PersistedState {
   posts: PrivatePost[];
   postComments: PostComment[];
   oudnaVotes: OudnaVote[];
+  savedMemories: SavedMemory[];
+  splitExpenses: SplitExpense[];
+  weeklyChallenges: WeeklyChallenge[];
   scoringRules: ScoringRulesConfig;
 }
 
@@ -234,8 +267,49 @@ const DEFAULT_STATE: PersistedState = {
   posts: INITIAL_POSTS,
   postComments: [],
   oudnaVotes: [],
+  savedMemories: INITIAL_SAVED_MEMORIES,
+  splitExpenses: INITIAL_SPLIT_EXPENSES,
+  weeklyChallenges: INITIAL_WEEKLY_CHALLENGES,
   scoringRules: DEFAULT_SCORING_RULES,
 };
+
+const LAST_VISIT_STORAGE_KEY = 'el_coach_last_visit_v1';
+
+function loadLastVisitMap(): Partial<Record<MemberId, number>> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(LAST_VISIT_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<Record<MemberId, number>>;
+  } catch {
+    return {};
+  }
+}
+
+function saveLastVisitForMember(memberId: MemberId, tsMs: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const cur = loadLastVisitMap();
+    cur[memberId] = tsMs;
+    window.localStorage.setItem(LAST_VISIT_STORAGE_KEY, JSON.stringify(cur));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+function extractMentionedMemberIds(text: string, members: Member[]): MemberId[] {
+  if (!text) return [];
+  const matches = new Set<MemberId>();
+  const lower = text.toLowerCase();
+  for (const m of members) {
+    const nameToken = `@${m.name.trim()}`.toLowerCase();
+    const idToken = `@${m.id}`.toLowerCase();
+    if ((nameToken.length > 1 && lower.includes(nameToken)) || lower.includes(idToken)) {
+      matches.add(m.id);
+    }
+  }
+  return Array.from(matches);
+}
 
 function loadInitialState(): PersistedState {
   if (typeof window === 'undefined') return DEFAULT_STATE;
@@ -380,14 +454,26 @@ interface ClubContextValue extends PersistedState {
   selectedProfileId: MemberId;
   setSelectedProfileId: (memberId: MemberId) => void;
   openMemberProfile: (memberId: MemberId) => void;
+  focusedMapMarkerId: string | null;
+  openMapMarker: (markerId: string) => void;
+  clearFocusedMapMarker: () => void;
   activeMember: Member;
   activeMonthKey: string;
+  activeWeekKey: string;
   onlineByMember: Record<MemberId, boolean>;
+  typingByMember: Partial<Record<MemberId, TypingActivity>>;
+  setTypingActivity: (activity: TypingActivity) => void;
   leaderboard: MemberLeagueStanding[];
   badgesByMember: Record<MemberId, MemberBadge[]>;
+  setPinnedBadge: (badgeId: BadgeId | '') => void;
   oudnaMonthlyResult: OudnaMonthlyResult;
   castOudnaVote: (nomineeId: MemberId) => void;
   monthlyWrapped: MonthlyWrappedSummary;
+  hallOfFame: HallOfFameMonthEntry[];
+  splitSummary: ReturnType<typeof computeSplitBalances>;
+  catchUpSummary: CatchUpSummary;
+  catchUpDismissed: boolean;
+  dismissCatchUp: () => void;
   sharedWalletBalance: number;
   goldenPenInfo: ReturnType<typeof determineGoldenPenWinner>;
   setActiveMemberId: (id: MemberId) => void;
@@ -414,6 +500,7 @@ interface ClubContextValue extends PersistedState {
     markerId: string,
     patch: Partial<Pick<LoreEventMarker, 'title' | 'category' | 'ownerId' | 'description' | 'rewardPoints' | 'lat' | 'lng'>>
   ) => void;
+  rateMapMarker: (markerId: string, stars: 1 | 2 | 3 | 4 | 5, note: string) => void;
   deleteEventMarker: (markerId: string) => void;
   toggleMarkerCrossedOut: (markerId: string, reason?: string) => void;
   addEventMarker: (input: { title: string; category: LoreEventMarker['category']; ownerId?: MemberId; districtId?: string; description: string; rewardPoints: number; lat: number; lng: number }) => string;
@@ -425,6 +512,10 @@ interface ClubContextValue extends PersistedState {
   setPersonalWalletBalance: (memberId: MemberId, newBalance: number, note?: string) => void;
   addPersonalTransaction: (memberId: MemberId, direction: 'in' | 'out', amount: number, note: string) => void;
   addTradeUpdate: (input: { asset: string; side: TradeUpdate['side']; pnlChange: number; summary: string }) => void;
+  addSplitExpense: (input: { title: string; totalAmount: number; paidBy: MemberId; participants: MemberId[]; note?: string }) => void;
+  toggleSplitExpenseSettled: (expenseId: string, memberId: MemberId) => void;
+  addWeeklyChallenge: (input: { title: string; description: string; points: number }) => void;
+  toggleWeeklyChallengeComplete: (challengeId: string) => void;
   updateGoalProgress: (goalId: string, delta: number) => void;
   contributeToGoal: (goalId: string, amount: number, deductFromPersonal?: boolean) => void;
   addGoal: (input: { title: string; description: string; category: ClubGoal['category']; targetValue: number; unit: string }) => void;
@@ -433,23 +524,28 @@ interface ClubContextValue extends PersistedState {
   vetoResolution: (resolutionId: string) => void;
   publishWord: (input: { term: string; meaning: string; example: string; loreContext: string }) => void;
   rateWord: (wordId: string, memberId: MemberId, score: number) => void;
-  sendMessage: (text: string) => void;
-  sendVoiceMessage: (audioUrl: string, durationSec: number) => void;
+  sendMessage: (text: string, options?: { replyTo?: ChatReplyMeta; mentions?: MemberId[] }) => void;
+  sendPlaceCardMessage: (marker: LoreEventMarker) => void;
+  sendVoiceMessage: (audioUrl: string, durationSec: number, options?: { replyTo?: ChatReplyMeta }) => void;
   sendPollMessage: (question: string, options: string[]) => void;
   voteChatPoll: (messageId: string, optionId: string) => void;
   toggleMessageReaction: (messageId: string) => void;
-  sendInstantSnap: (input: { caption: string; imageUrl: string; districtName: string }) => void;
+  sendInstantSnap: (input: { caption: string; imageUrl: string; districtName: string; mediaId?: string; originalDataUrl?: string }) => void;
   toggleSnapReaction: (snapId: string) => void;
-  addPrivatePost: (input: { title: string; body: string; imageUrl?: string }) => void;
+  saveSnapToMemories: (snapId: string) => boolean;
+  deleteSavedMemory: (memoryId: string) => void;
+  addPrivatePost: (input: { title: string; body: string; imageUrl?: string; imageUrls?: string[]; mediaIds?: string[]; originalDataUrls?: string[] }) => void;
   togglePostAcknowledge: (postId: string) => void;
   togglePostLike: (postId: string, options?: { fromDoubleTap?: boolean }) => void;
   togglePostDislike: (postId: string) => void;
-  addPostComment: (postId: string, input: { text: string; imageUrl?: string }) => void;
+  addPostComment: (postId: string, input: { text: string; imageUrl?: string; mediaId?: string; originalDataUrl?: string }) => void;
   toggleCommentLike: (commentId: string) => void;
   toggleCommentDislike: (commentId: string) => void;
+  resolveOriginalImage: (mediaId?: string, fallbackUrl?: string) => Promise<string>;
   callPeers: CallPeer[];
   callSignals: CallSignal[];
   inCall: boolean;
+  callStartedAtMs: number | null;
   callMode: 'audio' | 'video';
   micMuted: boolean;
   camOff: boolean;
@@ -524,9 +620,14 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const [serverCallPeers, setServerCallPeers] = useState<CallPeer[]>([]);
   const [serverCallSignals, setServerCallSignals] = useState<CallSignal[]>([]);
   const [serverOnlineBySeat, setServerOnlineBySeat] = useState<Partial<Record<MemberId, number>>>({});
+  const [typingByMember, setTypingByMember] = useState<Partial<Record<MemberId, TypingActivity>>>({});
   const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+  const [focusedMapMarkerId, setFocusedMapMarkerId] = useState<string | null>(null);
+  const [catchUpDismissed, setCatchUpDismissed] = useState<boolean>(false);
+  const [lastVisitMap, setLastVisitMap] = useState<Partial<Record<MemberId, number>>>(loadLastVisitMap);
 
   const [inCall, setInCall] = useState(false);
+  const [callStartedAtMs, setCallStartedAtMs] = useState<number | null>(null);
   const inCallRef = useRef(false);
   inCallRef.current = inCall;
   const [callMode, setCallMode] = useState<'audio' | 'video'>('audio');
@@ -551,6 +652,10 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const cloudOudnaVotesRef = useRef<OudnaVote[]>([]);
   const serverOudnaVotesRef = useRef<OudnaVote[]>([]);
   const lastCloudHeartbeatRef = useRef<number>(0);
+  const lastTypingSentRef = useRef<{ activity: TypingActivity; at: number }>({
+    activity: 'idle',
+    at: 0,
+  });
 
   const [notificationPrefs, setNotificationPrefs] = useState<NotificationPrefs>(loadNotificationPrefs);
   const notificationPrefsRef = useRef<NotificationPrefs>(notificationPrefs);
@@ -821,17 +926,23 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
               if (msg.senderId !== activeId && (prefs.enabled ? prefs.notifyChat : true)) {
                 const senderName =
                   stateRef.current.members.find((m) => m.id === msg.senderId)?.name ?? 'عضو';
+                const isMentioned = msg.mentions?.includes(activeId);
                 const preview =
                   msg.kind === 'voice'
                     ? 'أرسل رسالة صوتية جديدة'
                     : msg.kind === 'poll'
                       ? `أطلق استطلاعاً: ${msg.poll?.question ?? msg.text}`
-                      : msg.text;
+                      : msg.kind === 'place'
+                        ? `أرسل موقعاً على الخريطة: ${msg.placeCard?.title ?? msg.text}`
+                        : msg.text;
                 pushClubNotification({
-                  title: `رسالة جديدة من ${senderName}`,
+                  title: isMentioned
+                    ? `أشار إليك ${senderName}`
+                    : `رسالة جديدة من ${senderName}`,
                   body: preview,
                   tag: `msg_${msg.id}`,
                   section: 'comms',
+                  urgent: isMentioned,
                 });
               }
             }
@@ -920,6 +1031,15 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       onOudnaVotes: (oudnaVotes) => {
         cloudOudnaVotesRef.current = oudnaVotes;
         mergeAndStoreOudnaVotes(oudnaVotes, serverOudnaVotesRef.current);
+      },
+      onSavedMemories: (savedMemories) => {
+        setState((prev) => ({ ...prev, savedMemories }));
+      },
+      onSplitExpenses: (splitExpenses) => {
+        setState((prev) => ({ ...prev, splitExpenses }));
+      },
+      onWeeklyChallenges: (weeklyChallenges) => {
+        setState((prev) => ({ ...prev, weeklyChallenges }));
       },
     });
 
@@ -1022,6 +1142,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
 
     const applyRealtimeSnapshot = (data: {
       onlineBySeat?: Partial<Record<MemberId, number>>;
+      typingByMember?: Partial<Record<MemberId, TypingActivity>>;
       callPeers?: CallPeer[];
       callSignals?: CallSignal[];
       oudnaVotes?: OudnaVote[];
@@ -1030,6 +1151,9 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       setPresenceNowMs(Date.now());
       if (data.onlineBySeat) {
         setServerOnlineBySeat(data.onlineBySeat);
+      }
+      if (data.typingByMember) {
+        setTypingByMember(data.typingByMember);
       }
       if (Array.isArray(data.callPeers)) {
         setServerCallPeers(data.callPeers);
@@ -1165,6 +1289,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
             const msg = JSON.parse(String(event.data)) as {
               type?: string;
               onlineBySeat?: Partial<Record<MemberId, number>>;
+              typingByMember?: Partial<Record<MemberId, TypingActivity>>;
               callPeers?: CallPeer[];
               callSignals?: CallSignal[];
               signal?: CallSignal;
@@ -1172,6 +1297,8 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
             };
             if (msg.type === 'realtime_state') {
               applyRealtimeSnapshot(msg);
+            } else if (msg.type === 'typing_state' && msg.typingByMember) {
+              setTypingByMember(msg.typingByMember);
             } else if (msg.type === 'call_signal' && msg.signal) {
               const sig = msg.signal;
               if (!consumedSignalIdsRef.current.has(sig.id)) {
@@ -1216,7 +1343,6 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }, 20_000);
 
     const pollTimer = window.setInterval(() => {
-      setPresenceNowMs(Date.now());
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
         void fetchRealtimeSnapshot();
@@ -1372,6 +1498,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   );
 
   const activeMonthKey = useMemo(() => getCurrentMonthKey(), []);
+  const activeWeekKey = useMemo(() => getCurrentWeekKey(), []);
 
   const sharedWalletBalance = useMemo(() => {
     return state.transactions
@@ -1399,6 +1526,11 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     [state.oudnaVotes, state.members, activeMonthKey]
   );
 
+  const splitSummary = useMemo(
+    () => computeSplitBalances(state.splitExpenses, state.members),
+    [state.splitExpenses, state.members]
+  );
+
   const leaderboard = useMemo(
     () =>
       computeLeaderboard({
@@ -1406,10 +1538,21 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         achievements: state.achievements,
         transactions: state.transactions,
         words: state.words,
+        splitExpenses: state.splitExpenses,
+        weeklyChallenges: state.weeklyChallenges,
         activeMonthKey,
         config: state.scoringRules,
       }),
-    [state.members, state.achievements, state.transactions, state.words, state.scoringRules, activeMonthKey]
+    [
+      state.members,
+      state.achievements,
+      state.transactions,
+      state.words,
+      state.splitExpenses,
+      state.weeklyChallenges,
+      state.scoringRules,
+      activeMonthKey,
+    ]
   );
 
   const badgesByMember = useMemo<Record<MemberId, MemberBadge[]>>(() => {
@@ -1429,6 +1572,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         snaps: state.snaps,
         posts: state.posts,
         oudnaVotes: state.oudnaVotes,
+        splitExpenses: state.splitExpenses,
         activeMonthKey,
       });
     return {
@@ -1450,6 +1594,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     state.snaps,
     state.posts,
     state.oudnaVotes,
+    state.splitExpenses,
     activeMonthKey,
   ]);
 
@@ -1482,6 +1627,64 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       activeMonthKey,
     ]
   );
+
+  const hallOfFame = useMemo<HallOfFameMonthEntry[]>(
+    () =>
+      computeHallOfFameArchive({
+        members: state.members,
+        leaderboard,
+        words: state.words,
+        resolutions: state.resolutions,
+        oudnaVotes: state.oudnaVotes,
+        savedMemories: state.savedMemories,
+        splitExpenses: state.splitExpenses,
+        activeMonthKey,
+      }),
+    [
+      state.members,
+      leaderboard,
+      state.words,
+      state.resolutions,
+      state.oudnaVotes,
+      state.savedMemories,
+      state.splitExpenses,
+      activeMonthKey,
+    ]
+  );
+
+  const catchUpSummary = useMemo<CatchUpSummary>(
+    () =>
+      computeCatchUpSummary({
+        memberId: state.activeMemberId,
+        lastVisitAtMs: lastVisitMap[state.activeMemberId] ?? 0,
+        messages: state.messages,
+        posts: state.posts,
+        resolutions: state.resolutions,
+        oudnaVotes: state.oudnaVotes,
+        splitExpenses: state.splitExpenses,
+        members: state.members,
+        activeMonthKey,
+      }),
+    [
+      state.activeMemberId,
+      lastVisitMap,
+      state.messages,
+      state.posts,
+      state.resolutions,
+      state.oudnaVotes,
+      state.splitExpenses,
+      state.members,
+      activeMonthKey,
+    ]
+  );
+
+  const dismissCatchUp = useCallback(() => {
+    const nowMs = Date.now();
+    const id = stateRef.current.activeMemberId;
+    saveLastVisitForMember(id, nowMs);
+    setLastVisitMap((prev) => ({ ...prev, [id]: nowMs }));
+    setCatchUpDismissed(true);
+  }, []);
 
   function formatGoogleAuthError(err: unknown): string {
     const code = (err as { code?: string } | null)?.code ?? '';
@@ -1954,6 +2157,35 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const rateMapMarker = (markerId: string, stars: 1 | 2 | 3 | 4 | 5, note: string) => {
+    const cur = stateRef.current;
+    const target = cur.markers.find((mk) => mk.id === markerId);
+    if (!target) return;
+    const activeId = cur.activeMemberId;
+    const rating: PlaceRating = {
+      memberId: activeId,
+      stars,
+      note: note.trim().slice(0, 200),
+      updatedAt: 'الآن',
+      updatedAtMs: Date.now(),
+    };
+    const nextRatings: Partial<Record<MemberId, PlaceRating>> = {
+      ...(target.ratings ?? {}),
+      [activeId]: rating,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      markers: prev.markers.map((mk) =>
+        mk.id === markerId ? { ...mk, ratings: nextRatings } : mk
+      ),
+    }));
+
+    if (cloudConnected) {
+      runCloud(cloudUpdateMarkerRatings(markerId, nextRatings));
+    }
+  };
+
   const addEventMarker = (input: {
     title: string;
     category: LoreEventMarker['category'];
@@ -2274,6 +2506,117 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const addSplitExpense = (input: {
+    title: string;
+    totalAmount: number;
+    paidBy: MemberId;
+    participants: MemberId[];
+    note?: string;
+  }) => {
+    const cleanTitle = input.title.trim().slice(0, 120);
+    const cleanAmount = Math.max(1, Math.round(input.totalAmount));
+    if (!cleanTitle || cleanAmount <= 0) return;
+
+    const cleanParticipants = Array.from(
+      new Set(input.participants.length > 0 ? input.participants : [input.paidBy])
+    ).slice(0, 3);
+    if (!cleanParticipants.includes(input.paidBy)) {
+      cleanParticipants.unshift(input.paidBy);
+    }
+
+    const nowMs = Date.now();
+    const expense: SplitExpense = {
+      id: `sp_${nowMs}`,
+      title: cleanTitle,
+      totalAmount: cleanAmount,
+      paidBy: input.paidBy,
+      participants: cleanParticipants.slice(0, 3),
+      settledBy: [input.paidBy],
+      note: input.note?.trim().slice(0, 200) || undefined,
+      monthKey: activeMonthKey,
+      createdAt: 'الآن',
+      createdAtMs: nowMs,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      splitExpenses: [expense, ...prev.splitExpenses],
+    }));
+
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateSplitExpense(cloudUid, expense, stateRef.current.activeMemberId));
+    }
+  };
+
+  const toggleSplitExpenseSettled = (expenseId: string, memberId: MemberId) => {
+    const target = stateRef.current.splitExpenses.find((e) => e.id === expenseId);
+    if (!target || memberId === target.paidBy) return;
+    const exists = target.settledBy.includes(memberId);
+    const nextSettled = exists
+      ? target.settledBy.filter((id) => id !== memberId)
+      : [...target.settledBy, memberId];
+
+    setState((prev) => ({
+      ...prev,
+      splitExpenses: prev.splitExpenses.map((e) =>
+        e.id === expenseId ? { ...e, settledBy: nextSettled } : e
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdateSplitExpenseSettled(expenseId, nextSettled));
+    }
+  };
+
+  const addWeeklyChallenge = (input: {
+    title: string;
+    description: string;
+    points: number;
+  }) => {
+    const cleanTitle = input.title.trim().slice(0, 120);
+    if (!cleanTitle) return;
+    const nowMs = Date.now();
+    const challenge: WeeklyChallenge = {
+      id: `wc_${nowMs}`,
+      title: cleanTitle,
+      description: input.description.trim().slice(0, 300),
+      points: Math.max(1, Math.min(50, Math.round(input.points))),
+      weekKey: activeWeekKey,
+      createdBy: stateRef.current.activeMemberId,
+      completedBy: [],
+      createdAt: 'هذا الأسبوع',
+      createdAtMs: nowMs,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      weeklyChallenges: [challenge, ...prev.weeklyChallenges],
+    }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateWeeklyChallenge(cloudUid, challenge));
+    }
+  };
+
+  const toggleWeeklyChallengeComplete = (challengeId: string) => {
+    const cur = stateRef.current;
+    const target = cur.weeklyChallenges.find((c) => c.id === challengeId);
+    if (!target) return;
+    const activeId = cur.activeMemberId;
+    const exists = target.completedBy.includes(activeId);
+    const nextCompleted = exists
+      ? target.completedBy.filter((id) => id !== activeId)
+      : [...target.completedBy, activeId];
+
+    setState((prev) => ({
+      ...prev,
+      weeklyChallenges: prev.weeklyChallenges.map((c) =>
+        c.id === challengeId ? { ...c, completedBy: nextCompleted } : c
+      ),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudUpdateWeeklyChallengeCompleted(challengeId, nextCompleted));
+    }
+  };
+
   const addTradeUpdate = (input: {
     asset: string;
     side: TradeUpdate['side'];
@@ -2446,58 +2789,151 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const sendMessage = (text: string) => {
+  const setTypingActivity = useCallback((activity: TypingActivity) => {
+    const now = Date.now();
+    const prev = lastTypingSentRef.current;
+    if (activity === prev.activity && now - prev.at < 2_200) {
+      return;
+    }
+    lastTypingSentRef.current = { activity, at: now };
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'typing', activity }));
+    }
+  }, []);
+
+  const sendMessage = (
+    text: string,
+    options?: { replyTo?: ChatReplyMeta; mentions?: MemberId[] }
+  ) => {
     const clean = text.trim();
     if (!clean) return;
-    const senderId = stateRef.current.activeMemberId;
+    const cur = stateRef.current;
+    const senderId = cur.activeMemberId;
+    const nowMs = Date.now();
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
+
+    const detectedMentions = extractMentionedMemberIds(clean, cur.members);
+    const mergedMentions = Array.from(
+      new Set([...(options?.mentions ?? []), ...detectedMentions])
+    ).filter((id) => id !== senderId);
+
     const msg: ChatMessage = {
-      id: `m_${Date.now()}`,
+      id: `m_${nowMs}`,
       senderId,
       text: clean,
       kind: 'text',
+      ...(options?.replyTo ? { replyTo: options.replyTo } : {}),
+      ...(mergedMentions.length > 0 ? { mentions: mergedMentions } : {}),
       createdAt: `${hh}:${mm}`,
+      createdAtMs: nowMs,
       encryptedTag: 'E2EE · جلسة موثقة',
+      reactions: [],
+    };
+    setState((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
+    setTypingActivity('idle');
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateMessage(cloudUid, msg));
+    }
+    const senderName =
+      cur.members.find((m) => m.id === senderId)?.name ?? 'عضو';
+    if (mergedMentions.length > 0) {
+      void dispatchBackgroundPush({
+        memberId: senderId,
+        category: 'chat',
+        title: `أشار إليك ${senderName} (@منشن)`,
+        body: clean,
+        tag: `mention_${msg.id}`,
+        section: 'comms',
+        urgent: true,
+        targetMemberIds: mergedMentions,
+      });
+    } else {
+      void dispatchBackgroundPush({
+        memberId: senderId,
+        category: 'chat',
+        title: `رسالة جديدة من ${senderName}`,
+        body: clean,
+        tag: `msg_${msg.id}`,
+        section: 'comms',
+      });
+    }
+  };
+
+  const sendPlaceCardMessage = (marker: LoreEventMarker) => {
+    const cur = stateRef.current;
+    const senderId = cur.activeMemberId;
+    const nowMs = Date.now();
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const districtName = marker.districtId
+      ? cur.districts.find((d) => d.id === marker.districtId)?.loreName
+      : undefined;
+
+    const msg: ChatMessage = {
+      id: `mpl_${nowMs}`,
+      senderId,
+      text: `شارك موقعاً من الخريطة: ${marker.title}`,
+      kind: 'place',
+      placeCard: {
+        markerId: marker.id,
+        title: marker.title,
+        category: marker.category,
+        ...(districtName ? { districtName } : {}),
+        lat: marker.lat,
+        lng: marker.lng,
+      },
+      createdAt: `${hh}:${mm}`,
+      createdAtMs: nowMs,
+      encryptedTag: 'E2EE · بطاقة مكان',
       reactions: [],
     };
     setState((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateMessage(cloudUid, msg));
     }
-    const senderName =
-      stateRef.current.members.find((m) => m.id === senderId)?.name ?? 'عضو';
+    const senderName = cur.members.find((m) => m.id === senderId)?.name ?? 'عضو';
     void dispatchBackgroundPush({
       memberId: senderId,
       category: 'chat',
-      title: `رسالة جديدة من ${senderName}`,
-      body: clean,
+      title: `موقع مشترك من ${senderName}`,
+      body: marker.title,
       tag: `msg_${msg.id}`,
       section: 'comms',
     });
   };
 
-  const sendVoiceMessage = (audioUrl: string, durationSec: number) => {
+  const sendVoiceMessage = (
+    audioUrl: string,
+    durationSec: number,
+    options?: { replyTo?: ChatReplyMeta }
+  ) => {
     const cleanAudio = sanitizeAudioDataUrl(audioUrl);
     if (!cleanAudio) return;
     const senderId = stateRef.current.activeMemberId;
+    const nowMs = Date.now();
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     const cleanDuration = Math.max(1, Math.min(180, Math.round(durationSec)));
     const msg: ChatMessage = {
-      id: `mv_${Date.now()}`,
+      id: `mv_${nowMs}`,
       senderId,
       text: `رسالة صوتية (${cleanDuration} ث)`,
       kind: 'voice',
       audioUrl: cleanAudio,
       audioDurationSec: cleanDuration,
+      ...(options?.replyTo ? { replyTo: options.replyTo } : {}),
       createdAt: `${hh}:${mm}`,
+      createdAtMs: nowMs,
       encryptedTag: 'E2EE · مقطع صوتي',
       reactions: [],
     };
     setState((prev) => ({ ...prev, messages: [...prev.messages, msg] }));
+    setTypingActivity('idle');
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateMessage(cloudUid, msg));
     }
@@ -2522,11 +2958,12 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     if (!cleanQuestion || cleanOptions.length < 2) return;
 
     const senderId = stateRef.current.activeMemberId;
+    const nowMs = Date.now();
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     const msg: ChatMessage = {
-      id: `mp_${Date.now()}`,
+      id: `mp_${nowMs}`,
       senderId,
       text: cleanQuestion,
       kind: 'poll',
@@ -2539,6 +2976,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         })),
       },
       createdAt: `${hh}:${mm}`,
+      createdAtMs: nowMs,
       encryptedTag: 'E2EE · استطلاع سريع',
       reactions: [],
     };
@@ -2614,6 +3052,8 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     caption: string;
     imageUrl: string;
     districtName: string;
+    mediaId?: string;
+    originalDataUrl?: string;
   }) => {
     const nowMs = Date.now();
     const senderId = stateRef.current.activeMemberId;
@@ -2622,6 +3062,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       senderId,
       caption: input.caption,
       imageUrl: input.imageUrl,
+      ...(input.mediaId ? { mediaId: input.mediaId } : {}),
       districtName: input.districtName,
       createdAt: 'الآن',
       createdAtMs: nowMs,
@@ -2629,6 +3070,14 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       reactions: [],
     };
     setState((prev) => ({ ...prev, snaps: [snap, ...prev.snaps] }));
+    if (input.mediaId && input.originalDataUrl) {
+      void saveOriginalMediaLocal(input.mediaId, input.originalDataUrl);
+      if (cloudConnected && cloudUid) {
+        void cloudUploadOriginalMedia(cloudUid, input.mediaId, input.originalDataUrl).catch(
+          () => undefined
+        );
+      }
+    }
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreateSnap(cloudUid, snap));
     }
@@ -2662,15 +3111,72 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const addPrivatePost = (input: { title: string; body: string; imageUrl?: string }) => {
+  const saveSnapToMemories = (snapId: string): boolean => {
+    const cur = stateRef.current;
+    const snap = cur.snaps.find((s) => s.id === snapId);
+    if (!snap) return false;
+    if (cur.savedMemories.some((m) => m.snapId === snap.id)) {
+      return false;
+    }
+    const nowMs = Date.now();
+    const memory: SavedMemory = {
+      id: `mem_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+      snapId: snap.id,
+      senderId: snap.senderId,
+      savedBy: cur.activeMemberId,
+      caption: snap.caption || 'لحظة مميزة',
+      imageUrl: snap.imageUrl,
+      ...(snap.mediaId ? { mediaId: snap.mediaId } : {}),
+      districtName: snap.districtName || 'ولاية وهران',
+      monthKey: activeMonthKey,
+      createdAt: snap.createdAt || 'الآن',
+      createdAtMs: snap.createdAtMs || nowMs,
+    };
+    setState((prev) => ({
+      ...prev,
+      savedMemories: [memory, ...prev.savedMemories],
+    }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudCreateSavedMemory(cloudUid, memory));
+    }
+    return true;
+  };
+
+  const deleteSavedMemory = (memoryId: string) => {
+    setState((prev) => ({
+      ...prev,
+      savedMemories: prev.savedMemories.filter((m) => m.id !== memoryId),
+    }));
+    if (cloudConnected) {
+      runCloud(cloudDeleteSavedMemory(memoryId));
+    }
+  };
+
+  const addPrivatePost = (input: {
+    title: string;
+    body: string;
+    imageUrl?: string;
+    imageUrls?: string[];
+    mediaIds?: string[];
+    originalDataUrls?: string[];
+  }) => {
     const activeId = stateRef.current.activeMemberId;
     const nowMs = Date.now();
+    const album =
+      input.imageUrls && input.imageUrls.length > 0
+        ? input.imageUrls.slice(0, 4)
+        : input.imageUrl
+          ? [input.imageUrl]
+          : [];
+    const mediaIds = (input.mediaIds ?? []).slice(0, 4);
     const post: PrivatePost = {
       id: `p_${nowMs}`,
       authorId: activeId,
       title: input.title,
       body: input.body,
-      imageUrl: input.imageUrl,
+      imageUrl: album[0],
+      ...(album.length > 0 ? { imageUrls: album } : {}),
+      ...(mediaIds.length > 0 ? { mediaIds } : {}),
       createdAt: 'الآن',
       createdAtMs: nowMs,
       acknowledgedBy: [activeId],
@@ -2678,6 +3184,17 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       dislikes: [],
     };
     setState((prev) => ({ ...prev, posts: [post, ...prev.posts] }));
+    if (input.originalDataUrls && input.originalDataUrls.length > 0) {
+      mediaIds.forEach((mId, idx) => {
+        const orig = input.originalDataUrls?.[idx];
+        if (mId && orig) {
+          void saveOriginalMediaLocal(mId, orig);
+          if (cloudConnected && cloudUid) {
+            void cloudUploadOriginalMedia(cloudUid, mId, orig).catch(() => undefined);
+          }
+        }
+      });
+    }
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreatePost(cloudUid, post));
     }
@@ -2756,7 +3273,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
 
   const addPostComment = (
     postId: string,
-    input: { text: string; imageUrl?: string }
+    input: { text: string; imageUrl?: string; mediaId?: string; originalDataUrl?: string }
   ) => {
     const cur = stateRef.current;
     const cleanText = input.text.trim().slice(0, 800);
@@ -2774,6 +3291,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       authorId: cur.activeMemberId,
       text: cleanText,
       imageUrl: cleanImage,
+      ...(input.mediaId ? { mediaId: input.mediaId } : {}),
       createdAt: `${hh}:${mm}`,
       createdAtMs: nowMs,
       likes: [],
@@ -2784,6 +3302,15 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       postComments: [...prev.postComments, comment],
     }));
+
+    if (input.mediaId && input.originalDataUrl) {
+      void saveOriginalMediaLocal(input.mediaId, input.originalDataUrl);
+      if (cloudConnected && cloudUid) {
+        void cloudUploadOriginalMedia(cloudUid, input.mediaId, input.originalDataUrl).catch(
+          () => undefined
+        );
+      }
+    }
 
     if (cloudConnected && cloudUid) {
       runCloud(cloudCreatePostComment(cloudUid, comment));
@@ -2799,6 +3326,24 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
       section: 'overview',
     });
   };
+
+  const resolveOriginalImage = useCallback(
+    async (mediaId?: string, fallbackUrl?: string): Promise<string> => {
+      const fb = fallbackUrl ?? '';
+      if (!mediaId) return fb;
+      const local = await loadOriginalMediaLocal(mediaId);
+      if (local) return local;
+      if (cloudConnected) {
+        const cloudFull = await cloudDownloadOriginalMedia(mediaId);
+        if (cloudFull) {
+          await saveOriginalMediaLocal(mediaId, cloudFull);
+          return cloudFull;
+        }
+      }
+      return fb;
+    },
+    [cloudConnected]
+  );
 
   const toggleCommentLike = (commentId: string) => {
     const cur = stateRef.current;
@@ -3070,6 +3615,23 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
+  const setPinnedBadge = (badgeId: BadgeId | '') => {
+    const activeId = stateRef.current.activeMemberId;
+    if (badgeId !== '') {
+      const earned = badgesByMember[activeId]?.some((b) => b.id === badgeId && b.earned);
+      if (!earned) return;
+    }
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === activeId ? { ...m, pinnedBadgeId: badgeId } : m
+      ),
+    }));
+    if (cloudConnected && cloudUid) {
+      runCloud(cloudUpdateSeatPinnedBadge(cloudUid, activeId, badgeId));
+    }
+  };
+
   const resetDemoData = () => {
     try {
       window.localStorage.removeItem(STORAGE_KEY);
@@ -3089,6 +3651,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
               loreTitle: current.loreTitle,
               deviceLabel: current.deviceLabel,
               bio: current.bio,
+              pinnedBadgeId: current.pinnedBadgeId,
             }
           : dm;
       }),
@@ -3474,6 +4037,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     setMicMuted(false);
     setCamOff(!hasVideo);
     setLocalStreamVersion((v) => v + 1);
+    setCallStartedAtMs(Date.now());
     setInCall(true);
 
     let lastLevelAt = 0;
@@ -3615,6 +4179,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
   const hangUpCall = useCallback(async (): Promise<void> => {
     stopCallResources(true);
     setInCall(false);
+    setCallStartedAtMs(null);
     setCallError(null);
     callSessionIdRef.current = '';
     await leaveCloudCall();
@@ -3840,6 +4405,13 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     setActiveSection('profile');
   };
 
+  const openMapMarker = (markerId: string) => {
+    setFocusedMapMarkerId(markerId);
+    setActiveSection('map');
+  };
+
+  const clearFocusedMapMarker = () => setFocusedMapMarkerId(null);
+
   return (
     <ClubContext.Provider
       value={{
@@ -3865,14 +4437,26 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         selectedProfileId,
         setSelectedProfileId,
         openMemberProfile,
+        focusedMapMarkerId,
+        openMapMarker,
+        clearFocusedMapMarker,
         activeMember,
         activeMonthKey,
+        activeWeekKey,
         onlineByMember,
+        typingByMember,
+        setTypingActivity,
         leaderboard,
         badgesByMember,
+        setPinnedBadge,
         oudnaMonthlyResult,
         castOudnaVote,
         monthlyWrapped,
+        hallOfFame,
+        splitSummary,
+        catchUpSummary,
+        catchUpDismissed,
+        dismissCatchUp,
         sharedWalletBalance,
         goldenPenInfo,
         setActiveMemberId,
@@ -3887,6 +4471,7 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         toggleDistrictCrossedOut,
         toggleMarkerStatus,
         updateEventMarker,
+        rateMapMarker,
         deleteEventMarker,
         toggleMarkerCrossedOut,
         addEventMarker,
@@ -3898,6 +4483,10 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         setPersonalWalletBalance,
         addPersonalTransaction,
         addTradeUpdate,
+        addSplitExpense,
+        toggleSplitExpenseSettled,
+        addWeeklyChallenge,
+        toggleWeeklyChallengeComplete,
         updateGoalProgress,
         contributeToGoal,
         addGoal,
@@ -3907,12 +4496,15 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         publishWord,
         rateWord,
         sendMessage,
+        sendPlaceCardMessage,
         sendVoiceMessage,
         sendPollMessage,
         voteChatPoll,
         toggleMessageReaction,
         sendInstantSnap,
         toggleSnapReaction,
+        saveSnapToMemories,
+        deleteSavedMemory,
         addPrivatePost,
         togglePostAcknowledge,
         togglePostLike,
@@ -3920,9 +4512,11 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         addPostComment,
         toggleCommentLike,
         toggleCommentDislike,
+        resolveOriginalImage,
         callPeers,
         callSignals,
         inCall,
+        callStartedAtMs,
         callMode,
         micMuted,
         camOff,

@@ -77,7 +77,7 @@ export function ActionModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/55 dark:bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 dark:bg-black/80"
       onClick={onClose}
     >
       <div
@@ -86,7 +86,7 @@ export function ActionModal({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="animate-sheet-up w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto liquid-glass rounded-t-[28px] sm:rounded-[24px] p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 text-[var(--text-primary)]"
+        className="w-full sm:max-w-lg max-h-[88svh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--glass-border)] shadow-2xl rounded-t-[28px] sm:rounded-[24px] p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4 text-[var(--text-primary)]"
       >
         <div
           aria-hidden="true"
@@ -112,6 +112,101 @@ export function ActionModal({
         </div>
 
         {children}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+interface FloatingTextEditorModalProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  value: string;
+  onChange: (next: string) => void;
+  placeholder?: string;
+  maxLength?: number;
+  draftSavedLabel?: string;
+  onConfirm?: () => void;
+  confirmLabel?: string;
+}
+
+export function FloatingTextEditorModal({
+  open,
+  onClose,
+  title,
+  value,
+  onChange,
+  placeholder = 'اكتب نصك هنا بكل راحة...',
+  maxLength = 1500,
+  draftSavedLabel,
+  onConfirm,
+  confirmLabel = 'اعتماد النص',
+}: FloatingTextEditorModalProps) {
+  if (!open || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 dark:bg-black/80"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-xl bg-[var(--bg-surface)] border border-[var(--glass-border)] shadow-2xl rounded-t-[26px] sm:rounded-[24px] p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 text-[var(--text-primary)]"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+          <div>
+            <h3 className="text-sm font-bold font-display text-[var(--text-primary)]">{title}</h3>
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              {draftSavedLabel || 'محرر مريح — تُحفظ المسودة تلقائياً أثناء الكتابة'}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label={`إغلاق ${title}`}
+            onClick={onClose}
+            className="w-10 h-10 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <textarea
+          autoFocus
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          maxLength={maxLength}
+          rows={7}
+          placeholder={placeholder}
+          className="w-full rounded-2xl bg-[var(--bg-muted)] border border-[var(--border-strong)] px-3.5 py-3 text-sm leading-relaxed text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] resize-y min-h-[160px]"
+        />
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-mono text-[var(--text-muted)]">
+            {value.length}/{maxLength}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] min-h-[40px]"
+            >
+              متابعة في النموذج
+            </button>
+            {onConfirm && (
+              <button
+                type="button"
+                onClick={onConfirm}
+                className="px-4 py-2 rounded-xl bg-[var(--accent-primary)] text-white text-xs font-bold hover:opacity-95 min-h-[40px]"
+              >
+                {confirmLabel}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </div>,
     document.body

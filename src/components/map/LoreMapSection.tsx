@@ -16,7 +16,9 @@ import {
   PenTool,
   Plus,
   RotateCcw,
+  Share2,
   SlidersHorizontal,
+  Star,
   Trash2,
   Type,
   Undo2,
@@ -32,6 +34,7 @@ import {
 } from '../../data/markerCatalog';
 import { PRESENCE_META, THREAT_META } from '../../data/seedData';
 import {
+  computePlaceRatingStats,
   computePolygonCentroid,
   computeZoomMarkerScale,
   findNearestDistrictId,
@@ -186,11 +189,16 @@ export function LoreMapSection() {
     toggleDistrictCrossedOut,
     toggleMarkerStatus,
     updateEventMarker,
+    rateMapMarker,
     deleteEventMarker,
     toggleMarkerCrossedOut,
     addEventMarker,
     updateMemberManualLocation,
     updateMemberGpsLocation,
+    focusedMapMarkerId,
+    clearFocusedMapMarker,
+    sendPlaceCardMessage,
+    setActiveSection,
   } = useClub();
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -224,6 +232,8 @@ export function LoreMapSection() {
   const [editingMarkerInfo, setEditingMarkerInfo] = useState<boolean>(false);
   const [showInspectorSheet, setShowInspectorSheet] = useState<boolean>(false);
   const [mapFeedback, setMapFeedback] = useState<string | null>(null);
+  const [ratingStars, setRatingStars] = useState<1 | 2 | 3 | 4 | 5>(5);
+  const [ratingNote, setRatingNote] = useState<string>('');
 
   // Drawing new flexible zone state
   const [draftZonePoints, setDraftZonePoints] = useState<[number, number][]>([]);
@@ -323,10 +333,35 @@ export function LoreMapSection() {
         setDraftMarkerCategory(found.category);
         setDraftMarkerOwnerId(found.ownerId ?? activeMember.id);
         setDraftMarkerDesc(found.description);
+        const existingRating = found.ratings?.[activeMember.id];
+        setRatingStars(existingRating?.stars ?? 5);
+        setRatingNote(existingRating?.note ?? '');
       }
     },
     [markers, activeMember.id]
   );
+
+  useEffect(() => {
+    if (!selectedMarker) return;
+    const myRating = selectedMarker.ratings?.[activeMember.id];
+    setRatingStars(myRating?.stars ?? 5);
+    setRatingNote(myRating?.note ?? '');
+  }, [selectedMarker?.id, activeMember.id]);
+
+  useEffect(() => {
+    if (!focusedMapMarkerId) return;
+    const target = markers.find((m) => m.id === focusedMapMarkerId);
+    if (!target) {
+      clearFocusedMapMarker();
+      return;
+    }
+    selectMarker(target.id);
+    if (mapRef.current) {
+      mapRef.current.jumpTo({ center: [target.lng, target.lat], zoom: 16 });
+      setCurrentZoom(16);
+    }
+    clearFocusedMapMarker();
+  }, [focusedMapMarkerId, markers, mapReady, selectMarker, clearFocusedMapMarker]);
 
   const isDistrictRevealed = useCallback(
     (districtId: string) => {
@@ -1125,6 +1160,7 @@ export function LoreMapSection() {
     });
     setSelectedMarkerId(createdId);
     setInspectorTab('markers');
+    setShowInspectorSheet(true);
     setMarkerFilter('all');
     setDraftMarkerTitle(resolvedTitle);
     setDraftMarkerCategory(newMarkerCategory);
@@ -1875,6 +1911,123 @@ export function LoreMapSection() {
                                 {selectedMarker.description}
                               </p>
 
+                              {/* Trio Place Ratings & Short Notes */}
+                              {(() => {
+                                const stats = computePlaceRatingStats(selectedMarker.ratings);
+                                return (
+                                  <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3 space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-xs font-bold text-[var(--text-primary)]">
+                                        تقييم وملاحظات الثلاثي
+                                      </span>
+                                      {stats.count > 0 ? (
+                                        <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-500 font-mono-nums">
+                                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                                          <span>{stats.average}</span>
+                                          <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                                            ({stats.count})
+                                          </span>
+                                        </span>
+                                      ) : (
+                                        <span className="text-[11px] text-[var(--text-faint)]">
+                                          لا توجد تقييمات بعد
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {stats.entries.length > 0 && (
+                                      <div className="space-y-1.5">
+                                        {stats.entries.map((entry) => {
+                                          const rMember = members.find(
+                                            (m) => m.id === entry.memberId
+                                          );
+                                          return (
+                                            <div
+                                              key={entry.memberId}
+                                              className="rounded-xl bg-[var(--bg-surface-soft)] px-2.5 py-2 text-xs space-y-0.5"
+                                            >
+                                              <div className="flex items-center justify-between gap-2">
+                                                <span className="font-semibold text-[var(--text-primary)]">
+                                                  {rMember?.name ?? entry.memberId}
+                                                </span>
+                                                <span className="inline-flex items-center gap-0.5 text-amber-500 font-mono-nums font-bold">
+                                                  {Array.from({ length: entry.stars }).map((_, idx) => (
+                                                    <Star
+                                                      key={idx}
+                                                      className="w-3 h-3 fill-amber-400 text-amber-400"
+                                                    />
+                                                  ))}
+                                                </span>
+                                              </div>
+                                              {entry.note && (
+                                                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                                                  {entry.note}
+                                                </p>
+                                              )}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+
+                                    <form
+                                      onSubmit={(ev) => {
+                                        ev.preventDefault();
+                                        rateMapMarker(
+                                          selectedMarker.id,
+                                          ratingStars,
+                                          ratingNote
+                                        );
+                                        setMapFeedback('تم حفظ تقييمك للمكان.');
+                                      }}
+                                      className="space-y-2 pt-1 border-t border-[var(--border-subtle)]"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                                          تقييمك:
+                                        </span>
+                                        <div className="flex items-center gap-1">
+                                          {([1, 2, 3, 4, 5] as const).map((starVal) => (
+                                            <button
+                                              key={starVal}
+                                              type="button"
+                                              onClick={() => setRatingStars(starVal)}
+                                              aria-label={`${starVal} نجوم`}
+                                              className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-[var(--bg-hover)]"
+                                            >
+                                              <Star
+                                                className={`w-4 h-4 ${
+                                                  starVal <= ratingStars
+                                                    ? 'fill-amber-400 text-amber-400'
+                                                    : 'text-[var(--text-faint)]'
+                                                }`}
+                                              />
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center gap-1.5">
+                                        <input
+                                          type="text"
+                                          maxLength={140}
+                                          aria-label="ملاحظة قصيرة عن المكان"
+                                          value={ratingNote}
+                                          onChange={(e) => setRatingNote(e.target.value)}
+                                          placeholder="أفضل توقيت، السعر، الجودة..."
+                                          className="flex-1 min-w-0 min-h-[38px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-2.5 text-xs text-[var(--text-primary)] outline-none"
+                                        />
+                                        <button
+                                          type="submit"
+                                          className="min-h-[38px] px-3 rounded-xl btn-cta-emerald text-xs font-bold shrink-0"
+                                        >
+                                          حفظ
+                                        </button>
+                                      </div>
+                                    </form>
+                                  </div>
+                                );
+                              })()}
+
                               <div className="grid grid-cols-2 gap-2 pt-1">
                                 <button
                                   type="button"
@@ -1906,6 +2059,19 @@ export function LoreMapSection() {
                                   </span>
                                 </button>
                               </div>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sendPlaceCardMessage(selectedMarker);
+                                  setMapFeedback(`تمت مشاركة «${selectedMarker.title}» في الدردشة.`);
+                                  setActiveSection('comms');
+                                }}
+                                className="w-full min-h-[40px] px-3 rounded-xl btn-surface-pill border-[var(--accent-primary-border)] text-[var(--accent-primary)] text-xs font-bold flex items-center justify-center gap-1.5"
+                              >
+                                <Share2 className="w-3.5 h-3.5" />
+                                <span>إرسال الموقع في الدردشة للاتفاق على اللقاء</span>
+                              </button>
                             </>
                           );
                         })()
@@ -1962,6 +2128,7 @@ export function LoreMapSection() {
                         mk.ownerId,
                         members
                       );
+                      const stats = computePlaceRatingStats(mk.ratings);
                       return (
                         <button
                           key={mk.id}
@@ -2000,7 +2167,13 @@ export function LoreMapSection() {
                               {mk.title}
                             </span>
                           </span>
-                          <span className="shrink-0 text-xs flex items-center gap-1 text-[var(--text-muted)]">
+                          <span className="shrink-0 text-xs flex items-center gap-1.5 text-[var(--text-muted)]">
+                            {stats.count > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-amber-500 font-mono-nums font-bold">
+                                <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                                {stats.average}
+                              </span>
+                            )}
                             {mk.crossedOut ? (
                               <AlertTriangle className="w-3.5 h-3.5 text-[var(--danger)]" />
                             ) : (

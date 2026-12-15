@@ -5,6 +5,8 @@ import {
   Compass,
   LayoutDashboard,
   MessageSquare,
+  Mic,
+  MicOff,
   Moon,
   Phone,
   PhoneOff,
@@ -31,7 +33,7 @@ import { ProfileModal, type ProfileTab } from './components/profile/ProfileModal
 import { SectionSkeleton } from './components/ui/StudioPrimitives';
 import { useTheme, type AppTheme } from './hooks/useTheme';
 import { ClubProvider, useClub } from './store/ClubContext';
-import type { MemberId, NavSection } from './types/club';
+import type { NavSection } from './types/club';
 
 const LoreMapSection = lazy(() =>
   import('./components/map/LoreMapSection').then((m) => ({ default: m.LoreMapSection }))
@@ -133,6 +135,105 @@ interface ThemeBridgeProps {
   onToggleTheme: () => void;
 }
 
+function FloatingCallBar({
+  startedAtMs,
+  peersCount,
+  micMuted,
+  onToggleMute,
+  onReturnToCall,
+  onHangUp,
+}: {
+  startedAtMs: number | null;
+  peersCount: number;
+  micMuted: boolean;
+  onToggleMute: () => void;
+  onReturnToCall: () => void;
+  onHangUp: () => void;
+}) {
+  const [elapsedSec, setElapsedSec] = useState(() =>
+    startedAtMs ? Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)) : 0
+  );
+
+  useEffect(() => {
+    const update = () => {
+      setElapsedSec(
+        startedAtMs ? Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)) : 0
+      );
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [startedAtMs]);
+
+  const mins = Math.floor(elapsedSec / 60);
+  const secs = elapsedSec % 60;
+  const formattedTimer = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  return (
+    <div
+      role="region"
+      aria-label="منصة المكالمة المصغرة"
+      className="fixed top-[3.9rem] inset-x-3 sm:inset-x-auto sm:left-6 sm:w-[440px] z-[65] max-h-[82px] rounded-2xl bg-[var(--bg-surface)] border border-emerald-400/55 shadow-2xl px-3.5 py-2 flex items-center justify-between gap-2"
+    >
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)] truncate">
+            <span>مكالمة الثلاثي</span>
+            <span
+              dir="ltr"
+              className="font-mono-nums tabular-nums text-[var(--accent-primary)]"
+            >
+              {formattedTimer}
+            </span>
+          </div>
+          {peersCount > 0 && (
+            <div className="text-[11px] text-[var(--text-muted)] truncate">
+              {peersCount} عضو متصل الآن
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={onToggleMute}
+          aria-label={micMuted ? 'إلغاء كتم الميكروفون' : 'كتم الميكروفون'}
+          title={micMuted ? 'إلغاء الكتم' : 'كتم'}
+          className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors ${
+            micMuted
+              ? 'bg-rose-500/20 border-rose-400/60 text-rose-500'
+              : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+          }`}
+        >
+          {micMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={onReturnToCall}
+          className="min-h-[40px] px-3 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1"
+        >
+          <Phone className="w-3.5 h-3.5" />
+          <span className="hidden xs:inline">العودة للمكالمة</span>
+          <span className="xs:hidden">عودة</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onHangUp}
+          aria-label="إنهاء المكالمة"
+          title="إنهاء المكالمة"
+          className="w-10 h-10 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center transition-colors"
+        >
+          <PhoneOff className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
   const {
     activeSection,
@@ -140,6 +241,9 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
     activeMember,
     onlineByMember,
     inCall,
+    callStartedAtMs,
+    micMuted,
+    toggleMicMute,
     callPeers,
     hangUpCall,
     openMemberProfile,
@@ -297,6 +401,17 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
         </div>
       </header>
 
+      {inCall && activeSection !== 'comms' && (
+        <FloatingCallBar
+          startedAtMs={callStartedAtMs}
+          peersCount={activeRemotePeersCount}
+          micMuted={micMuted}
+          onToggleMute={toggleMicMute}
+          onReturnToCall={() => setActiveSection('comms')}
+          onHangUp={() => void hangUpCall()}
+        />
+      )}
+
       {/* Main Content Workspace */}
       <div
         className={`relative z-10 flex-1 w-full mx-auto ${
@@ -309,40 +424,8 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
             isMapView
               ? 'p-0 sm:p-4 pb-[5.5rem] lg:pb-6'
               : 'p-4 sm:p-6 pb-32 lg:pb-10 space-y-5'
-          }`}
+          } ${inCall && activeSection !== 'comms' && !isMapView ? 'pt-20 sm:pt-20' : ''}`}
         >
-          {inCall && activeSection !== 'comms' && (
-            <div className="clean-card rounded-[16px] border-emerald-400/45 bg-emerald-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--accent-primary)]">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                <span>مكالمة نشطة للثلاثي</span>
-                {activeRemotePeersCount > 0 && (
-                  <span className="text-[var(--text-muted)] font-normal">
-                    ({activeRemotePeersCount} متواجد الآن)
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('comms')}
-                  className="min-h-[36px] px-3.5 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>العودة للمكالمة</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void hangUpCall()}
-                  className="min-h-[36px] px-3 rounded-full bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5"
-                >
-                  <PhoneOff className="w-3.5 h-3.5" />
-                  <span>إنهاء</span>
-                </button>
-              </div>
-            </div>
-          )}
-
           {!inCall && activeRemotePeersCount > 0 && activeSection !== 'comms' && (
             <div className="clean-card rounded-[16px] border-[var(--accent-primary-border)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
