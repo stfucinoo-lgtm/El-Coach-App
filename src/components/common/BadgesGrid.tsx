@@ -180,106 +180,98 @@ export function BadgesGrid({
   }
 
   if (variant === 'profile') {
+    const orderedBadges = [...earned, ...locked];
     return (
-      <div className="space-y-4">
-        {earned.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {earned.map((badge) => {
-              const Icon = BADGE_ICONS[badge.id];
-              const tone = TIER_STYLES[badge.tier];
-              const isPinned = pinnedBadgeId === badge.id;
+      <div className="space-y-3">
+        <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1">
+          {orderedBadges.map((badge) => {
+            const Icon = BADGE_ICONS[badge.id];
+            const tone = TIER_STYLES[badge.tier];
+            const isPinned = pinnedBadgeId === badge.id;
+
+            if (badge.earned) {
               return (
                 <div
                   key={badge.id}
-                  className={`rounded-2xl border px-3.5 py-3 flex items-center gap-3 transition-colors ${
+                  className={`snap-start shrink-0 w-[168px] sm:w-[184px] rounded-[16px] p-4 flex flex-col items-center text-center gap-2.5 transition-all duration-150 ease-out ${
                     isPinned
-                      ? `${tone.border}`
-                      : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)]'
+                      ? `${tone.border} border`
+                      : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)]'
                   }`}
                 >
                   <div
-                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${tone.border}`}
+                    className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${tone.iconBg}`}
                   >
-                    <Icon className={`w-4.5 h-4.5 ${tone.iconColor}`} />
+                    <Icon className={`w-5 h-5 ${tone.iconColor}`} />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs sm:text-[13px] font-bold text-[var(--text-primary)] truncate">
-                        {badge.title}
-                      </span>
-                      {onPinBadge ? (
-                        <button
-                          type="button"
-                          onClick={() => onPinBadge(isPinned ? '' : badge.id)}
-                          aria-pressed={isPinned}
-                          aria-label={
-                            isPinned
-                              ? `إلغاء تثبيت وسام ${badge.title}`
-                              : `تثبيت وسام ${badge.title} بجانب الاسم`
-                          }
-                          title={isPinned ? 'إلغاء التثبيت' : 'تثبيت بجانب الاسم'}
-                          className={`min-h-[30px] px-2 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
-                            isPinned
-                              ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white'
-                              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          <Pin className="w-3 h-3" />
-                          <span>{isPinned ? 'مثبّت' : 'تثبيت'}</span>
-                        </button>
-                      ) : (
-                        <Check className={`w-3.5 h-3.5 shrink-0 ${tone.iconColor}`} />
-                      )}
+                  <div className="min-w-0 w-full space-y-0.5">
+                    <div className="text-sm font-bold text-[var(--text-primary)] truncate">
+                      {badge.title}
                     </div>
-                    <div className="text-xs font-mono-nums text-[var(--text-muted)] truncate mt-0.5">
+                    <div className="text-xs font-mono-nums tabular-nums text-[var(--text-muted)] truncate">
                       {badge.metricLabel}
                     </div>
                   </div>
+                  {onPinBadge ? (
+                    <button
+                      type="button"
+                      onClick={() => onPinBadge(isPinned ? '' : badge.id)}
+                      aria-pressed={isPinned}
+                      aria-label={
+                        isPinned
+                          ? `إلغاء تثبيت وسام ${badge.title}`
+                          : `تثبيت وسام ${badge.title} بجانب الاسم`
+                      }
+                      className={`min-h-[34px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-all duration-150 ease-out active:scale-[0.97] ${
+                        isPinned
+                          ? 'bg-[var(--accent-primary)] text-white'
+                          : 'bg-[var(--bg-chip)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <Pin className="w-3 h-3" strokeWidth={1.85} />
+                      <span>{isPinned ? 'مثبّت' : 'تثبيت'}</span>
+                    </button>
+                  ) : (
+                    <span className={`inline-flex items-center gap-1 text-xs font-semibold ${tone.accentText}`}>
+                      <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>مكتسب</span>
+                    </span>
+                  )}
                 </div>
               );
-            })}
-          </div>
-        ) : (
-          <div className="rounded-2xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] px-4 py-3.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-full bg-[var(--bg-chip)] flex items-center justify-center shrink-0">
-                <Award className="w-4 h-4 text-[var(--text-muted)]" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-[var(--text-primary)]">
-                  لا توجد أوسمة مكتسبة بعد
-                </div>
-                <p className="text-xs text-[var(--text-muted)] truncate">
-                  شارك في المنشورات أو الدردشة أو الأهداف أو تقسيم الفواتير لفتح أول وسام
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
+            }
 
-        {locked.length > 0 && (
-          <div className="pt-1 border-t border-[var(--border-subtle)]">
-            <div className="flex flex-wrap items-center gap-2 pt-2.5">
-              <span className="text-xs font-medium text-[var(--text-faint)] pl-1">
-                قيد التحدي:
-              </span>
-              {locked.map((badge) => {
-                const Icon = BADGE_ICONS[badge.id];
-                return (
-                  <button
-                    key={badge.id}
-                    type="button"
-                    onClick={onShowAll}
-                    title={`${badge.subtitle} — ${badge.metricLabel}`}
-                    className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-full bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-muted)] transition-colors"
-                  >
-                    <Icon className="w-3.5 h-3.5 text-[var(--text-faint)] shrink-0" />
-                    <span>{badge.title}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+            return (
+              <button
+                key={badge.id}
+                type="button"
+                onClick={onShowAll}
+                title={`${badge.subtitle} — ${badge.metricLabel}`}
+                className="snap-start shrink-0 w-[168px] sm:w-[184px] rounded-[16px] p-4 flex flex-col items-center text-center gap-2.5 bg-[var(--bg-surface-soft)] opacity-70 hover:opacity-100 transition-all duration-150 ease-out active:scale-[0.97]"
+              >
+                <div className="relative w-12 h-12 rounded-full bg-[var(--bg-chip)] flex items-center justify-center shrink-0">
+                  <Icon className="w-5 h-5 text-[var(--text-muted)]" />
+                  <span className="absolute -bottom-0.5 -end-0.5 w-5 h-5 rounded-full bg-[var(--bg-surface)] flex items-center justify-center">
+                    <Lock className="w-3 h-3 text-[var(--text-faint)]" strokeWidth={2} />
+                  </span>
+                </div>
+                <div className="min-w-0 w-full space-y-0.5">
+                  <div className="text-sm font-semibold text-[var(--text-secondary)] truncate">
+                    {badge.title}
+                  </div>
+                  <div className="text-xs font-mono-nums tabular-nums text-[var(--text-faint)] truncate">
+                    {badge.metricLabel}
+                  </div>
+                </div>
+                <span className="text-xs text-[var(--text-faint)]">قيد التحدي</span>
+              </button>
+            );
+          })}
+        </div>
+        {earned.length === 0 && (
+          <p className="text-xs text-[var(--text-muted)] text-center">
+            شارك في المنشورات أو الدردشة أو الأهداف أو تقسيم الفواتير لفتح أول وسام.
+          </p>
         )}
       </div>
     );

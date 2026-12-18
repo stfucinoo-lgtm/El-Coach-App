@@ -61,7 +61,7 @@ export function OudnaMonthlyVoteCard() {
       </div>
 
       {/* Live Winner / Tie Summary Strip */}
-      <div className="rounded-2xl bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="rounded-[12px] bg-[var(--bg-surface-soft)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         {currentWinner ? (
           <div className="flex items-center gap-2 text-[var(--text-primary)] font-semibold">
             <Sparkles className="w-4 h-4 text-[var(--warning)] shrink-0" />
@@ -116,12 +116,12 @@ export function OudnaMonthlyVoteCard() {
               type="button"
               onClick={() => castOudnaVote(m.id)}
               aria-pressed={votedByMe}
-              className={`rounded-2xl border p-3 text-right transition-all flex flex-col justify-between gap-2.5 ${
+              className={`rounded-[16px] p-3.5 text-start transition-all duration-150 ease-out active:scale-[0.97] flex flex-col justify-between gap-2.5 ${
                 votedByMe
-                  ? 'border-[var(--warning)] bg-[var(--warning-soft)]'
+                  ? 'ring-1 ring-[var(--warning)] bg-[var(--warning-soft)]'
                   : isWinner
-                    ? 'border-[var(--accent-primary-border)] bg-[var(--bg-surface-soft)] hover:border-[var(--warning-border)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] hover:border-[var(--border-strong)]'
+                    ? 'ring-1 ring-[var(--accent-primary-border)] bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-hover)]'
+                    : 'bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-hover)]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -167,7 +167,7 @@ export function OudnaMonthlyVoteCard() {
                   <span className="truncate">
                     {voterNames.length > 0 ? voterNames.join('، ') : 'لا أصوات بعد'}
                   </span>
-                  <span className="font-mono-nums font-bold text-[var(--text-primary)] shrink-0">
+                  <span className="font-mono-nums tabular-nums font-bold text-[var(--text-primary)] shrink-0">
                     {count}
                   </span>
                 </div>

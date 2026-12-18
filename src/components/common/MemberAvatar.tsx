@@ -8,7 +8,7 @@ interface MemberAvatarProps {
   name: string;
   avatarUrl: string;
   accentColor?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   rounded?: 'xl' | 'full';
   hasGoldenPen?: boolean;
   presence?: PresenceCode;
@@ -38,24 +38,34 @@ export function MemberAvatar({
         ? 'w-9 h-9 text-xs'
         : size === 'lg'
           ? 'w-14 h-14 text-base'
-          : 'w-12 h-12 text-sm';
+          : size === 'xl'
+            ? 'w-24 h-24 text-2xl'
+            : 'w-12 h-12 text-sm';
 
   const dotPos =
     size === 'xs'
       ? '-bottom-0.5 -end-0.5'
       : size === 'sm'
         ? '-bottom-0.5 -end-0.5'
-        : 'bottom-0 end-0';
+        : size === 'xl'
+          ? 'bottom-1 end-1'
+          : 'bottom-0 end-0';
 
   const dotSize: 'xs' | 'sm' | 'md' | 'lg' =
-    size === 'xs' ? 'xs' : size === 'sm' ? 'sm' : size === 'lg' ? 'lg' : 'md';
+    size === 'xs'
+      ? 'xs'
+      : size === 'sm'
+        ? 'sm'
+        : size === 'lg' || size === 'xl'
+          ? 'lg'
+          : 'md';
 
   const dotLegacyDims =
     size === 'xs'
       ? 'w-2 h-2'
       : size === 'sm'
         ? 'w-2.5 h-2.5'
-        : size === 'lg'
+        : size === 'lg' || size === 'xl'
           ? 'w-3.5 h-3.5'
           : 'w-3 h-3';
 
