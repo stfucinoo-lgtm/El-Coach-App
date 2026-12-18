@@ -409,8 +409,8 @@ export function MemberProfileSection({
             )}
           </div>
 
-          {/* 3 Large Stats Row Separated by Thin Hairline Dividers (No Nested Cards) */}
-          <div className="w-full max-w-lg grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[var(--border-subtle)] pt-2">
+          {/* 3 Large Stats Row */}
+          <div className="w-full max-w-lg grid grid-cols-3 pt-2">
             <div className="px-2 sm:px-4 space-y-0.5">
               <div className="text-[24px] sm:text-[28px] font-bold font-display tabular-nums text-[var(--text-primary)] leading-[1.2]">
                 {standing?.totalPoints ?? 0}

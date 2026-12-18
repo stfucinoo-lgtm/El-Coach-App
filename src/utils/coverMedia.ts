@@ -1,17 +1,21 @@
-export const COVER_ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-export const COVER_MAX_SOURCE_BYTES = 8 * 1024 * 1024; // 8 MB pre-compression
+export const COVER_ACCEPTED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+export const COVER_MAX_SOURCE_BYTES = 15 * 1024 * 1024; // 15 MB pre-compression
 export const COVER_MAX_WIDTH = 1280;
 export const COVER_TARGET_BYTES = 220 * 1024; // Target <= 220 KB binary (~295 KB base64)
 export const MAX_COVER_DATA_URL_LENGTH = 340_000;
 const COVER_QUALITY_STEPS = [0.8, 0.7, 0.58, 0.46, 0.36];
 const COVER_WIDTH_LADDER = [1280, 1024, 840];
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i;
 
 export function validateCoverFile(file: File): string | null {
-  if (!COVER_ACCEPTED_TYPES.includes(file.type)) {
-    return 'يرجى اختيار صورة بصيغة JPG أو PNG أو WebP فقط.';
+  const mime = (file.type || '').toLowerCase().trim();
+  const hasImageMime = mime.startsWith('image/');
+  const hasImageExt = IMAGE_EXT_RE.test(file.name || '');
+  if (!hasImageMime && !hasImageExt) {
+    return 'يرجى اختيار ملف صورة صالح (JPG أو PNG أو WebP).';
   }
   if (file.size > COVER_MAX_SOURCE_BYTES) {
-    return 'حجم الصورة كبير جداً. الحد الأقصى هو 8 ميجابايت.';
+    return 'حجم الصورة كبير جداً. الحد الأقصى هو 15 ميجابايت.';
   }
   return null;
 }

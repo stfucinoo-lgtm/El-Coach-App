@@ -298,21 +298,23 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
         }}
       />
 
-      {/* Compact Floating Brand Pill + Dropdown Menu */}
-      <BrandHeaderMenu
-        activeSection={activeSection}
-        currentPageLabel={currentMeta.shortLabel}
-        currentPageIcon={currentMeta.icon}
-        activeMember={activeMember}
-        isOnline={Boolean(onlineByMember[activeMember.id])}
-        theme={theme}
-        onToggleTheme={onToggleTheme}
-        pushSubscribed={pushSubscribed}
-        unreadNotificationsCount={commsUnread}
-        onOpenProfile={() => openMemberProfile(activeMember.id)}
-        onOpenSettings={() => openSettingsModal('info')}
-        onOpenNotifications={() => openSettingsModal('badges')}
-      />
+      {/* Compact Floating Brand Pill + Dropdown Menu (hidden in Comms room so back button is unobstructed) */}
+      {!isCommsView && (
+        <BrandHeaderMenu
+          activeSection={activeSection}
+          currentPageLabel={currentMeta.shortLabel}
+          currentPageIcon={currentMeta.icon}
+          activeMember={activeMember}
+          isOnline={Boolean(onlineByMember[activeMember.id])}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          pushSubscribed={pushSubscribed}
+          unreadNotificationsCount={commsUnread}
+          onOpenProfile={() => openMemberProfile(activeMember.id)}
+          onOpenSettings={() => openSettingsModal('info')}
+          onOpenNotifications={() => openSettingsModal('badges')}
+        />
+      )}
 
       {/* Desktop Floating Liquid Glass Navigation Pill Bar */}
       <div

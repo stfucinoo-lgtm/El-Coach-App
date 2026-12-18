@@ -718,7 +718,7 @@ export function CommsSection() {
       className={
         tab === 'chat'
           ? 'relative flex flex-col w-full h-[100dvh] lg:h-[calc(100dvh-4rem)] lg:mt-16 overflow-hidden bg-[var(--bg-canvas)]'
-          : 'space-y-4 px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+64px)] pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10'
+          : 'space-y-4 px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] lg:pt-20 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10'
       }
     >
       {/* Non-chat tabs header + segmented switcher */}
@@ -774,7 +774,7 @@ export function CommsSection() {
           }}
         >
           {/* Floating Translucent Native Chat Header */}
-          <header className="relative z-30 shrink-0 pt-[calc(env(safe-area-inset-top)+60px)] lg:pt-3 pb-3 px-4 flex items-center justify-between gap-3">
+          <header className="relative z-30 shrink-0 pt-[max(0.75rem,env(safe-area-inset-top))] lg:pt-3 pb-3 px-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Check,
@@ -9,10 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import {
-  COVER_ACCEPTED_TYPES,
-  validateCoverFile,
-} from '../../utils/coverMedia';
+import { validateCoverFile } from '../../utils/coverMedia';
 
 const TARGET_OUTPUT_WIDTH = 1280;
 const TARGET_ASPECT = 3; // 3:1
@@ -38,6 +36,21 @@ interface ImageMetrics {
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.length > 0) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('تعذر قراءة الصورة المختارة.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('تعذر قراءة الصورة المختارة.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -75,6 +88,7 @@ export function CoverCropSheet({
   onSaveCover,
   onRemoveCover,
 }: CoverCropSheetProps) {
+  const fileInputId = useId();
   const [mode, setMode] = useState<SheetMode>('actions');
   const [selectedSrc, setSelectedSrc] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<ImageMetrics | null>(null);
@@ -85,7 +99,6 @@ export function CoverCropSheet({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{
@@ -97,19 +110,10 @@ export function CoverCropSheet({
   }>({ active: false, startX: 0, startY: 0, originX: 0, originY: 0 });
   const pinchRef = useRef<{ startDist: number; startZoom: number } | null>(null);
 
-  const cleanupObjectUrl = useCallback((url: string | null) => {
-    if (url && url.startsWith('blob:')) {
-      URL.revokeObjectURL(url);
-    }
-  }, []);
-
   // Reset sheet state cleanly when opened/closed
   useEffect(() => {
     if (!open) {
-      setSelectedSrc((prev) => {
-        cleanupObjectUrl(prev);
-        return null;
-      });
+      setSelectedSrc(null);
       setMode('actions');
       setMetrics(null);
       setZoom(1);
@@ -118,22 +122,26 @@ export function CoverCropSheet({
       setErrorMsg(null);
       setRemoving(false);
     }
-  }, [open, cleanupObjectUrl]);
+  }, [open]);
 
-  // Escape closes unless actively uploading
+  // Escape closes only this sheet (capture phase so parent ActionModal doesn't close behind it)
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && mode !== 'uploading' && !removing) {
-        onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (mode !== 'uploading' && !removing) {
+          onClose();
+        }
       }
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [open, mode, removing, onClose]);
 
@@ -153,6 +161,15 @@ export function CoverCropSheet({
     ro.observe(frameRef.current);
     return () => ro.disconnect();
   }, [open, mode]);
+
+  // Fallback for already-decoded cached images
+  useEffect(() => {
+    if (!open || mode !== 'crop' || !selectedSrc || metrics) return;
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setMetrics({ natW: img.naturalWidth, natH: img.naturalHeight });
+    }
+  }, [open, mode, selectedSrc, metrics]);
 
   const computeBounds = useCallback(
     (z: number, m: ImageMetrics | null, f: { w: number; h: number }) => {
@@ -184,7 +201,7 @@ export function CoverCropSheet({
     });
   }, [zoom, metrics, frameSize, computeBounds]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -196,19 +213,22 @@ export function CoverCropSheet({
       return;
     }
 
-    const objectUrl = URL.createObjectURL(file);
-    setSelectedSrc((prev) => {
-      cleanupObjectUrl(prev);
-      return objectUrl;
-    });
-    setMetrics(null);
-    setZoom(1);
-    setOffset({ x: 0, y: 0 });
-    setMode('crop');
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setMetrics(null);
+      setZoom(1);
+      setOffset({ x: 0, y: 0 });
+      setSelectedSrc(dataUrl);
+      setMode('crop');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'تعذر قراءة الصورة المختارة.'
+      );
+    }
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch') return; // Handled by touch listeners for smooth pinch-zoom
+    if (e.pointerType === 'touch') return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
       active: true,
@@ -329,7 +349,7 @@ export function CoverCropSheet({
       setMode('success');
       window.setTimeout(() => {
         onClose();
-      }, 900);
+      }, 850);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'حدث خطأ أثناء معالجة صورة الغلاف.'
@@ -353,16 +373,16 @@ export function CoverCropSheet({
     }
   };
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const { totalScale } = computeBounds(zoom, metrics, frameSize);
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="تعديل صورة الغلاف"
-      className="fixed inset-0 z-[90] flex flex-col justify-end sm:items-center sm:justify-center bg-black/65 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-[110] flex flex-col justify-end sm:items-center sm:justify-center bg-black/65 backdrop-blur-sm sm:p-4"
     >
       <div
         aria-hidden="true"
@@ -373,22 +393,22 @@ export function CoverCropSheet({
       />
 
       <input
-        ref={fileInputRef}
+        id={fileInputId}
         type="file"
-        accept={COVER_ACCEPTED_TYPES.join(',')}
+        accept="image/*"
         className="sr-only"
-        onChange={handleFileChange}
+        onChange={(e) => void handleFileChange(e)}
       />
 
-      <div className="animate-sheet-up relative z-10 w-full sm:max-w-lg rounded-t-[24px] sm:rounded-[24px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-[var(--e-3)] overflow-hidden pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-5">
+      <div className="animate-sheet-up relative z-10 w-full sm:max-w-lg max-h-[92dvh] flex flex-col rounded-t-[24px] sm:rounded-[24px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-[var(--e-3)] overflow-hidden">
         {/* Handle bar on mobile */}
         <div
           aria-hidden="true"
-          className="sm:hidden mx-auto mt-2.5 h-1 w-10 rounded-full bg-[var(--border-strong)]"
+          className="sm:hidden mx-auto mt-2.5 h-1 w-10 rounded-full bg-[var(--border-strong)] shrink-0"
         />
 
         {/* Header */}
-        <div className="px-5 pt-4 pb-3 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)]">
+        <div className="shrink-0 px-5 pt-4 pb-3 flex items-center justify-between gap-3 border-b border-[var(--border-subtle)]">
           <div className="min-w-0">
             <h2 className="text-base font-bold font-display text-[var(--text-primary)]">
               {mode === 'crop'
@@ -416,7 +436,8 @@ export function CoverCropSheet({
           </button>
         </div>
 
-        <div className="px-5 pt-4 space-y-4">
+        {/* Scrollable Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
           {errorMsg && (
             <div
               role="alert"
@@ -429,11 +450,10 @@ export function CoverCropSheet({
 
           {/* Action Menu */}
           {mode === 'actions' && (
-            <div className="divide-y divide-[var(--border-subtle)] -mx-2">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full min-h-[52px] px-4 rounded-[12px] flex items-center gap-3 text-start text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            <div className="divide-y divide-[var(--border-subtle)] -mx-2 pb-[env(safe-area-inset-bottom)]">
+              <label
+                htmlFor={fileInputId}
+                className="w-full min-h-[52px] px-4 rounded-[12px] flex items-center gap-3 text-start text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
               >
                 <ImagePlus
                   className="w-5 h-5 text-[var(--accent-primary)] shrink-0"
@@ -443,7 +463,7 @@ export function CoverCropSheet({
                 <span className="text-xs font-normal text-[var(--text-muted)]">
                   JPG · PNG · WebP
                 </span>
-              </button>
+              </label>
 
               {hasExistingCover && (
                 <button
@@ -492,6 +512,11 @@ export function CoverCropSheet({
                   onLoad={(e) => {
                     const img = e.currentTarget;
                     setMetrics({ natW: img.naturalWidth, natH: img.naturalHeight });
+                  }}
+                  onError={() => {
+                    setErrorMsg('تعذر عرض هذه الصورة، جرب اختيار صورة بصيغة JPG أو PNG.');
+                    setMode('actions');
+                    setSelectedSrc(null);
                   }}
                   style={{
                     position: 'absolute',
@@ -547,32 +572,14 @@ export function CoverCropSheet({
                   <ZoomIn className="w-4 h-4" />
                 </button>
               </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="min-h-[44px] px-4 rounded-full btn-surface-pill text-sm font-semibold"
-                >
-                  تغيير
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSaveCropped()}
-                  disabled={!metrics}
-                  className="flex-1 min-h-[44px] px-5 rounded-full btn-cta-emerald text-sm font-bold disabled:opacity-50"
-                >
-                  حفظ الغلاف
-                </button>
-              </div>
             </div>
           )}
 
           {/* Upload Progress State */}
           {mode === 'uploading' && (
-            <div className="py-6 space-y-3 text-center">
+            <div className="py-6 space-y-3 text-center pb-[calc(1rem+env(safe-area-inset-bottom))]">
               <div className="text-sm font-semibold text-[var(--text-primary)]">
-                جاري ضغط ورفع صورة الغلاف...
+                جاري ضغط وحفظ صورة الغلاف...
               </div>
               <div className="h-2 w-full rounded-full bg-[var(--bg-chip)] overflow-hidden">
                 <div
@@ -591,7 +598,7 @@ export function CoverCropSheet({
 
           {/* Success State */}
           {mode === 'success' && (
-            <div className="py-6 flex flex-col items-center gap-2 text-center">
+            <div className="py-6 flex flex-col items-center gap-2 text-center pb-[calc(1rem+env(safe-area-inset-bottom))]">
               <div className="w-12 h-12 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] flex items-center justify-center">
                 <Check className="w-6 h-6" strokeWidth={2.4} />
               </div>
@@ -601,7 +608,29 @@ export function CoverCropSheet({
             </div>
           )}
         </div>
+
+        {/* Pinned Save Footer in Crop Mode (always visible above bottom edge & mobile nav) */}
+        {mode === 'crop' && selectedSrc && (
+          <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-4 flex items-center gap-2.5">
+            <label
+              htmlFor={fileInputId}
+              className="min-h-[44px] px-4 rounded-full btn-surface-pill text-sm font-semibold inline-flex items-center justify-center cursor-pointer shrink-0"
+            >
+              تغيير
+            </label>
+            <button
+              type="button"
+              onClick={() => void handleSaveCropped()}
+              disabled={!metrics}
+              className="flex-1 min-h-[44px] px-5 rounded-full btn-cta-emerald text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <Check className="w-4 h-4 shrink-0" strokeWidth={2.4} />
+              <span>{metrics ? 'حفظ صورة الغلاف' : 'جاري التحميل...'}</span>
+            </button>
+          </div>
+        )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

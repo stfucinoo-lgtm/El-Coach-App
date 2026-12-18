@@ -15,14 +15,17 @@ test('validateCoverFile accepts jpeg, png, webp within 8MB', () => {
   assert.equal(validateCoverFile(validWebp), null);
 });
 
-test('validateCoverFile rejects unsupported mime types and oversized files', () => {
-  const gif = new File(['abc'], 'anim.gif', { type: 'image/gif' });
-  assert.ok(validateCoverFile(gif)?.includes('JPG'));
+test('validateCoverFile rejects unsupported non-image files and oversized files', () => {
+  const txt = new File(['abc'], 'notes.txt', { type: 'text/plain' });
+  assert.ok(validateCoverFile(txt)?.includes('JPG'));
+
+  const noMimeJpg = new File(['abc'], 'photo.JPG', { type: '' });
+  assert.equal(validateCoverFile(noMimeJpg), null);
 
   const huge = new File([new Uint8Array(COVER_MAX_SOURCE_BYTES + 1)], 'big.png', {
     type: 'image/png',
   });
-  assert.ok(validateCoverFile(huge)?.includes('8'));
+  assert.ok(validateCoverFile(huge)?.includes('15'));
 });
 
 test('mapCoverUploadError maps permission and quota codes to Arabic messages', () => {

@@ -3630,10 +3630,10 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     onProgress: (pct: number) => void
   ): Promise<{ ok: boolean; error?: string }> => {
     const uid = auth.currentUser?.uid ?? cloudUid;
-    if (!cloudConnected || !uid) {
+    if ((!cloudConnected || !uid) && !localAuthenticated) {
       return {
         ok: false,
-        error: 'يرجى تسجيل الدخول بحساب السحابة أولاً لحفظ صورة الغلاف.',
+        error: 'يرجى تسجيل الدخول أولاً لحفظ صورة الغلاف.',
       };
     }
     const targetSeatId = stateRef.current.activeMemberId;
@@ -3643,7 +3643,9 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         onProgress
       );
       onProgress(94);
-      await cloudUpdateSeatCover(uid, targetSeatId, coverUrl, coverUpdatedAt);
+      if (cloudConnected && uid) {
+        await cloudUpdateSeatCover(uid, targetSeatId, coverUrl, coverUpdatedAt);
+      }
       onProgress(100);
       setState((prev) => ({
         ...prev,
@@ -3659,15 +3661,17 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
 
   const removeMemberCover = async (): Promise<{ ok: boolean; error?: string }> => {
     const uid = auth.currentUser?.uid ?? cloudUid;
-    if (!cloudConnected || !uid) {
+    if ((!cloudConnected || !uid) && !localAuthenticated) {
       return {
         ok: false,
-        error: 'يرجى تسجيل الدخول بحساب السحابة أولاً لإزالة صورة الغلاف.',
+        error: 'يرجى تسجيل الدخول أولاً لإزالة صورة الغلاف.',
       };
     }
     const targetSeatId = stateRef.current.activeMemberId;
     try {
-      await cloudUpdateSeatCover(uid, targetSeatId, null, null);
+      if (cloudConnected && uid) {
+        await cloudUpdateSeatCover(uid, targetSeatId, null, null);
+      }
       setState((prev) => ({
         ...prev,
         members: prev.members.map((m) =>
