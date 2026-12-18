@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowRight,
   AtSign,
   BarChart2,
   BookmarkCheck,
@@ -11,11 +12,11 @@ import {
   FileText,
   Heart,
   ImagePlus,
-  Lock,
   MapPin,
   MessageSquare,
   Mic,
   MicOff,
+  MoreVertical,
   Pause,
   Phone,
   PhoneOff,
@@ -51,7 +52,7 @@ import { ImageLightboxModal } from '../common/ImageLightboxModal';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { PostFeedCard } from '../common/PostFeedCard';
 import { SavedMemoriesModal } from '../common/SavedMemoriesModal';
-import { EmptyState, SegmentedControl } from '../ui/StudioPrimitives';
+import { EmptyState, SegmentedControl, StatusDot } from '../ui/StudioPrimitives';
 
 type CommsTab = 'chat' | 'call' | 'instant' | 'posts';
 
@@ -183,7 +184,7 @@ function VoiceMessageBubble({
       : 0;
 
   return (
-    <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl px-3 py-2 flex items-center gap-2.5 min-w-[215px]">
+    <div className="bg-[var(--bg-surface)]/80 rounded-[16px] px-3 py-2 flex items-center gap-2.5 min-w-[220px]">
       <audio
         ref={audioRef}
         src={audioUrl}
@@ -208,19 +209,23 @@ function VoiceMessageBubble({
         type="button"
         onClick={() => void togglePlay()}
         aria-label={playing ? 'إيقاف المقطع الصوتي' : 'تشغيل المقطع الصوتي'}
-        className="w-10 h-10 rounded-xl btn-cta-emerald flex items-center justify-center shrink-0"
+        className="w-11 h-11 rounded-full btn-cta-emerald flex items-center justify-center shrink-0"
       >
-        {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+        {playing ? (
+          <Pause className="w-4 h-4" strokeWidth={1.85} />
+        ) : (
+          <Play className="w-4 h-4 rtl:-scale-x-100" strokeWidth={1.85} />
+        )}
       </button>
 
-      <div className="flex-1 min-w-0 space-y-1">
+      <div className="flex-1 min-w-0 space-y-1.5">
         <div className="h-1.5 rounded-full bg-[var(--bg-chip)] overflow-hidden">
           <div
-            className="h-full bg-[var(--accent-primary)] transition-all"
+            className="h-full bg-[var(--accent-primary)] transition-all duration-150"
             style={{ width: `${progress}%` }}
           />
         </div>
-        <div className="flex items-center justify-between text-xs font-mono-nums text-[var(--text-muted)]">
+        <div className="flex items-center justify-between text-xs font-mono-nums tabular-nums text-[var(--text-muted)]">
           <span>{formatSeconds(playing ? currentTime : totalDuration)}</span>
           <span>صوتية</span>
         </div>
@@ -230,7 +235,7 @@ function VoiceMessageBubble({
         type="button"
         onClick={cycleSpeed}
         aria-label="تغيير سرعة التشغيل"
-        className="min-w-[40px] min-h-[34px] px-2 rounded-lg btn-surface-pill text-xs font-bold font-mono-nums text-[var(--accent-primary)] shrink-0"
+        className="min-w-[44px] min-h-[44px] lg:min-h-[36px] px-2 rounded-full bg-[var(--bg-chip)] hover:bg-[var(--bg-hover)] text-xs font-bold font-mono-nums tabular-nums text-[var(--accent-primary)] shrink-0"
       >
         x{speed}
       </button>
@@ -344,6 +349,7 @@ export function CommsSection() {
     toggleCommentDislike,
     openMemberProfile,
     openMapMarker,
+    setActiveSection,
     startCall,
     hangUpCall,
     toggleMicMute,
@@ -356,6 +362,7 @@ export function CommsSection() {
   } = useClub();
 
   const [tab, setTab] = useState<CommsTab>(() => (inCall ? 'call' : 'chat'));
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
 
   // Chat state
   const [msgText, setMsgText] = useState('');
@@ -746,342 +753,538 @@ export function CommsSection() {
   ).length;
   const hasDraftText = msgText.trim().length > 0;
 
-  return (
-    <div className="space-y-4">
-      {/* Comms Interactive Liquid Glass Segmented Tabs */}
-      <SegmentedControl
-        ariaLabel="أقسام التواصل"
-        value={tab}
-        onChange={setTab}
-        scrollable
-        options={[
-          { id: 'chat', label: 'الدردشة', icon: MessageSquare },
-          {
-            id: 'call',
-            label: activeRemotePeersCount > 0 ? 'مكالمة جارية' : 'الاتصال',
-            icon: Phone,
-            badge: activeRemotePeersCount > 0 ? activeRemotePeersCount : undefined,
-          },
-          { id: 'instant', label: 'لحظات فورية', icon: Camera },
-          { id: 'posts', label: 'المنشورات', icon: FileText },
-        ]}
-      />
+  const onlineMembersCount = members.filter((m) => onlineByMember[m.id]).length;
+  const otherOnlineNames = members
+    .filter((m) => m.id !== activeMember.id && onlineByMember[m.id])
+    .map((m) => m.name.split(' ')[0]);
 
-      {/* 1. Private 3-Member Encrypted Chat (Single Scroll Container + Clean Bubbles + Slim 1-Row Composer) */}
-      {tab === 'chat' && (
-        <section className="clean-card rounded-[24px] overflow-hidden flex flex-col h-[calc(100dvh-15.5rem)] sm:h-[620px] min-h-[430px]">
-          <div className="px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-surface-soft)] shrink-0">
-            <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-              <h2 className="text-base font-bold font-display text-[var(--text-primary)]">
-                غرفة الثلاثي الخاصة
-              </h2>
-              <span className="text-xs text-[var(--text-faint)] hidden sm:inline">
-                · مشفرة للثلاثي
-              </span>
-            </div>
-            <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)]">
-              {members.map((m) => {
-                const isOnline = onlineByMember[m.id];
-                return (
-                  <span
-                    key={m.id}
-                    title={isOnline ? `${m.name}: متصل الآن` : `${m.name}: غير متصل`}
-                    className="flex items-center gap-1"
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: isOnline ? '#10B981' : '#64748B' }}
-                      aria-hidden="true"
-                    />
-                    <span className={isOnline ? 'text-[var(--text-primary)] font-semibold' : ''}>
-                      {m.name.split(' ')[0]}
-                    </span>
-                  </span>
-                );
-              })}
+  return (
+    <div
+      className={
+        tab === 'chat'
+          ? 'relative flex flex-col w-full h-[100dvh] lg:h-[calc(100dvh-3.5rem)] overflow-hidden bg-[var(--bg-canvas)]'
+          : 'space-y-4 p-4 sm:p-6 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10'
+      }
+    >
+      {/* Non-chat tabs header + segmented switcher */}
+      {tab !== 'chat' && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setTab('chat')}
+              aria-label="العودة للمحادثة"
+              className="w-11 h-11 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
+            >
+              <ArrowRight className="w-5 h-5" strokeWidth={1.85} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-[22px] sm:text-[26px] font-bold font-display text-[var(--text-primary)] leading-[1.3]">
+                {tab === 'call'
+                  ? 'غرفة الاتصال'
+                  : tab === 'instant'
+                    ? 'لحظات فورية'
+                    : 'المنشورات'}
+              </h1>
             </div>
           </div>
 
+          <SegmentedControl
+            ariaLabel="أقسام التواصل"
+            value={tab}
+            onChange={setTab}
+            scrollable
+            options={[
+              { id: 'chat', label: 'الدردشة', icon: MessageSquare },
+              {
+                id: 'call',
+                label: activeRemotePeersCount > 0 ? 'مكالمة جارية' : 'الاتصال',
+                icon: Phone,
+                badge: activeRemotePeersCount > 0 ? activeRemotePeersCount : undefined,
+              },
+              { id: 'instant', label: 'لحظات فورية', icon: Camera },
+              { id: 'posts', label: 'المنشورات', icon: FileText },
+            ]}
+          />
+        </div>
+      )}
+
+      {/* 1. Full-Screen Native Chat App Experience (matches attached reference layout with exact dark/emerald palette) */}
+      {tab === 'chat' && (
+        <section
+          className="relative flex-1 min-h-0 w-full flex flex-col overflow-hidden"
+          style={{
+            background:
+              'radial-gradient(ellipse 100% 42% at 50% -10%, rgba(16, 185, 129, 0.28) 0%, rgba(16, 185, 129, 0.08) 42%, transparent 78%), var(--bg-canvas)',
+          }}
+        >
+          {/* Floating Translucent Native Chat Header */}
+          <header className="relative z-30 shrink-0 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setActiveSection('overview')}
+                aria-label="العودة للرئيسية"
+                className="w-11 h-11 rounded-full bg-black/10 dark:bg-white/10 hover:bg-black/15 dark:hover:bg-white/15 backdrop-blur-md text-[var(--text-primary)] flex items-center justify-center shrink-0 transition-all duration-150 ease-out active:scale-[0.97]"
+              >
+                <ArrowRight className="w-5 h-5" strokeWidth={1.9} />
+              </button>
+
+              <div className="min-w-0">
+                <h1 className="text-[18px] sm:text-[20px] font-bold font-display text-[var(--text-primary)] leading-[1.25] truncate">
+                  غرفة الثلاثي
+                </h1>
+                <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] truncate">
+                  <StatusDot
+                    variant={onlineMembersCount > 1 ? 'online' : 'offline'}
+                    size="xs"
+                    ring={false}
+                    label={
+                      onlineMembersCount > 1
+                        ? `${otherOnlineNames.length} متصل الآن`
+                        : 'غير متصل حالياً'
+                    }
+                  />
+                  <span className="truncate">
+                    {otherOnlineNames.length > 0
+                      ? `متصل · ${otherOnlineNames.join('، ')}`
+                      : 'بانتظار دخول الأعضاء'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('call');
+                  if (!inCall) {
+                    void startCall('audio');
+                  }
+                }}
+                aria-label="مكالمة صوتية"
+                title="مكالمة صوتية"
+                className="relative w-11 h-11 rounded-full bg-black/10 dark:bg-white/10 hover:bg-black/15 dark:hover:bg-white/15 backdrop-blur-md text-[var(--text-primary)] flex items-center justify-center transition-all duration-150 ease-out active:scale-[0.97]"
+              >
+                <Phone className="w-[18px] h-[18px]" strokeWidth={1.85} />
+                {activeRemotePeersCount > 0 && (
+                  <span className="absolute top-1.5 end-1.5 flex">
+                    <StatusDot variant="online" size="xs" ring={true} label="مكالمة جارية" />
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('call');
+                  if (!inCall) {
+                    void startCall('video');
+                  }
+                }}
+                aria-label="مكالمة فيديو"
+                title="مكالمة فيديو"
+                className="w-11 h-11 rounded-full bg-black/10 dark:bg-white/10 hover:bg-black/15 dark:hover:bg-white/15 backdrop-blur-md text-[var(--text-primary)] flex items-center justify-center transition-all duration-150 ease-out active:scale-[0.97]"
+              >
+                <Video className="w-[18px] h-[18px]" strokeWidth={1.85} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowHeaderMenu((prev) => !prev)}
+                aria-label="باقي أقسام التواصل"
+                aria-expanded={showHeaderMenu}
+                className="w-11 h-11 rounded-full bg-black/10 dark:bg-white/10 hover:bg-black/15 dark:hover:bg-white/15 backdrop-blur-md text-[var(--text-primary)] flex items-center justify-center transition-all duration-150 ease-out active:scale-[0.97]"
+              >
+                <MoreVertical className="w-[18px] h-[18px]" strokeWidth={1.85} />
+              </button>
+
+              {showHeaderMenu && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    onClick={() => setShowHeaderMenu(false)}
+                    className="fixed inset-0 z-20"
+                  />
+                  <div
+                    role="menu"
+                    aria-label="أقسام التواصل"
+                    className="animate-sheet-up absolute top-14 end-0 w-52 z-30 liquid-glass rounded-[16px] p-1.5 space-y-1"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowHeaderMenu(false);
+                        setTab('call');
+                      }}
+                      className="w-full min-h-[44px] px-3 rounded-[12px] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-start"
+                    >
+                      <Phone className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+                      <span>غرفة الاتصال</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowHeaderMenu(false);
+                        setTab('instant');
+                      }}
+                      className="w-full min-h-[44px] px-3 rounded-[12px] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-start"
+                    >
+                      <Camera className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+                      <span>لحظات فورية</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowHeaderMenu(false);
+                        setTab('posts');
+                      }}
+                      className="w-full min-h-[44px] px-3 rounded-[12px] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-start"
+                    >
+                      <FileText className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+                      <span>المنشورات</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </header>
+
+          {/* Scrollable Message Stream */}
           <div
             ref={chatScrollRef}
-            className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto overscroll-contain"
+            className="flex-1 min-h-0 px-4 sm:px-6 lg:px-10 py-3 overflow-y-auto overscroll-contain flex flex-col"
           >
-            {messages.length === 0 ? (
-              <div className="h-full flex items-center justify-center">
-                <EmptyState
-                  icon={MessageSquare}
-                  title="لا توجد رسائل بعد"
-                  description="ابدأ المحادثة الأولى للثلاثي برسالة نصية أو صوتية أو استطلاع سريع."
-                />
-              </div>
-            ) : (
-              messages.map((msg) => {
-                const sender = members.find((m) => m.id === msg.senderId);
-                const isMine = msg.senderId === activeMember.id;
-                const isHighlighted = highlightedMsgId === msg.id;
-                const mentionedMe = (msg.mentions ?? []).includes(activeMember.id);
-                const pollTotalVotes = msg.poll
-                  ? msg.poll.options.reduce(
-                      (sum, opt) => sum + opt.votes.length,
-                      0
-                    )
-                  : 0;
-                const replyExcerpt =
-                  msg.kind === 'voice'
-                    ? 'رسالة صوتية'
-                    : msg.kind === 'poll'
-                      ? `استطلاع: ${msg.poll?.question ?? msg.text}`
-                      : msg.kind === 'place'
-                        ? `موقع: ${msg.placeCard?.title ?? msg.text}`
-                        : msg.text.slice(0, 75);
+            <div className="w-full max-w-3xl mx-auto flex-1 flex flex-col justify-end">
+              {messages.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center">
+                  <EmptyState
+                    icon={MessageSquare}
+                    title="لا توجد رسائل بعد"
+                    description="ابدأ المحادثة الأولى للثلاثي برسالة نصية أو صوتية أو استطلاع سريع."
+                  />
+                </div>
+              ) : (
+                messages.map((msg, idx) => {
+                  const prevMsg = messages[idx - 1];
+                  const nextMsg = messages[idx + 1];
+                  const isFirstInGroup = !prevMsg || prevMsg.senderId !== msg.senderId;
+                  const isLastInGroup = !nextMsg || nextMsg.senderId !== msg.senderId;
 
-                const triggerReply = () => {
-                  setReplyingTo({
-                    messageId: msg.id,
-                    senderId: msg.senderId,
-                    senderName: sender?.name ?? msg.senderId,
-                    excerpt: replyExcerpt,
-                  });
-                  chatInputRef.current?.focus();
-                };
+                  const sender = members.find((m) => m.id === msg.senderId);
+                  const isMine = msg.senderId === activeMember.id;
+                  const isHighlighted = highlightedMsgId === msg.id;
+                  const mentionedMe = (msg.mentions ?? []).includes(activeMember.id);
+                  const pollTotalVotes = msg.poll
+                    ? msg.poll.options.reduce(
+                        (sum, opt) => sum + opt.votes.length,
+                        0
+                      )
+                    : 0;
+                  const replyExcerpt =
+                    msg.kind === 'voice'
+                      ? 'رسالة صوتية'
+                      : msg.kind === 'poll'
+                        ? `استطلاع: ${msg.poll?.question ?? msg.text}`
+                        : msg.kind === 'place'
+                          ? `موقع: ${msg.placeCard?.title ?? msg.text}`
+                          : msg.text.slice(0, 75);
 
-                return (
-                  <div
-                    key={msg.id}
-                    data-msg-id={msg.id}
-                    onTouchStart={(ev) => {
-                      const t = ev.touches[0];
-                      touchSwipeRef.current = {
-                        id: msg.id,
-                        startX: t.clientX,
-                        startY: t.clientY,
-                      };
-                    }}
-                    onTouchEnd={(ev) => {
-                      const st = touchSwipeRef.current;
-                      touchSwipeRef.current = null;
-                      if (!st || st.id !== msg.id || ev.changedTouches.length === 0) return;
-                      const dx = ev.changedTouches[0].clientX - st.startX;
-                      const dy = ev.changedTouches[0].clientY - st.startY;
-                      if (dx > 46 && Math.abs(dy) < 38) {
-                        triggerReply();
-                      }
-                    }}
-                    className={`group flex items-end gap-2.5 transition-all ${
-                      isMine ? 'flex-row-reverse' : ''
-                    }`}
-                  >
-                    {sender && (
-                      <MemberAvatar
-                        name={sender.name}
-                        avatarUrl={sender.avatarUrl}
-                        accentColor={sender.accentColor}
-                        size="sm"
-                        rounded="full"
-                        presence={sender.presence}
-                        online={onlineByMember[sender.id]}
-                      />
-                    )}
+                  const triggerReply = () => {
+                    setReplyingTo({
+                      messageId: msg.id,
+                      senderId: msg.senderId,
+                      senderName: sender?.name ?? msg.senderId,
+                      excerpt: replyExcerpt,
+                    });
+                    chatInputRef.current?.focus();
+                  };
 
+                  const hasReactions = msg.reactions.length > 0;
+                  const iReacted = msg.reactions.includes(activeMember.id);
+
+                  return (
                     <div
-                      className={`max-w-[82%] rounded-[20px] px-4 py-3 border space-y-2 transition-all ${
-                        isHighlighted
-                          ? 'ring-2 ring-[var(--accent-primary)]'
-                          : ''
-                      } ${
-                        mentionedMe && !isMine
-                          ? 'border-[var(--gold-border)] bg-[var(--gold-soft)]'
-                          : isMine
-                            ? 'rounded-bl-md bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)]'
-                            : 'rounded-br-md bg-[var(--bg-surface-soft)] border-[var(--border-subtle)]'
-                      }`}
+                      key={msg.id}
+                      data-msg-id={msg.id}
+                      onTouchStart={(ev) => {
+                        const t = ev.touches[0];
+                        touchSwipeRef.current = {
+                          id: msg.id,
+                          startX: t.clientX,
+                          startY: t.clientY,
+                        };
+                      }}
+                      onTouchEnd={(ev) => {
+                        const st = touchSwipeRef.current;
+                        touchSwipeRef.current = null;
+                        if (!st || st.id !== msg.id || ev.changedTouches.length === 0) return;
+                        const dx = ev.changedTouches[0].clientX - st.startX;
+                        const dy = ev.changedTouches[0].clientY - st.startY;
+                        if (dx > 46 && Math.abs(dy) < 38) {
+                          triggerReply();
+                        }
+                      }}
+                      className={`group flex items-start gap-2.5 ${
+                        isFirstInGroup ? (idx === 0 ? '' : 'mt-5') : 'mt-1.5'
+                      } ${isMine ? 'flex-row-reverse' : ''}`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <strong className="text-[var(--text-primary)] font-semibold">
-                            {sender?.name}
-                          </strong>
-                          {sender && (
-                            <PinnedBadgeFlair
-                              badgeId={sender.pinnedBadgeId}
-                              badges={badgesByMember[sender.id]}
-                              size="xs"
+                      {/* Avatar only on first message of a group (others side only, matching reference) */}
+                      {!isMine &&
+                        (isFirstInGroup && sender ? (
+                          <div className="shrink-0 mt-5">
+                            <MemberAvatar
+                              name={sender.name}
+                              avatarUrl={sender.avatarUrl}
+                              accentColor={sender.accentColor}
+                              size="sm"
+                              rounded="full"
+                              presence={sender.presence}
+                              online={onlineByMember[sender.id]}
                             />
-                          )}
-                          {mentionedMe && !isMine && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-[var(--gold)] text-slate-950 text-[10px] font-bold">
-                              منشن
-                            </span>
-                          )}
-                        </div>
-                        <span className="font-mono-nums shrink-0">{msg.createdAt}</span>
-                      </div>
-
-                      {/* Quoted Reply Reference */}
-                      {msg.replyTo && (
-                        <button
-                          type="button"
-                          onClick={() => scrollToMessage(msg.replyTo!.messageId)}
-                          className="w-full text-right rounded-xl bg-[var(--bg-surface)]/80 border-r-2 border-[var(--accent-primary)] px-2.5 py-1.5 text-xs space-y-0.5 hover:bg-[var(--bg-surface)] transition-colors"
-                        >
-                          <div className="font-bold text-[var(--accent-primary)] text-[11px]">
-                            رد على {msg.replyTo.senderName}
                           </div>
-                          <p className="text-[var(--text-muted)] truncate text-[11px]">
-                            {msg.replyTo.excerpt}
-                          </p>
-                        </button>
-                      )}
+                        ) : (
+                          <div className="w-9 shrink-0" aria-hidden="true" />
+                        ))}
 
-                      {msg.kind === 'voice' && msg.audioUrl ? (
-                        <VoiceMessageBubble
-                          audioUrl={msg.audioUrl}
-                          durationSec={msg.audioDurationSec}
-                        />
-                      ) : msg.kind === 'place' && msg.placeCard ? (
-                        <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--accent-primary-border)] p-3 space-y-2 min-w-[215px]">
-                          <div className="flex items-start gap-2">
-                            <div className="w-9 h-9 rounded-xl bg-[var(--accent-primary-soft)] flex items-center justify-center shrink-0">
-                              <MapPin className="w-4 h-4 text-[var(--accent-primary)]" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-bold text-[var(--text-primary)] truncate">
-                                {msg.placeCard.title}
-                              </div>
-                              <div className="text-[11px] text-[var(--text-muted)] truncate">
-                                {MARKER_CATALOG[msg.placeCard.category]?.label ?? 'موقع'}
-                                {msg.placeCard.districtName
-                                  ? ` · ${msg.placeCard.districtName}`
-                                  : ''}
-                              </div>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => openMapMarker(msg.placeCard!.markerId)}
-                            className="w-full min-h-[36px] rounded-xl btn-cta-emerald text-xs font-bold flex items-center justify-center gap-1.5"
+                      <div
+                        className={`max-w-[82%] sm:max-w-[70%] flex flex-col ${
+                          isMine ? 'items-end' : 'items-start'
+                        }`}
+                      >
+                        {/* Timestamp (and sender name on first incoming msg) right ABOVE bubble like reference */}
+                        {(isFirstInGroup || isLastInGroup) && (
+                          <div
+                            className={`flex items-center gap-1.5 mb-1 px-1 text-xs text-[var(--text-faint)] ${
+                              isMine ? 'flex-row-reverse' : ''
+                            }`}
                           >
-                            <MapPin className="w-3.5 h-3.5" />
-                            <span>فتح الموقع على الخريطة</span>
-                          </button>
-                        </div>
-                      ) : msg.kind === 'poll' && msg.poll ? (
-                        <div className="space-y-2 min-w-[220px]">
-                          <div className="flex items-center gap-1.5 text-sm font-bold text-[var(--text-primary)]">
-                            <BarChart2 className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-                            <span>{msg.poll.question}</span>
+                            {isFirstInGroup && !isMine && sender && (
+                              <span className="font-semibold text-[var(--text-secondary)]">
+                                {sender.name.split(' ')[0]}
+                              </span>
+                            )}
+                            {isFirstInGroup && !isMine && sender && (
+                              <PinnedBadgeFlair
+                                badgeId={sender.pinnedBadgeId}
+                                badges={badgesByMember[sender.id]}
+                                size="xs"
+                              />
+                            )}
+                            <span className="font-mono-nums tabular-nums">
+                              {msg.createdAt}
+                            </span>
+                            {mentionedMe && !isMine && isFirstInGroup && (
+                              <span className="text-[var(--gold)] font-semibold">
+                                · إشارة لك
+                              </span>
+                            )}
                           </div>
-                          <div className="space-y-1.5">
-                            {msg.poll.options.map((opt) => {
-                              const voted = opt.votes.includes(activeMember.id);
-                              const pct =
-                                pollTotalVotes > 0
-                                  ? Math.round(
-                                      (opt.votes.length / pollTotalVotes) * 100
-                                    )
-                                  : 0;
-                              const voterNames = opt.votes
-                                .map(
-                                  (vid) =>
-                                    members
-                                      .find((m) => m.id === vid)
-                                      ?.name.split(' ')[0]
-                                )
-                                .filter(Boolean);
+                        )}
 
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() => voteChatPoll(msg.id, opt.id)}
-                                  className={`w-full min-h-[44px] rounded-xl border px-3 py-2 text-right relative overflow-hidden ${
-                                    voted
-                                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]'
-                                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
-                                  }`}
-                                >
-                                  <div
-                                    className="absolute inset-y-0 right-0 bg-[var(--accent-primary-soft)] transition-all pointer-events-none"
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                  <div className="relative flex items-center justify-between gap-2 text-xs">
-                                    <span className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                                      {voted && (
-                                        <Check className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                                      )}
-                                      <span>{opt.text}</span>
-                                    </span>
-                                    <span className="font-mono-nums text-xs font-bold text-[var(--accent-primary)]">
-                                      {opt.votes.length} ({pct}%)
-                                    </span>
-                                  </div>
-                                  {voterNames.length > 0 && (
-                                    <div className="relative text-xs text-[var(--text-muted)] mt-0.5">
-                                      {voterNames.join('، ')}
-                                    </div>
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="text-sm sm:text-[15px] text-[var(--text-primary)] leading-relaxed break-words">
-                          {msg.text}
-                        </p>
-                      )}
-
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={triggerReply}
-                          aria-label={`الرد على رسالة ${sender?.name ?? ''}`}
-                          className="min-h-[30px] px-2 rounded-full text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--bg-surface)] flex items-center gap-1 transition-colors"
-                        >
-                          <Reply className="w-3.5 h-3.5" />
-                          <span>رد</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          aria-pressed={msg.reactions.includes(activeMember.id)}
-                          onClick={() => toggleMessageReaction(msg.id)}
-                          className={`min-h-[32px] flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-xs ${
-                            msg.reactions.includes(activeMember.id)
-                              ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        {/* Soft Borderless Bubble */}
+                        <div
+                          className={`rounded-[20px] px-4 py-2.5 space-y-2 transition-all duration-150 ${
+                            isHighlighted ? 'ring-2 ring-[var(--accent-primary)]' : ''
+                          } ${
+                            mentionedMe && !isMine
+                              ? 'bg-[var(--gold-soft)]'
+                              : isMine
+                                ? `bg-[var(--accent-primary-soft)] ${
+                                    isFirstInGroup ? 'rounded-te-md' : ''
+                                  }`
+                                : `bg-[var(--bg-surface)] dark:bg-white/[0.08] ${
+                                    isFirstInGroup ? 'rounded-ts-md' : ''
+                                  }`
                           }`}
                         >
-                          <Heart className="w-3.5 h-3.5" />
-                          <span className="font-mono-nums">
-                            {msg.reactions.length}
-                          </span>
-                        </button>
+                          {/* Quoted Reply Reference */}
+                          {msg.replyTo && (
+                            <button
+                              type="button"
+                              onClick={() => scrollToMessage(msg.replyTo!.messageId)}
+                              className="w-full text-start rounded-[12px] bg-black/10 dark:bg-black/25 border-s-2 border-[var(--accent-primary)] px-3 py-1.5 text-xs space-y-0.5 hover:bg-black/15 transition-colors"
+                            >
+                              <div className="font-semibold text-[var(--accent-primary)]">
+                                رد على {msg.replyTo.senderName}
+                              </div>
+                              <p className="text-[var(--text-muted)] truncate">
+                                {msg.replyTo.excerpt}
+                              </p>
+                            </button>
+                          )}
+
+                          {msg.kind === 'voice' && msg.audioUrl ? (
+                            <VoiceMessageBubble
+                              audioUrl={msg.audioUrl}
+                              durationSec={msg.audioDurationSec}
+                            />
+                          ) : msg.kind === 'place' && msg.placeCard ? (
+                            <div className="rounded-[16px] bg-black/5 dark:bg-white/[0.05] p-3 space-y-2.5 min-w-[220px]">
+                              <div className="flex items-start gap-2.5">
+                                <div className="w-9 h-9 rounded-[12px] bg-[var(--accent-primary-soft)] flex items-center justify-center shrink-0">
+                                  <MapPin className="w-4 h-4 text-[var(--accent-primary)]" strokeWidth={1.85} />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-sm font-bold text-[var(--text-primary)] truncate">
+                                    {msg.placeCard.title}
+                                  </div>
+                                  <div className="text-xs text-[var(--text-muted)] truncate">
+                                    {MARKER_CATALOG[msg.placeCard.category]?.label ?? 'موقع'}
+                                    {msg.placeCard.districtName
+                                      ? ` · ${msg.placeCard.districtName}`
+                                      : ''}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => openMapMarker(msg.placeCard!.markerId)}
+                                className="w-full min-h-[44px] lg:min-h-[38px] rounded-[12px] btn-cta-emerald text-xs font-bold flex items-center justify-center gap-1.5"
+                              >
+                                <MapPin className="w-3.5 h-3.5" strokeWidth={1.85} />
+                                <span>فتح الموقع على الخريطة</span>
+                              </button>
+                            </div>
+                          ) : msg.kind === 'poll' && msg.poll ? (
+                            <div className="space-y-2.5 min-w-[224px]">
+                              <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                                <BarChart2 className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+                                <span>{msg.poll.question}</span>
+                              </div>
+                              <div className="space-y-1.5">
+                                {msg.poll.options.map((opt) => {
+                                  const voted = opt.votes.includes(activeMember.id);
+                                  const pct =
+                                    pollTotalVotes > 0
+                                      ? Math.round(
+                                          (opt.votes.length / pollTotalVotes) * 100
+                                        )
+                                      : 0;
+                                  const voterNames = opt.votes
+                                    .map(
+                                      (vid) =>
+                                        members
+                                          .find((m) => m.id === vid)
+                                          ?.name.split(' ')[0]
+                                    )
+                                    .filter(Boolean);
+
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => voteChatPoll(msg.id, opt.id)}
+                                      className={`w-full min-h-[44px] rounded-[12px] px-3 py-2 text-start relative overflow-hidden transition-colors ${
+                                        voted
+                                          ? 'bg-[var(--accent-primary-soft)] ring-1 ring-[var(--accent-primary)]'
+                                          : 'bg-black/5 dark:bg-black/25 hover:bg-black/10'
+                                      }`}
+                                    >
+                                      <div
+                                        className="absolute inset-y-0 start-0 bg-[var(--accent-primary-soft)] transition-all pointer-events-none"
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                      <div className="relative flex items-center justify-between gap-2 text-xs">
+                                        <span className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                                          {voted && (
+                                            <Check className="w-3.5 h-3.5 text-[var(--accent-primary)]" strokeWidth={2} />
+                                          )}
+                                          <span>{opt.text}</span>
+                                        </span>
+                                        <span className="font-mono-nums tabular-nums text-xs font-bold text-[var(--accent-primary)]">
+                                          {opt.votes.length} ({pct}%)
+                                        </span>
+                                      </div>
+                                      {voterNames.length > 0 && (
+                                        <div className="relative text-xs text-[var(--text-muted)] mt-0.5">
+                                          {voterNames.join('، ')}
+                                        </div>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-base sm:text-[15px] text-[var(--text-primary)] leading-[1.6] break-words">
+                              {msg.text}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Subtle Inline Reaction & Reply Row Under Message (like reference) */}
+                        <div
+                          className={`flex items-center gap-2 px-1 ${
+                            hasReactions || isLastInGroup
+                              ? 'mt-1.5'
+                              : 'mt-0.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
+                          } transition-opacity duration-150 ${
+                            isMine ? 'flex-row-reverse' : ''
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={iReacted}
+                            aria-label={iReacted ? 'إلغاء التفاعل' : 'إضافة إعجاب للرسالة'}
+                            onClick={() => toggleMessageReaction(msg.id)}
+                            className={`min-h-[30px] px-2 rounded-full text-xs font-medium inline-flex items-center gap-1 transition-colors ${
+                              iReacted
+                                ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                                : hasReactions
+                                  ? 'bg-black/10 dark:bg-white/10 text-[var(--text-secondary)] hover:text-[var(--danger)]'
+                                  : 'text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[var(--danger)]'
+                            }`}
+                          >
+                            <Heart
+                              className={`w-3.5 h-3.5 ${iReacted ? 'fill-current' : ''}`}
+                              strokeWidth={1.85}
+                            />
+                            {hasReactions && (
+                              <span className="font-mono-nums tabular-nums">
+                                {msg.reactions.length}
+                              </span>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={triggerReply}
+                            aria-label={`الرد على رسالة ${sender?.name ?? ''}`}
+                            className="min-h-[30px] px-2 rounded-full text-xs text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Reply className="w-3.5 h-3.5 rtl:-scale-x-100" strokeWidth={1.85} />
+                            <span className="hidden sm:inline">رد</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })
-            )}
+                  );
+                })
+              )}
+            </div>
           </div>
 
           {voiceError && (
             <div
               role="alert"
-              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)] shrink-0"
+              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-[12px] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)] shrink-0"
             >
               <span className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
+                <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.85} />
                 <span>{voiceError}</span>
               </span>
               <button
                 type="button"
                 onClick={() => setVoiceError(null)}
                 aria-label="إغلاق تنبيه الصوت"
-                className="p-1 hover:opacity-75"
+                className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/10"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.85} />
               </button>
             </div>
           )}
@@ -1096,8 +1299,8 @@ export function CommsSection() {
             );
             if (activeTypers.length === 0) return null;
             return (
-              <div className="px-4 py-1.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--accent-primary)] font-semibold flex items-center gap-2 shrink-0">
-                <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] animate-pulse shrink-0" />
+              <div className="w-full max-w-3xl mx-auto px-5 py-1 text-xs text-[var(--accent-primary)] font-medium flex items-center gap-2 shrink-0">
+                <StatusDot variant="online" size="xs" ring={false} />
                 <span>
                   {activeTypers
                     .map((m) =>
@@ -1111,162 +1314,159 @@ export function CommsSection() {
             );
           })()}
 
-          {/* Reply Bar + @Mentions + Slim Chat Composer Bar */}
-          <div className="p-3 sm:p-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] shrink-0 space-y-2">
-            {replyingTo && (
-              <div className="rounded-xl bg-[var(--bg-surface)] border-r-4 border-[var(--accent-primary)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="min-w-0">
-                  <div className="font-bold text-[var(--accent-primary)]">
-                    الرد على {replyingTo.senderName}
-                  </div>
-                  <p className="text-[var(--text-muted)] truncate">{replyingTo.excerpt}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setReplyingTo(null)}
-                  aria-label="إلغاء الرد"
-                  className="w-8 h-8 rounded-full hover:bg-[var(--bg-hover)] flex items-center justify-center shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Quick @Mention Chips */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-faint)] shrink-0">
-                <AtSign className="w-3 h-3" />
-                <span>منشن:</span>
-              </span>
-              {members
-                .filter((m) => m.id !== activeMember.id)
-                .map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => insertMention(m)}
-                    className="min-h-[28px] px-2.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--accent-primary)] whitespace-nowrap transition-colors"
-                  >
-                    @{m.name.split(' ')[0]}
-                  </button>
-                ))}
-            </div>
-
-            {voiceRecording ? (
-              <div className="flex items-center justify-between gap-3 bg-[var(--bg-surface)] border border-[var(--danger-border)] rounded-full px-4 py-1.5 min-h-[48px]">
-                <div className="flex items-center gap-2.5 text-xs text-[var(--danger)] font-semibold">
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-                  <span>جاري التسجيل...</span>
-                  <span className="font-mono-nums text-[var(--text-primary)]">
-                    {formatSeconds(voiceSeconds)} / {formatSeconds(MAX_VOICE_SECONDS)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => stopVoiceRecording(true)}
-                    className="min-h-[40px] px-3.5 rounded-full btn-surface-pill text-xs font-medium"
-                  >
-                    إلغاء
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stopVoiceRecording(false)}
-                    className="min-h-[40px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <Square className="w-3.5 h-3.5" />
-                    <span>إرسال</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form
-                onSubmit={handleSendMsg}
-                className="flex items-center gap-2 relative"
-              >
-                <div ref={composerMenuRef} className="relative shrink-0">
-                  <button
-                    type="button"
-                    aria-label="خيارات الرسالة السريعة"
-                    aria-expanded={showComposerMenu}
-                    onClick={() => setShowComposerMenu((v) => !v)}
-                    className="w-11 h-11 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
-                  >
-                    <Plus className="w-4 h-4 text-[var(--accent-primary)]" />
-                  </button>
-
-                  {showComposerMenu && (
-                    <div className="absolute bottom-14 right-0 w-52 rounded-[20px] bg-[var(--bg-surface)] border border-[var(--glass-border)] shadow-2xl p-1.5 z-30 space-y-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowComposerMenu(false);
-                          setShowPlacePicker(true);
-                        }}
-                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                      >
-                        <MapPin className="w-4 h-4 text-[var(--accent-primary)]" />
-                        <span>إرسال موقع من الخريطة</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowComposerMenu(false);
-                          setShowPollModal(true);
-                        }}
-                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                      >
-                        <BarChart2 className="w-4 h-4 text-[var(--accent-primary)]" />
-                        <span>إنشاء استطلاع سريع</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowComposerMenu(false);
-                          void startVoiceRecording();
-                        }}
-                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                      >
-                        <Mic className="w-4 h-4 text-[var(--accent-primary)]" />
-                        <span>تسجيل رسالة صوتية</span>
-                      </button>
+          {/* Bottom Edge-to-Edge Native Composer Bar (Pill Input + Standalone Circular Primary Button) */}
+          <div className="shrink-0 w-full px-3.5 sm:px-6 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/95 to-transparent">
+            <div className="w-full max-w-3xl mx-auto space-y-2">
+              {replyingTo && (
+                <div className="rounded-[12px] bg-[var(--bg-surface)] dark:bg-white/[0.08] border-s-2 border-[var(--accent-primary)] ps-3 pe-2 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[var(--accent-primary)]">
+                      الرد على {replyingTo.senderName}
                     </div>
-                  )}
-                </div>
-
-                <input
-                  ref={chatInputRef}
-                  type="text"
-                  aria-label="نص الرسالة الخاصة"
-                  value={msgText}
-                  onChange={(e) => handleChatTextChange(e.target.value)}
-                  onBlur={() => setTypingActivity('idle')}
-                  placeholder={`اكتب رسالة باسم ${activeMember.name}...`}
-                  className="flex-1 min-w-0 min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-full px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
-                />
-
-                {hasDraftText ? (
-                  <button
-                    type="submit"
-                    aria-label="إرسال"
-                    className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span className="hidden sm:inline">إرسال</span>
-                  </button>
-                ) : (
+                    <p className="text-[var(--text-muted)] truncate">{replyingTo.excerpt}</p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => void startVoiceRecording()}
-                    aria-label="تسجيل رسالة صوتية"
-                    className="w-11 h-11 sm:w-auto sm:px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center justify-center gap-1.5 shrink-0"
+                    onClick={() => setReplyingTo(null)}
+                    aria-label="إلغاء الرد"
+                    className="w-9 h-9 rounded-full hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center shrink-0"
                   >
-                    <Mic className="w-4 h-4" />
-                    <span className="hidden sm:inline">صوت</span>
+                    <X className="w-4 h-4" strokeWidth={1.85} />
                   </button>
-                )}
-              </form>
-            )}
+                </div>
+              )}
+
+              {/* Subtle Horizontal @Mention Chips */}
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar px-1">
+                <AtSign className="w-3.5 h-3.5 text-[var(--text-faint)] shrink-0" strokeWidth={1.85} />
+                {members
+                  .filter((m) => m.id !== activeMember.id)
+                  .map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => insertMention(m)}
+                      className="min-h-[30px] px-2.5 rounded-full bg-black/5 dark:bg-white/[0.07] hover:bg-[var(--accent-primary-soft)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] whitespace-nowrap transition-colors duration-150"
+                    >
+                      @{m.name.split(' ')[0]}
+                    </button>
+                  ))}
+              </div>
+
+              {voiceRecording ? (
+                <div className="flex items-center justify-between gap-3 bg-[var(--bg-surface)] dark:bg-white/[0.08] rounded-full ps-4 pe-1.5 py-1.5 min-h-[52px]">
+                  <div className="flex items-center gap-2.5 text-sm text-[var(--danger)] font-semibold">
+                    <StatusDot variant="unread" size="sm" ring={false} label="جاري التسجيل" />
+                    <span>جاري التسجيل</span>
+                    <span className="font-mono-nums tabular-nums text-[var(--text-primary)]">
+                      {formatSeconds(voiceSeconds)} / {formatSeconds(MAX_VOICE_SECONDS)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(true)}
+                      className="min-h-[44px] px-4 rounded-full bg-black/10 dark:bg-white/10 text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      إلغاء
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecording(false)}
+                      className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <Square className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>إرسال</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                /* Pill Input ("+" inside start) + Standalone Circular Emerald Mic/Send Button (matches reference) */
+                <form onSubmit={handleSendMsg} className="flex items-center gap-2.5">
+                  <div className="relative flex-1 min-w-0 flex items-center gap-1 rounded-full bg-[var(--bg-surface)] dark:bg-white/[0.08] border border-[var(--border-subtle)] dark:border-transparent focus-within:border-[var(--accent-primary)] ps-1.5 pe-4 min-h-[50px]">
+                    <div ref={composerMenuRef} className="relative shrink-0">
+                      <button
+                        type="button"
+                        aria-label="خيارات الرسالة السريعة"
+                        aria-expanded={showComposerMenu}
+                        onClick={() => setShowComposerMenu((v) => !v)}
+                        className="w-11 h-11 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[var(--text-secondary)] hover:text-[var(--accent-primary)] flex items-center justify-center shrink-0 transition-colors"
+                      >
+                        <Plus className="w-5 h-5" strokeWidth={1.85} />
+                      </button>
+
+                      {showComposerMenu && (
+                        <div className="animate-sheet-up absolute bottom-14 start-0 w-56 rounded-[16px] liquid-glass p-1.5 z-30 space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowComposerMenu(false);
+                              setShowPlacePicker(true);
+                            }}
+                            className="w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] text-start"
+                          >
+                            <MapPin className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+                            <span>إرسال موقع من الخريطة</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowComposerMenu(false);
+                              setShowPollModal(true);
+                            }}
+                            className="w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] text-start"
+                          >
+                            <BarChart2 className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+                            <span>إنشاء استطلاع سريع</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowComposerMenu(false);
+                              void startVoiceRecording();
+                            }}
+                            className="w-full min-h-[44px] px-3 rounded-[12px] flex items-center gap-2.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] text-start"
+                          >
+                            <Mic className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+                            <span>تسجيل رسالة صوتية</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <input
+                      ref={chatInputRef}
+                      type="text"
+                      aria-label="نص الرسالة الخاصة"
+                      value={msgText}
+                      onChange={(e) => handleChatTextChange(e.target.value)}
+                      onBlur={() => setTypingActivity('idle')}
+                      placeholder="رسالة..."
+                      className="flex-1 min-w-0 min-h-[48px] bg-transparent text-base lg:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
+                    />
+                  </div>
+
+                  {hasDraftText ? (
+                    <button
+                      type="submit"
+                      aria-label="إرسال"
+                      className="w-12 h-12 rounded-full btn-cta-emerald shadow-md flex items-center justify-center shrink-0 transition-transform duration-150 ease-out active:scale-[0.97]"
+                    >
+                      <Send className="w-5 h-5 rtl:-scale-x-100" strokeWidth={1.9} />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void startVoiceRecording()}
+                      aria-label="تسجيل رسالة صوتية"
+                      className="w-12 h-12 rounded-full btn-cta-emerald shadow-md flex items-center justify-center shrink-0 transition-transform duration-150 ease-out active:scale-[0.97]"
+                    >
+                      <Mic className="w-5 h-5" strokeWidth={1.9} />
+                    </button>
+                  )}
+                </form>
+              )}
+            </div>
           </div>
         </section>
       )}

@@ -30,7 +30,7 @@ import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { PWAInstallButton } from './components/common/PWAInstallButton';
 import { OverviewSection } from './components/overview/OverviewSection';
 import { ProfileModal, type ProfileTab } from './components/profile/ProfileModal';
-import { SectionSkeleton } from './components/ui/StudioPrimitives';
+import { SectionSkeleton, StatusDot } from './components/ui/StudioPrimitives';
 import { useTheme, type AppTheme } from './hooks/useTheme';
 import { ClubProvider, useClub } from './store/ClubContext';
 import type { NavSection } from './types/club';
@@ -282,7 +282,8 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
     NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
 
   const isMapView = activeSection === 'map';
-  const showCompactHeading = activeSection === 'comms';
+  const isCommsView = activeSection === 'comms';
+  const showCompactHeading = false;
 
   const commsUnread = activeToasts.filter((t) => t.section === 'comms').length;
   const activeRemotePeersCount = callPeers.filter(
@@ -294,16 +295,19 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
       {/* Subtle Clean Ambient Aura */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[340px] opacity-20 dark:opacity-15 blur-3xl transition-colors duration-500"
+        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-[340px] opacity-20 dark:opacity-15 blur-3xl transition-colors duration-250"
         style={{
-          background: `radial-gradient(ellipse 72% 56% at 50% -12%, ${
-            theme === 'dark' ? '#10B98133' : '#0478571E'
-          }, transparent 72%)`,
+          background:
+            'radial-gradient(ellipse 72% 56% at 50% -12%, var(--accent-primary-soft), transparent 72%)',
         }}
       />
 
-      {/* Clean Liquid Glass Top Header */}
-      <header className="sticky top-0 z-40 h-14 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass-strong)] backdrop-blur-2xl border-b border-[var(--border-subtle)] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
+      {/* Clean Liquid Glass Top Header (hidden on mobile in full-screen chat app) */}
+      <header
+        className={`${
+          isCommsView ? 'hidden lg:flex' : 'flex'
+        } sticky top-0 z-40 h-14 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass-strong)] backdrop-blur-2xl border-b border-[var(--border-subtle)] px-3 sm:px-4 lg:px-6 items-center justify-between gap-2 sm:gap-4`}
+      >
         {/* Zone 1: Brand Wordmark (+ Mobile Section Indicator) */}
         <a
           href="#top"
@@ -357,13 +361,16 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
             }
             className="relative w-10 h-10 lg:w-9 lg:h-9 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
           >
-            <Bell className="w-4 h-4 text-[var(--text-secondary)]" />
-            <span
-              aria-hidden="true"
-              className={`absolute top-2 right-2 w-2 h-2 rounded-full ring-2 ring-[var(--bg-surface)] ${
-                pushSubscribed ? 'bg-[var(--accent-primary)]' : 'bg-[var(--gold)]'
-              }`}
-            />
+            <Bell className="w-4 h-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
+            {!pushSubscribed && (
+              <span className="absolute top-2 end-2 flex">
+                <StatusDot
+                  variant="unread"
+                  size="xs"
+                  label="يتطلب تفعيل إشعارات الهاتف"
+                />
+              </span>
+            )}
           </button>
 
           <button
@@ -415,27 +422,29 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
       {/* Main Content Workspace */}
       <div
         className={`relative z-10 flex-1 w-full mx-auto ${
-          isMapView ? 'max-w-[1440px]' : 'max-w-6xl'
-        }`}
+          isMapView || isCommsView ? 'max-w-[1440px]' : 'max-w-6xl'
+        } ${isCommsView ? 'flex flex-col' : ''}`}
       >
         <main
           key={activeSection}
           className={`animate-section-in flex-1 min-w-0 ${
-            isMapView
-              ? 'p-0 sm:p-4 pb-[5.5rem] lg:pb-6'
-              : 'p-4 sm:p-6 pb-32 lg:pb-10 space-y-5'
+            isCommsView
+              ? 'p-0 flex flex-col'
+              : isMapView
+                ? 'p-0 sm:p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6'
+                : 'p-4 sm:p-6 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10 space-y-6'
           } ${inCall && activeSection !== 'comms' && !isMapView ? 'pt-20 sm:pt-20' : ''}`}
         >
           {!inCall && activeRemotePeersCount > 0 && activeSection !== 'comms' && (
-            <div className="clean-card rounded-[16px] border-[var(--accent-primary-border)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-                <Phone className="w-4 h-4 text-[var(--accent-primary)] animate-pulse shrink-0" />
+            <div className="clean-card rounded-[16px] border-[var(--accent-primary-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                <Phone className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
                 <span>مكالمة نشطة الآن في غرفة الاتصال ({activeRemotePeersCount})</span>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveSection('comms')}
-                className="min-h-[36px] px-3.5 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
+                className="min-h-[44px] lg:min-h-[36px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
               >
                 <span>دخول الغرفة</span>
               </button>
@@ -444,10 +453,10 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
 
           {showCompactHeading && (
             <div className="space-y-1">
-              <h1 className="text-xl sm:text-2xl font-bold font-display text-[var(--text-primary)]">
+              <h1 className="text-[28px] sm:text-[34px] font-bold font-display leading-[1.3] text-[var(--text-primary)]">
                 {currentMeta.fullLabel}
               </h1>
-              <p className="text-xs sm:text-[13px] text-[var(--text-muted)]">
+              <p className="text-sm text-[var(--text-muted)] leading-[1.6]">
                 {currentMeta.subtitle}
               </p>
             </div>
@@ -473,15 +482,17 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
         </main>
       </div>
 
-      {/* Mobile Floating Interactive Liquid Glass Navigation Dock */}
-      <LiquidGlassMobileDock
-        activeSection={activeSection}
-        activeMember={activeMember}
-        unreadCommsCount={commsUnread}
-        onSelect={setActiveSection}
-        onOpenOwnProfile={() => openMemberProfile(activeMember.id)}
-        onOpenSettings={() => openSettingsModal('info')}
-      />
+      {/* Mobile Floating Interactive Liquid Glass Navigation Dock (hidden in full-screen chat app) */}
+      {!isCommsView && (
+        <LiquidGlassMobileDock
+          activeSection={activeSection}
+          activeMember={activeMember}
+          unreadCommsCount={commsUnread}
+          onSelect={setActiveSection}
+          onOpenOwnProfile={() => openMemberProfile(activeMember.id)}
+          onOpenSettings={() => openSettingsModal('info')}
+        />
+      )}
 
       {/* Live Notification Toast Stack */}
       {activeToasts.length > 0 && (

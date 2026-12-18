@@ -85,6 +85,7 @@ export function PostFeedCard({
       : post.imageUrl
         ? [post.imageUrl]
         : [];
+  const hasMedia = albumImages.length > 0;
   const primaryMediaId = post.mediaIds?.[0];
 
   const likes = post.likes ?? [];
@@ -190,66 +191,12 @@ export function PostFeedCard({
   const canSubmitComment = Boolean(commentText.trim() || commentImage) && !commentUploading;
 
   return (
-    <article className="clean-card rounded-[20px] p-4 sm:p-5 space-y-3.5">
-      {/* Author Header */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          {author && (
-            <button
-              type="button"
-              onClick={() => onOpenAuthorProfile?.(author.id)}
-              aria-label={`فتح ملف ${author.name}`}
-              className="shrink-0 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full"
-            >
-              <MemberAvatar
-                name={author.name}
-                avatarUrl={author.avatarUrl}
-                accentColor={author.accentColor}
-                size="sm"
-                rounded="full"
-                presence={author.presence}
-              />
-            </button>
-          )}
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {author && (
-                <button
-                  type="button"
-                  onClick={() => onOpenAuthorProfile?.(author.id)}
-                  className="text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors"
-                >
-                  {author.name}
-                </button>
-              )}
-              {author && (
-                <PinnedBadgeFlair
-                  badgeId={author.pinnedBadgeId}
-                  badges={badgesByMember[author.id]}
-                  size="xs"
-                />
-              )}
-              <span className="text-xs text-[var(--text-faint)] font-mono-nums">
-                · {post.createdAt}
-              </span>
-            </div>
-            <h3 className="text-base sm:text-[17px] font-bold font-display text-[var(--text-primary)] leading-snug mt-0.5">
-              {post.title}
-            </h3>
-          </div>
-        </div>
-      </div>
-
-      {/* Body */}
-      <p className="text-[15px] text-[var(--text-secondary)] leading-[1.7] whitespace-pre-line">
-        {post.body}
-      </p>
-
-      {/* Interactive Media Collage (1 to 4 images) */}
-      {albumImages.length > 0 && (
-        <div className="relative select-none">
+    <article className="clean-card rounded-[24px] overflow-hidden">
+      {/* Image-First Hero with Dark Gradient Scrim & Overlaid Author/Title/Stats */}
+      {hasMedia && (
+        <div className="relative select-none bg-[var(--bg-surface-soft)]">
           {albumImages.length === 1 ? (
-            <div className="group relative aspect-[16/10] rounded-[14px] overflow-hidden bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)]">
+            <div className="group relative aspect-[4/3] sm:aspect-[16/10] w-full overflow-hidden">
               <button
                 type="button"
                 onClick={() => handleImageClick(0)}
@@ -266,27 +213,20 @@ export function PostFeedCard({
                   decoding="async"
                   referrerPolicy="no-referrer"
                   draggable={false}
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                  className="w-full h-full object-cover transition-transform duration-250 ease-out group-hover:scale-[1.02]"
                 />
-                {heartBurst && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
-                  >
-                    <Heart className="w-16 h-16 text-rose-500 fill-rose-500 drop-shadow-xl animate-bounce" />
-                  </div>
-                )}
               </button>
 
-              <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5">
+              {/* Top Floating Utility Controls */}
+              <div className="absolute top-3 end-3 z-20 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => onOpenZoom(post, author, 0)}
                   aria-label={`تكبير صورة: ${post.title}`}
                   title="تكبير الصورة"
-                  className="w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-colors"
+                  className="w-11 h-11 lg:w-10 lg:h-10 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center transition-all duration-150 ease-out active:scale-[0.97]"
                 >
-                  <Maximize2 className="w-4 h-4" />
+                  <Maximize2 className="w-4 h-4" strokeWidth={1.85} />
                 </button>
                 <button
                   type="button"
@@ -302,26 +242,22 @@ export function PostFeedCard({
                   }}
                   aria-label={`تحميل صورة: ${post.title}`}
                   title="تحميل الصورة بالجودة الأصلية"
-                  className={`w-9 h-9 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+                  className={`w-11 h-11 lg:w-10 lg:h-10 rounded-full backdrop-blur-md flex items-center justify-center transition-all duration-150 ease-out active:scale-[0.97] ${
                     imageDownloaded
-                      ? 'bg-emerald-500 border-emerald-300 text-slate-950'
-                      : 'bg-black/55 hover:bg-black/75 border-white/20 text-white'
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-ink)]'
+                      : 'bg-black/55 hover:bg-black/75 text-white'
                   }`}
                 >
                   {imageDownloaded ? (
-                    <Check className="w-4 h-4" />
+                    <Check className="w-4 h-4" strokeWidth={2} />
                   ) : (
-                    <Download className="w-4 h-4" />
+                    <Download className="w-4 h-4" strokeWidth={1.85} />
                   )}
                 </button>
               </div>
             </div>
           ) : (
-            <div
-              className={`grid gap-1.5 rounded-[14px] overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] ${
-                albumImages.length === 2 ? 'grid-cols-2' : 'grid-cols-2'
-              }`}
-            >
+            <div className="relative grid grid-cols-2 gap-0.5 overflow-hidden">
               {albumImages.map((imgUrl, idx) => {
                 const isThreeLead = albumImages.length === 3 && idx === 0;
                 return (
@@ -332,11 +268,7 @@ export function PostFeedCard({
                     onDoubleClick={handleImageDoubleClick}
                     aria-label={`عرض الصورة ${idx + 1} من ${albumImages.length} في: ${post.title}`}
                     className={`group relative overflow-hidden bg-[var(--bg-surface-soft)] cursor-zoom-in ${
-                      isThreeLead
-                        ? 'row-span-2 min-h-[240px] sm:min-h-[280px]'
-                        : albumImages.length === 2
-                          ? 'aspect-[4/3]'
-                          : 'aspect-[4/3]'
+                      isThreeLead ? 'row-span-2 min-h-[260px] sm:min-h-[300px]' : 'aspect-[4/3]'
                     }`}
                   >
                     <img
@@ -346,323 +278,447 @@ export function PostFeedCard({
                       decoding="async"
                       referrerPolicy="no-referrer"
                       draggable={false}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      className="w-full h-full object-cover transition-transform duration-250 ease-out group-hover:scale-[1.02]"
                     />
                   </button>
                 );
               })}
 
-              <div className="pointer-events-none absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold flex items-center gap-1">
-                <Images className="w-3.5 h-3.5" />
-                <span>{albumImages.length} صور</span>
+              <div className="pointer-events-none absolute top-3 start-3 z-20 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-xs font-semibold tabular-nums flex items-center gap-1.5">
+                <Images className="w-3.5 h-3.5" strokeWidth={1.85} />
+                <span>{albumImages.length}</span>
               </div>
-
-              {heartBurst && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15"
-                >
-                  <Heart className="w-16 h-16 text-rose-500 fill-rose-500 drop-shadow-xl animate-bounce" />
-                </div>
-              )}
             </div>
           )}
+
+          {/* Double-tap heart burst */}
+          {heartBurst && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/15"
+            >
+              <Heart className="w-16 h-16 text-[var(--danger)] fill-[var(--danger)] drop-shadow-xl" />
+            </div>
+          )}
+
+          {/* Bottom Gradient Overlay with Author, Title, and Stats (Ref 1) */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-4 sm:px-5 pt-14 pb-4 space-y-1.5">
+            <div className="flex items-end justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 pointer-events-auto">
+                  {author && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuthorProfile?.(author.id)}
+                      aria-label={`فتح ملف ${author.name}`}
+                      className="shrink-0 rounded-full flex items-center gap-2 text-start group"
+                    >
+                      <MemberAvatar
+                        name={author.name}
+                        avatarUrl={author.avatarUrl}
+                        accentColor={author.accentColor}
+                        size="sm"
+                        rounded="full"
+                        presence={author.presence}
+                      />
+                      <span className="text-sm font-semibold text-white group-hover:text-[var(--accent-primary-hover)] transition-colors truncate">
+                        {author.name}
+                      </span>
+                    </button>
+                  )}
+                  {author && (
+                    <PinnedBadgeFlair
+                      badgeId={author.pinnedBadgeId}
+                      badges={badgesByMember[author.id]}
+                      size="xs"
+                    />
+                  )}
+                  <span className="text-xs text-white/75 tabular-nums shrink-0">
+                    · {post.createdAt}
+                  </span>
+                </div>
+
+                <h3 className="text-lg sm:text-[20px] font-bold font-display text-white leading-[1.3]">
+                  {post.title}
+                </h3>
+              </div>
+
+              <div className="hidden sm:flex items-center gap-3 text-xs font-semibold text-white/90 tabular-nums shrink-0 pb-0.5">
+                <span className="inline-flex items-center gap-1">
+                  <Heart className="w-3.5 h-3.5" strokeWidth={1.85} />
+                  {likes.length}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.85} />
+                  {sortedComments.length}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Clean Single-Color-Budget Reaction Bar */}
-      <div className="pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onToggleLike(post.id)}
-            aria-pressed={isLiked}
-            aria-label={isLiked ? 'إلغاء الإعجاب بالمنشور' : 'إعجاب بالمنشور'}
-            className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border font-semibold flex items-center gap-1.5 transition-all ${
-              isLiked
-                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                : 'btn-surface-pill text-[var(--text-secondary)]'
-            }`}
-          >
-            <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
-            <span className="font-mono-nums">{likes.length}</span>
-          </button>
-
-          {onToggleDislike && (
-            <button
-              type="button"
-              onClick={() => onToggleDislike(post.id)}
-              aria-pressed={isDisliked}
-              aria-label={
-                isDisliked ? 'إلغاء عدم الإعجاب بالمنشور' : 'عدم إعجاب بالمنشور'
-              }
-              className={`min-h-[44px] lg:min-h-[36px] px-3 rounded-full border font-semibold flex items-center gap-1.5 transition-all ${
-                isDisliked
-                  ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
-                  : 'btn-surface-pill text-[var(--text-secondary)]'
-              }`}
-            >
-              <ThumbsDown className={`w-4 h-4 ${isDisliked ? 'fill-current' : ''}`} />
-              <span className="font-mono-nums">{dislikes.length}</span>
-            </button>
-          )}
-
-          {onAddComment && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowAllComments(true);
-                commentInputRef.current?.focus();
-              }}
-              aria-label={`التعليقات على المنشور (${sortedComments.length})`}
-              className="min-h-[44px] lg:min-h-[36px] px-3 rounded-full border btn-surface-pill text-[var(--text-secondary)] font-semibold flex items-center gap-1.5"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span className="font-mono-nums">{sortedComments.length}</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Hairline-Divided Comments (No Cards-Inside-Cards) */}
-      {(sortedComments.length > 0 || onAddComment) && (
-        <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2">
-          {hiddenCommentsCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowAllComments(true)}
-              className="min-h-[36px] text-xs font-semibold text-[var(--accent-primary)] hover:underline"
-            >
-              عرض كل التعليقات ({sortedComments.length})
-            </button>
-          )}
-
-          {visibleComments.length > 0 && (
-            <div className="divide-y divide-[var(--border-subtle)]">
-              {visibleComments.map((comment) => {
-                const cAuthor = members.find((m) => m.id === comment.authorId);
-                const cLikes = comment.likes ?? [];
-                const cDislikes = comment.dislikes ?? [];
-                const cLiked = cLikes.includes(activeMemberId);
-                const cDisliked = cDislikes.includes(activeMemberId);
-
-                return (
-                  <div
-                    key={comment.id}
-                    className="py-2.5 first:pt-1 last:pb-1 flex items-start gap-2.5"
-                  >
-                    {cAuthor && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenAuthorProfile?.(cAuthor.id)}
-                        aria-label={`ملف ${cAuthor.name}`}
-                        className="shrink-0 mt-0.5"
-                      >
-                        <MemberAvatar
-                          name={cAuthor.name}
-                          avatarUrl={cAuthor.avatarUrl}
-                          accentColor={cAuthor.accentColor}
-                          size="sm"
-                          rounded="full"
-                          presence={cAuthor.presence}
-                        />
-                      </button>
-                    )}
-
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => cAuthor && onOpenAuthorProfile?.(cAuthor.id)}
-                          className="text-xs font-bold text-[var(--text-primary)] hover:text-[var(--accent-primary)] truncate"
-                        >
-                          {cAuthor?.name ?? comment.authorId}
-                        </button>
-                        {cAuthor && (
-                          <PinnedBadgeFlair
-                            badgeId={cAuthor.pinnedBadgeId}
-                            badges={badgesByMember[cAuthor.id]}
-                            size="xs"
-                          />
-                        )}
-                        <span className="text-xs text-[var(--text-faint)] font-mono-nums shrink-0">
-                          · {comment.createdAt}
-                        </span>
-                      </div>
-
-                      {comment.text && (
-                        <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed whitespace-pre-line break-words">
-                          {comment.text}
-                        </p>
-                      )}
-
-                      {comment.imageUrl && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (onOpenCommentZoom) {
-                              onOpenCommentZoom(comment, cAuthor);
-                            }
-                          }}
-                          aria-label={`تكبير صورة تعليق ${cAuthor?.name ?? ''}`}
-                          className="block rounded-[12px] overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface-soft)] max-w-[220px] group"
-                        >
-                          <img
-                            src={comment.imageUrl}
-                            alt={comment.text || `صورة تعليق ${cAuthor?.name ?? ''}`}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="max-h-44 w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-                          />
-                        </button>
-                      )}
-
-                      {(onToggleCommentLike || onToggleCommentDislike) && (
-                        <div className="flex items-center gap-1.5 pt-0.5">
-                          {onToggleCommentLike && (
-                            <button
-                              type="button"
-                              onClick={() => onToggleCommentLike(comment.id)}
-                              aria-pressed={cLiked}
-                              aria-label={
-                                cLiked ? 'إلغاء الإعجاب بالتعليق' : 'إعجاب بالتعليق'
-                              }
-                              className={`min-h-[36px] px-2.5 rounded-full border text-xs font-semibold flex items-center gap-1 transition-all ${
-                                cLiked
-                                  ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
-                                  : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                              }`}
-                            >
-                              <Heart className={`w-3.5 h-3.5 ${cLiked ? 'fill-current' : ''}`} />
-                              <span className="font-mono-nums">{cLikes.length}</span>
-                            </button>
-                          )}
-
-                          {onToggleCommentDislike && (
-                            <button
-                              type="button"
-                              onClick={() => onToggleCommentDislike(comment.id)}
-                              aria-pressed={cDisliked}
-                              aria-label={
-                                cDisliked
-                                  ? 'إلغاء عدم الإعجاب بالتعليق'
-                                  : 'عدم إعجاب بالتعليق'
-                              }
-                              className={`min-h-[36px] px-2.5 rounded-full border text-xs font-semibold flex items-center gap-1 transition-all ${
-                                cDisliked
-                                  ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
-                                  : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                              }`}
-                            >
-                              <ThumbsDown
-                                className={`w-3.5 h-3.5 ${cDisliked ? 'fill-current' : ''}`}
-                              />
-                              <span className="font-mono-nums">{cDislikes.length}</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {onAddComment && (
-            <form onSubmit={handleSubmitComment} className="space-y-2 pt-1">
-              {commentImage && (
-                <div className="relative inline-block rounded-[12px] overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface-soft)]">
-                  <img
-                    src={commentImage}
-                    alt="معاينة صورة التعليق"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="h-24 w-auto max-w-[200px] object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCommentImage('');
-                      setCommentMediaId(undefined);
-                      setCommentOriginalUrl(undefined);
-                      setCommentUploadError(null);
-                    }}
-                    aria-label="إزالة صورة التعليق"
-                    className="absolute top-1 left-1 w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-black/80"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {commentUploadError && (
-                <div
-                  role="alert"
-                  className="flex items-center gap-1.5 rounded-[12px] bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-1.5 text-xs text-[var(--danger)]"
-                >
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>{commentUploadError}</span>
-                </div>
-              )}
-
-              <div className="flex items-center gap-1.5 rounded-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus-within:border-[var(--accent-primary)] px-3 py-1">
-                <input
-                  ref={commentInputRef}
-                  type="text"
-                  maxLength={800}
-                  aria-label="اكتب تعليقاً على المنشور"
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  placeholder="اكتب تعليقاً أو أرفق صورة..."
-                  className="flex-1 min-w-0 min-h-[38px] bg-transparent text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none px-1"
-                />
-
+      {/* Body & Controls Container */}
+      <div className="p-4 sm:p-5 space-y-4">
+        {/* Clean Author Header (Text-Only Posts) */}
+        {!hasMedia && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-3 min-w-0">
+              {author && (
                 <button
                   type="button"
-                  onClick={() => setEditorOpen(true)}
-                  aria-label="فتح المحرر المريح للتعليق"
-                  title="فتح شريط التحرير العائم"
-                  className="w-9 h-9 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
+                  onClick={() => onOpenAuthorProfile?.(author.id)}
+                  aria-label={`فتح ملف ${author.name}`}
+                  className="shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full"
                 >
-                  <Expand className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                </button>
-
-                <label
-                  title="إرفاق صورة للتعليق"
-                  className="w-10 h-10 lg:w-9 lg:h-9 rounded-full btn-surface-pill flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <ImagePlus className="w-4 h-4 text-[var(--accent-primary)]" />
-                  <span className="sr-only">إرفاق صورة في التعليق</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    aria-label="رفع صورة للتعليق"
-                    disabled={commentUploading}
-                    onChange={handleCommentFileUpload}
-                    className="sr-only"
+                  <MemberAvatar
+                    name={author.name}
+                    avatarUrl={author.avatarUrl}
+                    accentColor={author.accentColor}
+                    size="sm"
+                    rounded="full"
+                    presence={author.presence}
                   />
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={!canSubmitComment}
-                  aria-label="إرسال التعليق"
-                  className="w-10 h-10 lg:w-9 lg:h-9 rounded-full btn-cta-emerald disabled:opacity-40 flex items-center justify-center shrink-0"
-                >
-                  <Send className="w-4 h-4" />
                 </button>
-              </div>
-              {hasSavedDraft && commentText.trim().length > 0 && (
-                <div className="text-[11px] text-[var(--text-faint)] px-2">
-                  تم حفظ مسودة التعليق تلقائياً
-                </div>
               )}
-            </form>
-          )}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {author && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuthorProfile?.(author.id)}
+                      className="text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent-primary)] transition-colors"
+                    >
+                      {author.name}
+                    </button>
+                  )}
+                  {author && (
+                    <PinnedBadgeFlair
+                      badgeId={author.pinnedBadgeId}
+                      badges={badgesByMember[author.id]}
+                      size="xs"
+                    />
+                  )}
+                  <span className="text-xs text-[var(--text-faint)] tabular-nums">
+                    · {post.createdAt}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <h3 className="text-[20px] font-bold font-display text-[var(--text-primary)] leading-[1.3]">
+              {post.title}
+            </h3>
+          </div>
+        )}
+
+        {/* Post Body Copy */}
+        <p className="text-base text-[var(--text-secondary)] leading-[1.6] whitespace-pre-line">
+          {post.body}
+        </p>
+
+        {/* Clean Action Row (Like / Dislike / Comment) */}
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onToggleLike(post.id)}
+              aria-pressed={isLiked}
+              aria-label={isLiked ? 'إلغاء الإعجاب بالمنشور' : 'إعجاب بالمنشور'}
+              className={`min-h-[44px] px-3.5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-all duration-150 ease-out active:scale-[0.97] ${
+                isLiked
+                  ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} strokeWidth={1.85} />
+              <span className="font-mono-nums tabular-nums">{likes.length}</span>
+            </button>
+
+            {onToggleDislike && (
+              <button
+                type="button"
+                onClick={() => onToggleDislike(post.id)}
+                aria-pressed={isDisliked}
+                aria-label={
+                  isDisliked ? 'إلغاء عدم الإعجاب بالمنشور' : 'عدم إعجاب بالمنشور'
+                }
+                className={`min-h-[44px] px-3.5 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-all duration-150 ease-out active:scale-[0.97] ${
+                  isDisliked
+                    ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <ThumbsDown
+                  className={`w-4 h-4 ${isDisliked ? 'fill-current' : ''}`}
+                  strokeWidth={1.85}
+                />
+                <span className="font-mono-nums tabular-nums">{dislikes.length}</span>
+              </button>
+            )}
+
+            {onAddComment && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAllComments(true);
+                  commentInputRef.current?.focus();
+                }}
+                aria-label={`التعليقات على المنشور (${sortedComments.length})`}
+                className="min-h-[44px] px-3.5 rounded-full text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 transition-all duration-150 ease-out active:scale-[0.97]"
+              >
+                <MessageCircle className="w-4 h-4" strokeWidth={1.85} />
+                <span className="font-mono-nums tabular-nums">{sortedComments.length}</span>
+              </button>
+            )}
+          </div>
         </div>
-      )}
+
+        {/* Hairline-Divided Comments */}
+        {(sortedComments.length > 0 || onAddComment) && (
+          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+            {hiddenCommentsCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowAllComments(true)}
+                className="min-h-[44px] lg:min-h-[36px] text-sm font-semibold text-[var(--accent-primary)] hover:underline"
+              >
+                عرض كل التعليقات ({sortedComments.length})
+              </button>
+            )}
+
+            {visibleComments.length > 0 && (
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {visibleComments.map((comment) => {
+                  const cAuthor = members.find((m) => m.id === comment.authorId);
+                  const cLikes = comment.likes ?? [];
+                  const cDislikes = comment.dislikes ?? [];
+                  const cLiked = cLikes.includes(activeMemberId);
+                  const cDisliked = cDislikes.includes(activeMemberId);
+
+                  return (
+                    <div
+                      key={comment.id}
+                      className="py-3 first:pt-1 last:pb-1 flex items-start gap-3"
+                    >
+                      {cAuthor && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenAuthorProfile?.(cAuthor.id)}
+                          aria-label={`ملف ${cAuthor.name}`}
+                          className="shrink-0 mt-0.5 rounded-full"
+                        >
+                          <MemberAvatar
+                            name={cAuthor.name}
+                            avatarUrl={cAuthor.avatarUrl}
+                            accentColor={cAuthor.accentColor}
+                            size="sm"
+                            rounded="full"
+                            presence={cAuthor.presence}
+                          />
+                        </button>
+                      )}
+
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => cAuthor && onOpenAuthorProfile?.(cAuthor.id)}
+                            className="text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent-primary)] truncate"
+                          >
+                            {cAuthor?.name ?? comment.authorId}
+                          </button>
+                          {cAuthor && (
+                            <PinnedBadgeFlair
+                              badgeId={cAuthor.pinnedBadgeId}
+                              badges={badgesByMember[cAuthor.id]}
+                              size="xs"
+                            />
+                          )}
+                          <span className="text-xs text-[var(--text-faint)] tabular-nums shrink-0">
+                            · {comment.createdAt}
+                          </span>
+                        </div>
+
+                        {comment.text && (
+                          <p className="text-sm text-[var(--text-secondary)] leading-[1.6] whitespace-pre-line break-words">
+                            {comment.text}
+                          </p>
+                        )}
+
+                        {comment.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onOpenCommentZoom) {
+                                onOpenCommentZoom(comment, cAuthor);
+                              }
+                            }}
+                            aria-label={`تكبير صورة تعليق ${cAuthor?.name ?? ''}`}
+                            className="block rounded-[12px] overflow-hidden bg-[var(--bg-surface-soft)] max-w-[220px] group"
+                          >
+                            <img
+                              src={comment.imageUrl}
+                              alt={comment.text || `صورة تعليق ${cAuthor?.name ?? ''}`}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="max-h-44 w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                            />
+                          </button>
+                        )}
+
+                        {(onToggleCommentLike || onToggleCommentDislike) && (
+                          <div className="flex items-center gap-2 pt-0.5">
+                            {onToggleCommentLike && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleCommentLike(comment.id)}
+                                aria-pressed={cLiked}
+                                aria-label={
+                                  cLiked ? 'إلغاء الإعجاب بالتعليق' : 'إعجاب بالتعليق'
+                                }
+                                className={`min-h-[44px] lg:min-h-[34px] px-2.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-all duration-150 active:scale-[0.97] ${
+                                  cLiked
+                                    ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                                }`}
+                              >
+                                <Heart
+                                  className={`w-3.5 h-3.5 ${cLiked ? 'fill-current' : ''}`}
+                                  strokeWidth={1.85}
+                                />
+                                <span className="font-mono-nums tabular-nums">{cLikes.length}</span>
+                              </button>
+                            )}
+
+                            {onToggleCommentDislike && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleCommentDislike(comment.id)}
+                                aria-pressed={cDisliked}
+                                aria-label={
+                                  cDisliked
+                                    ? 'إلغاء عدم الإعجاب بالتعليق'
+                                    : 'عدم إعجاب بالتعليق'
+                                }
+                                className={`min-h-[44px] lg:min-h-[34px] px-2.5 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-all duration-150 active:scale-[0.97] ${
+                                  cDisliked
+                                    ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                                }`}
+                              >
+                                <ThumbsDown
+                                  className={`w-3.5 h-3.5 ${cDisliked ? 'fill-current' : ''}`}
+                                  strokeWidth={1.85}
+                                />
+                                <span className="font-mono-nums tabular-nums">{cDislikes.length}</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {onAddComment && (
+              <form onSubmit={handleSubmitComment} className="space-y-2 pt-1">
+                {commentImage && (
+                  <div className="relative inline-block rounded-[12px] overflow-hidden bg-[var(--bg-surface-soft)]">
+                    <img
+                      src={commentImage}
+                      alt="معاينة صورة التعليق"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="h-24 w-auto max-w-[200px] object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCommentImage('');
+                        setCommentMediaId(undefined);
+                        setCommentOriginalUrl(undefined);
+                        setCommentUploadError(null);
+                      }}
+                      aria-label="إزالة صورة التعليق"
+                      className="absolute top-1.5 end-1.5 w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black/85"
+                    >
+                      <X className="w-4 h-4" strokeWidth={1.85} />
+                    </button>
+                  </div>
+                )}
+
+                {commentUploadError && (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 rounded-[12px] bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.85} />
+                    <span>{commentUploadError}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 rounded-full bg-[var(--bg-input)] border border-[var(--border-subtle)] focus-within:border-[var(--accent-primary)] ps-4 pe-1.5 py-1">
+                  <input
+                    ref={commentInputRef}
+                    type="text"
+                    maxLength={800}
+                    aria-label="اكتب تعليقاً على المنشور"
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder="اكتب تعليقاً أو أرفق صورة..."
+                    className="flex-1 min-w-0 min-h-[40px] bg-transparent text-base lg:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-faint)] outline-none"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setEditorOpen(true)}
+                    aria-label="فتح المحرر المريح للتعليق"
+                    title="فتح شريط التحرير العائم"
+                    className="w-11 h-11 lg:w-9 lg:h-9 rounded-full hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center justify-center shrink-0 transition-colors"
+                  >
+                    <Expand className="w-4 h-4" strokeWidth={1.85} />
+                  </button>
+
+                  <label
+                    title="إرفاق صورة للتعليق"
+                    className="w-11 h-11 lg:w-9 lg:h-9 rounded-full hover:bg-[var(--bg-hover)] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                  >
+                    <ImagePlus className="w-4 h-4 text-[var(--accent-primary)]" strokeWidth={1.85} />
+                    <span className="sr-only">إرفاق صورة في التعليق</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      aria-label="رفع صورة للتعليق"
+                      disabled={commentUploading}
+                      onChange={handleCommentFileUpload}
+                      className="sr-only"
+                    />
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={!canSubmitComment}
+                    aria-label="إرسال التعليق"
+                    className="w-11 h-11 lg:w-9 lg:h-9 rounded-full btn-cta-emerald disabled:opacity-40 flex items-center justify-center shrink-0"
+                  >
+                    <Send className="w-4 h-4 rtl:-scale-x-100" strokeWidth={1.85} />
+                  </button>
+                </div>
+
+                {hasSavedDraft && commentText.trim().length > 0 && (
+                  <div className="text-xs text-[var(--text-faint)] px-3">
+                    تم حفظ مسودة التعليق تلقائياً
+                  </div>
+                )}
+              </form>
+            )}
+          </div>
+        )}
+      </div>
 
       <FloatingTextEditorModal
         open={editorOpen}

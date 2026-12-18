@@ -4,8 +4,8 @@ import {
   Compass,
   Download,
   Home,
+  LayoutGrid,
   MessageSquare,
-  Plus,
   Scale,
   Settings2,
   Share,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import type { Member, NavSection } from '../../types/club';
+import { StatusDot } from '../ui/StudioPrimitives';
 import { ActionModal } from './ActionModal';
 import { MemberAvatar } from './MemberAvatar';
 
@@ -227,10 +228,18 @@ export function LiquidGlassMobileDock({
     };
 
     syncSlot();
-    if (typeof ResizeObserver === 'undefined' || !dockRef.current) return;
+    const raf = window.requestAnimationFrame(syncSlot);
+    if (typeof ResizeObserver === 'undefined' || !dockRef.current) {
+      return () => window.cancelAnimationFrame(raf);
+    }
     const ro = new ResizeObserver(syncSlot);
     ro.observe(dockRef.current);
-    return () => ro.disconnect();
+    const activeEl = slotRefs.current[activeSlot];
+    if (activeEl) ro.observe(activeEl);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, [activeSlot]);
 
   const handleSelectSection = (section: NavSection) => {
@@ -354,9 +363,9 @@ export function LiquidGlassMobileDock({
           ref={dockRef}
           onPointerMove={handleDockPointerMove}
           aria-label="شريط التنقل السريع"
-          className="relative h-[64px] rounded-full liquid-glass liquid-glass-sheen p-1.5 grid grid-cols-5 items-center gap-1"
+          className="relative h-[64px] rounded-full liquid-glass liquid-glass-sheen px-2 flex items-center justify-between gap-2"
         >
-          {/* Animated Sliding Liquid Pill Highlight */}
+          {/* Animated Sliding Soft-Green Pill Highlight */}
           {pillStyle.ready && (
             <span
               aria-hidden="true"
@@ -365,9 +374,9 @@ export function LiquidGlassMobileDock({
                 transform: `translate3d(${pillStyle.left}px, 0, 0)`,
                 left: 0,
                 transition:
-                  'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), width 220ms cubic-bezier(0.16, 1, 0.3, 1)',
               }}
-              className="pointer-events-none absolute top-1.5 bottom-1.5 z-0 rounded-full bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] shadow-xs"
+              className="pointer-events-none absolute top-2 bottom-2 z-0 rounded-full bg-[var(--accent-primary-soft)]"
             />
           )}
 
@@ -379,15 +388,18 @@ export function LiquidGlassMobileDock({
             type="button"
             onClick={() => handleSelectSection('overview')}
             aria-label="الرئيسية"
-            aria-current={activeSection === 'overview' && !moreOpen ? 'page' : undefined}
-            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
-              activeSection === 'overview' && !moreOpen
-                ? 'text-[var(--accent-primary)] font-bold'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            title="الرئيسية"
+            aria-current={activeSlot === 'overview' ? 'page' : undefined}
+            className={`relative z-10 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all duration-200 ease-out active:scale-[0.97] ${
+              activeSlot === 'overview'
+                ? 'px-3.5 gap-1.5 text-[var(--accent-primary)] font-semibold'
+                : 'w-11 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Home className="w-[19px] h-[19px]" strokeWidth={1.9} />
-            <span className="text-[12px] leading-none whitespace-nowrap">الرئيسية</span>
+            <Home className="w-5 h-5 shrink-0" strokeWidth={1.85} />
+            {activeSlot === 'overview' && (
+              <span className="text-xs leading-none whitespace-nowrap">الرئيسية</span>
+            )}
           </button>
 
           {/* Slot 2: Oran Map */}
@@ -398,18 +410,21 @@ export function LiquidGlassMobileDock({
             type="button"
             onClick={() => handleSelectSection('map')}
             aria-label="وهران"
-            aria-current={activeSection === 'map' && !moreOpen ? 'page' : undefined}
-            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
-              activeSection === 'map' && !moreOpen
-                ? 'text-[var(--accent-primary)] font-bold'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            title="وهران"
+            aria-current={activeSlot === 'map' ? 'page' : undefined}
+            className={`relative z-10 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all duration-200 ease-out active:scale-[0.97] ${
+              activeSlot === 'map'
+                ? 'px-3.5 gap-1.5 text-[var(--accent-primary)] font-semibold'
+                : 'w-11 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Compass className="w-[19px] h-[19px]" strokeWidth={1.9} />
-            <span className="text-[12px] leading-none whitespace-nowrap">وهران</span>
+            <Compass className="w-5 h-5 shrink-0" strokeWidth={1.85} />
+            {activeSlot === 'map' && (
+              <span className="text-xs leading-none whitespace-nowrap">وهران</span>
+            )}
           </button>
 
-          {/* Slot 3: More Drawer (+) */}
+          {/* Slot 3: More Drawer (Grid icon) */}
           <button
             ref={(el) => {
               slotRefs.current.more = el;
@@ -417,20 +432,18 @@ export function LiquidGlassMobileDock({
             type="button"
             onClick={() => setMoreOpen((prev) => !prev)}
             aria-label="المزيد"
+            title="المزيد"
             aria-expanded={moreOpen}
-            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
-              moreOpen || isMoreSectionActive
-                ? 'text-[var(--accent-primary)] font-bold'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            className={`relative z-10 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all duration-200 ease-out active:scale-[0.97] ${
+              activeSlot === 'more'
+                ? 'px-3.5 gap-1.5 text-[var(--accent-primary)] font-semibold'
+                : 'w-11 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Plus
-              className={`w-[20px] h-[20px] transition-transform duration-200 ${
-                moreOpen ? 'rotate-45' : ''
-              }`}
-              strokeWidth={2}
-            />
-            <span className="text-[12px] leading-none whitespace-nowrap">المزيد</span>
+            <LayoutGrid className="w-5 h-5 shrink-0" strokeWidth={1.85} />
+            {activeSlot === 'more' && (
+              <span className="text-xs leading-none whitespace-nowrap">المزيد</span>
+            )}
           </button>
 
           {/* Slot 4: Comms */}
@@ -441,23 +454,25 @@ export function LiquidGlassMobileDock({
             type="button"
             onClick={() => handleSelectSection('comms')}
             aria-label="التواصل"
-            aria-current={activeSection === 'comms' && !moreOpen ? 'page' : undefined}
-            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
-              activeSection === 'comms' && !moreOpen
-                ? 'text-[var(--accent-primary)] font-bold'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            title="التواصل"
+            aria-current={activeSlot === 'comms' ? 'page' : undefined}
+            className={`relative z-10 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all duration-200 ease-out active:scale-[0.97] ${
+              activeSlot === 'comms'
+                ? 'px-3.5 gap-1.5 text-[var(--accent-primary)] font-semibold'
+                : 'w-11 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <span className="relative inline-flex">
-              <MessageSquare className="w-[19px] h-[19px]" strokeWidth={1.9} />
+            <span className="relative inline-flex shrink-0">
+              <MessageSquare className="w-5 h-5" strokeWidth={1.85} />
               {unreadCommsCount > 0 && (
-                <span
-                  aria-label="تنبيهات جديدة"
-                  className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-[var(--accent-primary)] ring-2 ring-[var(--bg-surface)]"
-                />
+                <span className="absolute -top-0.5 -end-1 flex">
+                  <StatusDot variant="unread" size="xs" label="رسائل غير مقروءة" />
+                </span>
               )}
             </span>
-            <span className="text-[12px] leading-none whitespace-nowrap">التواصل</span>
+            {activeSlot === 'comms' && (
+              <span className="text-xs leading-none whitespace-nowrap">التواصل</span>
+            )}
           </button>
 
           {/* Slot 5: Profile */}
@@ -470,12 +485,13 @@ export function LiquidGlassMobileDock({
               setMoreOpen(false);
               onOpenOwnProfile();
             }}
-            aria-label="أنا"
-            aria-current={activeSection === 'profile' && !moreOpen ? 'page' : undefined}
-            className={`relative z-10 h-full min-h-[44px] rounded-full flex flex-col items-center justify-center gap-0.5 ${
-              activeSection === 'profile' && !moreOpen
-                ? 'text-[var(--accent-primary)] font-bold'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            aria-label="الملف الشخصي"
+            title="أنا"
+            aria-current={activeSlot === 'profile' ? 'page' : undefined}
+            className={`relative z-10 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all duration-200 ease-out active:scale-[0.97] ${
+              activeSlot === 'profile'
+                ? 'px-3 gap-1.5 text-[var(--accent-primary)] font-semibold'
+                : 'w-11 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <MemberAvatar
@@ -486,7 +502,9 @@ export function LiquidGlassMobileDock({
               rounded="full"
               presence={activeMember.presence}
             />
-            <span className="text-[12px] leading-none whitespace-nowrap">أنا</span>
+            {activeSlot === 'profile' && (
+              <span className="text-xs leading-none whitespace-nowrap">أنا</span>
+            )}
           </button>
         </nav>
       </div>

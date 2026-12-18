@@ -34,7 +34,7 @@ import { MemberAvatar } from '../common/MemberAvatar';
 import { PostFeedCard } from '../common/PostFeedCard';
 import { SavedMemoriesModal } from '../common/SavedMemoriesModal';
 import { StoryViewerModal } from '../common/StoryViewerModal';
-import { EmptyState } from '../ui/StudioPrimitives';
+import { EmptyState, StatusDot } from '../ui/StudioPrimitives';
 import { MonthlyWrappedCard } from './MonthlyWrappedCard';
 
 const PRESENCE_OPTIONS: PresenceCode[] = [
@@ -264,24 +264,24 @@ export function OverviewSection(_props: OverviewSectionProps) {
   };
 
   return (
-    <div className="space-y-5">
-      {/* 1. Calm Studio Pulse Strip: 48px Avatars + 12px Status + Secondary Balance + 1 Primary CTA + Overflow */}
+    <div className="max-w-2xl mx-auto w-full space-y-6">
+      {/* 1. Evenly Distributed Stories-Style Member Row + Quick Actions Menu */}
       <section
         aria-label="حالة الثلاثي ومحافظهم الشخصية"
-        className="clean-card rounded-[20px] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        className="flex items-start gap-2 sm:gap-4 pt-1 pb-4 border-b border-[var(--border-subtle)]"
       >
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-4 flex-1">
+        <div className="flex-1 min-w-0 grid grid-cols-3 gap-2 sm:gap-6 items-start justify-items-center">
           {orderedPulseMembers.map((m) => {
             const isSelf = m.id === activeMember.id;
             const isOnline = onlineByMember[m.id];
-            const pMeta = PRESENCE_META[m.presence];
             const firstName = m.name.split(' ')[0];
-            const noteText = m.customStatus
-              ? m.customStatus
-              : isOnline
-                ? `متصل الآن · ${pMeta.label}`
-                : 'غير متصل';
             const memberStoriesCount = activeStories.filter((s) => s.senderId === m.id).length;
+            const ringClass =
+              memberStoriesCount > 0
+                ? 'ring-2 ring-[var(--accent-primary)] ring-offset-[3px] ring-offset-[var(--bg-canvas)]'
+                : isOnline
+                  ? 'ring-2 ring-[var(--status-online)] ring-offset-[3px] ring-offset-[var(--bg-canvas)]'
+                  : 'ring-1 ring-[var(--border-strong)] ring-offset-[3px] ring-offset-[var(--bg-canvas)]';
 
             return (
               <button
@@ -289,14 +289,16 @@ export function OverviewSection(_props: OverviewSectionProps) {
                 type="button"
                 onClick={() => setMenuMemberId(m.id)}
                 aria-label={`خيارات ${firstName}: الملف الشخصي أو اللحظة الفورية`}
-                className="group rounded-[16px] bg-[var(--bg-surface-soft)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary-border)] px-2.5 py-3 flex flex-col items-center gap-2 text-center transition-all"
+                className="group w-full max-w-[140px] flex flex-col items-center gap-2 text-center transition-transform duration-150 ease-out active:scale-[0.97]"
               >
-                <div className="relative transition-transform duration-150 group-hover:scale-105">
+                <div
+                  className={`relative rounded-full p-0.5 transition-transform duration-150 ease-out group-hover:scale-[1.03] ${ringClass}`}
+                >
                   <MemberAvatar
                     name={m.name}
                     avatarUrl={m.avatarUrl}
                     accentColor={m.accentColor}
-                    size="md"
+                    size="lg"
                     rounded="full"
                     presence={m.presence}
                     online={isOnline}
@@ -304,27 +306,29 @@ export function OverviewSection(_props: OverviewSectionProps) {
                   {memberStoriesCount > 0 && (
                     <span
                       title={`${memberStoriesCount} قصة نشطة (24 ساعة)`}
-                      className="absolute -top-1 -left-1 w-5 h-5 rounded-full bg-[var(--accent-primary)] text-[var(--accent-ink)] border-2 border-[var(--bg-surface)] flex items-center justify-center shadow-xs"
+                      className="absolute -top-1 -start-1 w-6 h-6 rounded-full bg-[var(--accent-primary)] text-[var(--accent-ink)] ring-2 ring-[var(--bg-canvas)] flex items-center justify-center"
                     >
-                      <Camera className="w-2.5 h-2.5" />
+                      <Camera className="w-3 h-3" strokeWidth={2} />
                     </span>
                   )}
                 </div>
 
-                <div className="space-y-1 min-w-0 w-full">
+                <div className="space-y-0.5 w-full min-w-0">
                   <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
-                    {isSelf ? `أنت (${firstName})` : firstName}
+                    {isSelf ? 'أنت' : firstName}
                   </div>
-                  <div className="max-w-full truncate text-xs text-[var(--text-secondary)] flex items-center justify-center gap-1">
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        isOnline ? 'bg-emerald-500' : 'bg-slate-400/70'
-                      }`}
-                      aria-hidden="true"
+                  <div className="text-xs text-[var(--text-muted)] flex items-center justify-center gap-1.5 min-w-0">
+                    <StatusDot
+                      variant={isOnline ? 'online' : 'offline'}
+                      size="xs"
+                      ring={false}
+                      label={isOnline ? 'متصل الآن' : 'غير متصل'}
                     />
-                    <span className="truncate">{noteText}</span>
+                    <span className="truncate">
+                      {m.customStatus || (isOnline ? 'متصل' : 'غير متصل')}
+                    </span>
                   </div>
-                  <div className="text-xs font-mono-nums text-[var(--text-faint)] truncate">
+                  <div className="text-xs font-mono-nums tabular-nums text-[var(--text-faint)] truncate">
                     {m.personalBalance.toLocaleString('en-US')} DA
                   </div>
                 </div>
@@ -333,25 +337,15 @@ export function OverviewSection(_props: OverviewSectionProps) {
           })}
         </div>
 
-        {/* Single Primary Action + Secondary Overflow Menu */}
-        <div className="relative flex items-center justify-end gap-2 shrink-0 border-t lg:border-t-0 lg:border-r border-[var(--border-subtle)] pt-3 lg:pt-0 lg:pr-4">
-          <button
-            type="button"
-            onClick={() => setShowPostModal(true)}
-            className="flex-1 lg:flex-initial min-h-[44px] lg:min-h-[38px] px-4 rounded-full btn-cta-emerald text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>منشور جديد</span>
-          </button>
-
+        <div className="relative shrink-0 pt-2">
           <button
             type="button"
             onClick={() => setShowMoreActions((prev) => !prev)}
             aria-label="خيارات إضافية"
             aria-expanded={showMoreActions}
-            className="w-11 h-11 lg:w-10 lg:h-10 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
+            className="w-11 h-11 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
           >
-            <MoreHorizontal className="w-4 h-4" />
+            <MoreHorizontal className="w-5 h-5" strokeWidth={1.85} />
           </button>
 
           {showMoreActions && (
@@ -364,15 +358,15 @@ export function OverviewSection(_props: OverviewSectionProps) {
               <div
                 role="menu"
                 aria-label="إجراءات سريعة"
-                className="animate-sheet-up absolute top-full left-0 mt-2 w-52 z-30 liquid-glass rounded-[16px] p-1.5 space-y-1"
+                className="animate-sheet-up absolute top-full end-0 mt-2 w-56 z-30 liquid-glass rounded-[16px] p-1.5 space-y-1"
               >
                 <button
                   type="button"
                   role="menuitem"
                   onClick={handleOpenStatusModal}
-                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-start"
                 >
-                  <Edit3 className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <Edit3 className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
                   <span>تحديث حالتي</span>
                 </button>
                 <button
@@ -382,10 +376,10 @@ export function OverviewSection(_props: OverviewSectionProps) {
                     setShowMoreActions(false);
                     setShowSnapModal(true);
                   }}
-                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-start"
                 >
-                  <Camera className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-                  <span>لحظة فورية (24س)</span>
+                  <Camera className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+                  <span>لحظة فورية (24 ساعة)</span>
                 </button>
                 <button
                   type="button"
@@ -394,9 +388,9 @@ export function OverviewSection(_props: OverviewSectionProps) {
                     setShowMoreActions(false);
                     setShowMemoriesModal(true);
                   }}
-                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-start"
                 >
-                  <BookmarkCheck className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <BookmarkCheck className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
                   <span>أرشيف الذكريات ({savedMemories.length})</span>
                 </button>
                 <button
@@ -406,9 +400,9 @@ export function OverviewSection(_props: OverviewSectionProps) {
                     setShowMoreActions(false);
                     setShowHallOfFame(true);
                   }}
-                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-start"
                 >
-                  <History className="w-4 h-4 text-[var(--gold)] shrink-0" />
+                  <History className="w-4 h-4 text-[var(--gold)] shrink-0" strokeWidth={1.85} />
                   <span>سجل الشرف التاريخي</span>
                 </button>
                 <div className="border-t border-[var(--border-subtle)] my-1" />
@@ -419,9 +413,9 @@ export function OverviewSection(_props: OverviewSectionProps) {
                     setShowMoreActions(false);
                     resetDemoData();
                   }}
-                  className="w-full min-h-[44px] px-3 rounded-[12px] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-right"
+                  className="w-full min-h-[44px] px-3 rounded-[12px] text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 text-start"
                 >
-                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <RotateCcw className="w-4 h-4 shrink-0" strokeWidth={1.85} />
                   <span>إعادة ضبط</span>
                 </button>
               </div>
@@ -430,26 +424,26 @@ export function OverviewSection(_props: OverviewSectionProps) {
         </div>
       </section>
 
-      {/* Smart Catch-Up Card ("ما فاتك اليوم") */}
+      {/* 3. Smart Catch-Up Summary ("ما فاتك اليوم") — Single Clean Surface */}
       {catchUpSummary.hasUpdates && !catchUpDismissed && (
         <section
           aria-label="ملخص ما فاتك اليوم"
-          className="rounded-[20px] border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)]/50 p-4 space-y-3"
+          className="rounded-[16px] bg-[var(--accent-primary-soft)] p-4 space-y-3"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-              <h3 className="text-sm font-bold font-display text-[var(--text-primary)]">
+              <Sparkles className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+              <h2 className="text-sm font-bold font-display text-[var(--text-primary)]">
                 ما فاتك اليوم
-              </h3>
+              </h2>
             </div>
             <button
               type="button"
               onClick={dismissCatchUp}
               aria-label="إخفاء ملخص ما فاتك"
-              className="min-h-[32px] px-2.5 rounded-full btn-surface-pill text-[11px] font-semibold flex items-center gap-1"
+              className="min-h-[44px] lg:min-h-[34px] px-3 rounded-full text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5" strokeWidth={1.85} />
               <span>إخفاء</span>
             </button>
           </div>
@@ -459,13 +453,13 @@ export function OverviewSection(_props: OverviewSectionProps) {
               <button
                 type="button"
                 onClick={() => setActiveSection('comms')}
-                className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5"
+                className="min-h-[44px] lg:min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.97]"
               >
-                <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                <span>
+                <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" strokeWidth={1.85} />
+                <span className="tabular-nums">
                   {catchUpSummary.newMessagesCount} رسالة جديدة
                   {catchUpSummary.mentionsCount > 0
-                    ? ` (${catchUpSummary.mentionsCount} إشارة @لك)`
+                    ? ` (${catchUpSummary.mentionsCount} إشارة)`
                     : ''}
                 </span>
               </button>
@@ -475,10 +469,10 @@ export function OverviewSection(_props: OverviewSectionProps) {
               <button
                 type="button"
                 onClick={() => setActiveSection('un')}
-                className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5"
+                className="min-h-[44px] lg:min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.97]"
               >
-                <Gavel className="w-3.5 h-3.5 text-[var(--warning)]" />
-                <span>{catchUpSummary.pendingUnVotesCount} تصويت معلّق في الأمم المتحدة</span>
+                <Gavel className="w-3.5 h-3.5 text-[var(--warning)]" strokeWidth={1.85} />
+                <span className="tabular-nums">{catchUpSummary.pendingUnVotesCount} تصويت معلّق</span>
               </button>
             )}
 
@@ -486,10 +480,10 @@ export function OverviewSection(_props: OverviewSectionProps) {
               <button
                 type="button"
                 onClick={() => setActiveSection('league')}
-                className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5"
+                className="min-h-[44px] lg:min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.97]"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[var(--gold)]" />
-                <span>صوّت لوسام العودنة هذا الشهر</span>
+                <Sparkles className="w-3.5 h-3.5 text-[var(--gold)]" strokeWidth={1.85} />
+                <span>صوّت لوسام العودنة</span>
               </button>
             )}
 
@@ -497,30 +491,29 @@ export function OverviewSection(_props: OverviewSectionProps) {
               <button
                 type="button"
                 onClick={() => setActiveSection('vault')}
-                className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5"
+                className="min-h-[44px] lg:min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.97]"
               >
-                <Receipt className="w-3.5 h-3.5 text-[var(--success)]" />
-                <span>
-                  مستحقات خرجات غير مسوّاة:{' '}
-                  {catchUpSummary.unsettledSplitsOwed.toLocaleString('en-US')} DA
+                <Receipt className="w-3.5 h-3.5 text-[var(--success)]" strokeWidth={1.85} />
+                <span className="tabular-nums">
+                  مستحقات: {catchUpSummary.unsettledSplitsOwed.toLocaleString('en-US')} DA
                 </span>
               </button>
             )}
 
             {catchUpSummary.newPostsCount > 0 && (
-              <span className="min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
-                <span>{catchUpSummary.newPostsCount} منشور جديد في الخلاصة</span>
+              <span className="min-h-[44px] lg:min-h-[38px] px-3.5 rounded-full bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5 tabular-nums">
+                {catchUpSummary.newPostsCount} منشور جديد
               </span>
             )}
           </div>
         </section>
       )}
 
-      {/* 2. Clean Scrollable Social Feed */}
-      <div className="max-w-2xl mx-auto w-full space-y-4">
-        <section aria-label="منشورات الثلاثي" className="space-y-4">
-          {/* Slim Composer Row (Avatar + Input Trigger + Photo Icon) */}
-          <div className="clean-card rounded-[20px] p-3.5 sm:p-4 flex items-center gap-3">
+      {/* 4. Single Composer + Clean Image-First Social Feed */}
+      <div className="max-w-2xl mx-auto w-full space-y-6">
+        <section aria-label="منشورات الثلاثي" className="space-y-5">
+          {/* Single Primary Action: Slim Composer Bar */}
+          <div className="clean-card rounded-full p-2 ps-2.5 flex items-center gap-2.5">
             <MemberAvatar
               name={activeMember.name}
               avatarUrl={activeMember.avatarUrl}
@@ -533,17 +526,18 @@ export function OverviewSection(_props: OverviewSectionProps) {
             <button
               type="button"
               onClick={() => setShowPostModal(true)}
-              className="flex-1 min-h-[44px] rounded-full bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] px-4 text-right text-xs sm:text-sm text-[var(--text-muted)] transition-colors"
+              className="flex-1 min-h-[44px] rounded-full px-2 text-start text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors truncate"
             >
-              ماذا تريد أن تشارك يا {activeMember.name.split(' ')[0]}؟
+              شارك لحظة أو منشوراً يا {activeMember.name.split(' ')[0]}...
             </button>
             <button
               type="button"
               onClick={() => setShowPostModal(true)}
               aria-label="إضافة صورة ومنشور"
-              className="w-11 h-11 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
+              title="إضافة صورة ومنشور"
+              className="w-11 h-11 rounded-full btn-cta-emerald flex items-center justify-center shrink-0"
             >
-              <ImagePlus className="w-4 h-4 text-[var(--accent-primary)]" />
+              <ImagePlus className="w-5 h-5" strokeWidth={1.85} />
             </button>
           </div>
 
@@ -556,15 +550,15 @@ export function OverviewSection(_props: OverviewSectionProps) {
                 <button
                   type="button"
                   onClick={() => setShowPostModal(true)}
-                  className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold inline-flex items-center gap-1.5"
+                  className="min-h-[44px] px-5 rounded-full btn-cta-emerald text-sm font-bold inline-flex items-center gap-2"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4" strokeWidth={2} />
                   <span>نشر أول منشور</span>
                 </button>
               }
             />
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-6">
               {sortedPosts.map((post) => {
                 const author = members.find((m) => m.id === post.authorId);
                 const commentsForPost = postComments.filter((c) => c.postId === post.id);
@@ -600,7 +594,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
           )}
         </section>
 
-        <div className="space-y-3">
+        <div className="space-y-3 pt-2 border-t border-[var(--border-subtle)]">
           <MonthlyWrappedCard
             wrapped={monthlyWrapped}
             onNavigate={(sec) => setActiveSection(sec)}
@@ -609,17 +603,17 @@ export function OverviewSection(_props: OverviewSectionProps) {
             <button
               type="button"
               onClick={() => setShowMemoriesModal(true)}
-              className="min-h-[40px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold inline-flex items-center gap-1.5"
+              className="min-h-[44px] px-4 rounded-full btn-surface-pill text-xs font-semibold inline-flex items-center gap-2"
             >
-              <BookmarkCheck className="w-4 h-4 text-[var(--accent-primary)]" />
-              <span>أرشيف الذكريات ({savedMemories.length})</span>
+              <BookmarkCheck className="w-4 h-4 text-[var(--accent-primary)]" strokeWidth={1.85} />
+              <span className="tabular-nums">أرشيف الذكريات ({savedMemories.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setShowHallOfFame(true)}
-              className="min-h-[40px] px-3.5 rounded-full btn-surface-pill text-xs font-semibold inline-flex items-center gap-1.5"
+              className="min-h-[44px] px-4 rounded-full btn-surface-pill text-xs font-semibold inline-flex items-center gap-2"
             >
-              <History className="w-4 h-4 text-[var(--gold)]" />
+              <History className="w-4 h-4 text-[var(--gold)]" strokeWidth={1.85} />
               <span>سجل الشرف التاريخي</span>
             </button>
           </div>
