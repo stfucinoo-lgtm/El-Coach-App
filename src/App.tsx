@@ -7,30 +7,26 @@ import {
   MessageSquare,
   Mic,
   MicOff,
-  Moon,
   Phone,
   PhoneOff,
   Scale,
-  Sun,
   Trophy,
-  UserCog,
   UserRound,
   Wallet,
   X,
 } from 'lucide-react';
 import { LoginGate } from './components/auth/LoginGate';
+import { BrandHeaderMenu } from './components/common/BrandHeaderMenu';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import {
   LiquidGlassDesktopNav,
   LiquidGlassMobileDock,
   type NavItemDescriptor,
 } from './components/common/LiquidGlassNav';
-import { MemberAvatar } from './components/common/MemberAvatar';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
-import { PWAInstallButton } from './components/common/PWAInstallButton';
 import { OverviewSection } from './components/overview/OverviewSection';
 import { ProfileModal, type ProfileTab } from './components/profile/ProfileModal';
-import { SectionSkeleton, StatusDot } from './components/ui/StudioPrimitives';
+import { SectionSkeleton } from './components/ui/StudioPrimitives';
 import { useTheme, type AppTheme } from './hooks/useTheme';
 import { ClubProvider, useClub } from './store/ClubContext';
 import type { NavSection } from './types/club';
@@ -173,7 +169,7 @@ function FloatingCallBar({
     <div
       role="region"
       aria-label="منصة المكالمة المصغرة"
-      className="fixed top-[3.9rem] inset-x-3 sm:inset-x-auto sm:left-6 sm:w-[440px] z-[65] max-h-[82px] rounded-2xl bg-[var(--bg-surface)] border border-emerald-400/55 shadow-2xl px-3.5 py-2 flex items-center justify-between gap-2"
+      className="fixed top-[calc(env(safe-area-inset-top)+64px)] inset-x-3 sm:inset-x-auto sm:left-6 sm:w-[440px] z-[65] max-h-[82px] rounded-2xl bg-[var(--bg-surface)] border border-emerald-400/55 shadow-2xl px-3.5 py-2 flex items-center justify-between gap-2"
     >
       <div className="flex items-center gap-2 min-w-0">
         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
@@ -302,111 +298,35 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
         }}
       />
 
-      {/* Clean Liquid Glass Top Header (hidden on mobile in full-screen chat app) */}
-      <header
-        className={`${
-          isCommsView ? 'hidden lg:flex' : 'flex'
-        } sticky top-0 z-40 h-14 pt-[env(safe-area-inset-top)] bg-[var(--bg-glass-strong)] backdrop-blur-2xl border-b border-[var(--border-subtle)] px-3 sm:px-4 lg:px-6 items-center justify-between gap-2 sm:gap-4`}
+      {/* Compact Floating Brand Pill + Dropdown Menu */}
+      <BrandHeaderMenu
+        activeSection={activeSection}
+        currentPageLabel={currentMeta.shortLabel}
+        currentPageIcon={currentMeta.icon}
+        activeMember={activeMember}
+        isOnline={Boolean(onlineByMember[activeMember.id])}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        pushSubscribed={pushSubscribed}
+        unreadNotificationsCount={commsUnread}
+        onOpenProfile={() => openMemberProfile(activeMember.id)}
+        onOpenSettings={() => openSettingsModal('info')}
+        onOpenNotifications={() => openSettingsModal('badges')}
+      />
+
+      {/* Desktop Floating Liquid Glass Navigation Pill Bar */}
+      <div
+        style={{ top: 'calc(env(safe-area-inset-top) + 8px)' }}
+        className="hidden lg:flex fixed inset-x-0 z-40 justify-center pointer-events-none px-4"
       >
-        {/* Zone 1: Brand Wordmark (+ Mobile Section Indicator) */}
-        <a
-          href="#top"
-          onClick={(e) => {
-            e.preventDefault();
-            setActiveSection('overview');
-          }}
-          className="group flex items-center gap-2.5 whitespace-nowrap shrink-0"
-        >
-          <img
-            src={COACH_LOGO_URL}
-            alt="شعار El Coach"
-            width={32}
-            height={32}
-            decoding="async"
-            referrerPolicy="no-referrer"
-            className="w-8 h-8 rounded-full object-cover border border-[var(--border-subtle)] shadow-xs transition-transform duration-200 group-hover:scale-105 shrink-0"
+        <div className="pointer-events-auto">
+          <LiquidGlassDesktopNav
+            items={NAV_ITEMS}
+            activeSection={activeSection}
+            onSelect={setActiveSection}
           />
-          <span
-            dir="ltr"
-            className="text-sm sm:text-base font-bold font-display text-[var(--text-primary)] whitespace-nowrap"
-          >
-            El Coach
-          </span>
-          <span className="lg:hidden text-xs font-medium text-[var(--text-muted)]">
-            · {currentMeta.shortLabel}
-          </span>
-        </a>
-
-        {/* Zone 2: Desktop Interactive Liquid Glass Navigation Pill Bar */}
-        <LiquidGlassDesktopNav
-          items={NAV_ITEMS}
-          activeSection={activeSection}
-          onSelect={setActiveSection}
-        />
-
-        {/* Zone 3: Theme Toggle + Install PWA + Active Account Pill */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
-          <div className="hidden xl:flex items-center">
-            <PWAInstallButton compact />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => openSettingsModal('badges')}
-            aria-label="إعدادات إشعارات الهاتف"
-            title={
-              pushSubscribed
-                ? 'إشعارات الخلفية مفعّلة'
-                : 'تفعيل إشعارات الهاتف (خارج التطبيق)'
-            }
-            className="relative w-10 h-10 lg:w-9 lg:h-9 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
-          >
-            <Bell className="w-4 h-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-            {!pushSubscribed && (
-              <span className="absolute top-2 end-2 flex">
-                <StatusDot
-                  variant="unread"
-                  size="xs"
-                  label="يتطلب تفعيل إشعارات الهاتف"
-                />
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={theme === 'light' ? 'التبديل للوضع الداكن' : 'التبديل للوضع الفاتح'}
-            title={theme === 'light' ? 'الوضع الداكن' : 'الوضع الفاتح'}
-            className="w-10 h-10 lg:w-9 lg:h-9 rounded-full btn-surface-pill flex items-center justify-center shrink-0"
-          >
-            {theme === 'light' ? (
-              <Moon className="w-4 h-4 text-[var(--text-secondary)]" />
-            ) : (
-              <Sun className="w-4 h-4 text-[var(--gold)]" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openSettingsModal('info')}
-            aria-label="إعدادات الحساب الشخصي"
-            className="min-h-[40px] lg:min-h-[38px] max-w-[160px] sm:max-w-[210px] btn-surface-pill rounded-full px-2 sm:px-2.5 py-1 flex items-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0"
-          >
-            <MemberAvatar
-              name={activeMember.name}
-              avatarUrl={activeMember.avatarUrl}
-              accentColor={activeMember.accentColor}
-              size="sm"
-              rounded="full"
-              presence={activeMember.presence}
-              online={onlineByMember[activeMember.id]}
-            />
-            <span className="truncate text-[var(--text-primary)]">{activeMember.name}</span>
-            <UserCog className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0 hidden sm:block" />
-          </button>
         </div>
-      </header>
+      </div>
 
       {inCall && activeSection !== 'comms' && (
         <FloatingCallBar
@@ -431,9 +351,9 @@ function WorkspaceShell({ theme, onToggleTheme }: ThemeBridgeProps) {
             isCommsView
               ? 'p-0 flex flex-col'
               : isMapView
-                ? 'p-0 sm:p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6'
-                : 'p-4 sm:p-6 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10 space-y-6'
-          } ${inCall && activeSection !== 'comms' && !isMapView ? 'pt-20 sm:pt-20' : ''}`}
+                ? 'px-0 pt-[calc(env(safe-area-inset-top)+60px)] sm:px-4 sm:pt-[calc(env(safe-area-inset-top)+64px)] pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6'
+                : 'px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+64px)] pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10 space-y-6'
+          } ${inCall && activeSection !== 'comms' && !isMapView ? 'pt-[calc(env(safe-area-inset-top)+148px)]' : ''}`}
         >
           {!inCall && activeRemotePeersCount > 0 && activeSection !== 'comms' && (
             <div className="clean-card rounded-[16px] border-[var(--accent-primary-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-2">

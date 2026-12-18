@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Bell,
   BellRing,
+  Camera,
   Check,
   Cloud,
   Eye,
@@ -25,6 +26,7 @@ import { ActionModal } from '../common/ActionModal';
 import { BadgesGrid } from '../common/BadgesGrid';
 import { MemberAvatar } from '../common/MemberAvatar';
 import { SegmentedControl } from '../ui/StudioPrimitives';
+import { CoverCropSheet } from './CoverCropSheet';
 
 export type ProfileTab = 'info' | 'badges' | 'security_sync';
 
@@ -63,6 +65,8 @@ export function ProfileModal({
   const {
     activeMember,
     updateMemberProfile,
+    updateMemberCover,
+    removeMemberCover,
     changeMemberPassword,
     logoutSession,
     cloudConnected,
@@ -98,6 +102,8 @@ export function ProfileModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [showCoverSheet, setShowCoverSheet] = useState(false);
+  const currentCoverUrl = activeMember.coverUrl ?? null;
 
   const [currentPasscode, setCurrentPasscode] = useState('');
   const [newPasscode, setNewPasscode] = useState('');
@@ -247,6 +253,7 @@ export function ProfileModal({
   };
 
   return (
+    <>
     <ActionModal
       open={open}
       onClose={onClose}
@@ -275,29 +282,62 @@ export function ProfileModal({
               <span className="text-[var(--text-faint)]">حسابك فقط</span>
             </div>
 
-            {/* Live Preview */}
-            <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-[16px] p-3.5 flex items-center gap-3.5">
-              <MemberAvatar
-                name={draftName || activeMember.name}
-                avatarUrl={draftAvatar}
-                accentColor={activeMember.accentColor}
-                size="lg"
-              />
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="text-base font-bold font-display text-[var(--text-primary)] truncate">
-                  {draftName.trim() || activeMember.name}
-                </div>
-                <div className="text-xs text-[var(--accent-primary)] font-semibold truncate">
-                  {draftLoreTitle.trim() || 'بدون لقب'} ·{' '}
-                  <span className="text-[var(--text-muted)] font-normal">
-                    {draftDeviceLabel.trim() || 'حساب عضو'}
-                  </span>
-                </div>
-                {draftBio.trim() && (
-                  <p className="text-xs text-[var(--text-secondary)] line-clamp-2 pt-0.5">
-                    {draftBio.trim()}
-                  </p>
+            {/* Live Preview with Cover Photo Action */}
+            <div className="bg-[var(--bg-surface-soft)] border border-[var(--border-subtle)] rounded-[16px] overflow-hidden">
+              <div
+                className="relative aspect-[3/1] w-full overflow-hidden"
+                style={{
+                  background: `radial-gradient(ellipse 85% 95% at 50% 18%, ${activeMember.accentColor}48 0%, ${activeMember.accentColor}16 48%, var(--bg-surface-soft) 100%)`,
+                }}
+              >
+                {currentCoverUrl && (
+                  <img
+                    src={currentCoverUrl}
+                    alt={`غلاف ${activeMember.name}`}
+                    className="w-full h-full object-cover"
+                  />
                 )}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background:
+                      'linear-gradient(to bottom, transparent 35%, var(--bg-surface-soft) 100%)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCoverSheet(true)}
+                  aria-label="تعديل صورة الغلاف"
+                  className="absolute top-2.5 end-2.5 min-h-[44px] px-3 rounded-full bg-black/55 hover:bg-black/70 backdrop-blur-md border border-white/15 text-white text-xs font-semibold flex items-center gap-1.5 transition-all duration-150 ease-out active:scale-[0.97]"
+                >
+                  <Camera className="w-4 h-4 shrink-0" strokeWidth={1.9} />
+                  <span>{currentCoverUrl ? 'تغيير الغلاف' : 'إضافة غلاف'}</span>
+                </button>
+              </div>
+              <div className="p-3.5 -mt-6 relative z-10 flex items-center gap-3.5">
+                <MemberAvatar
+                  name={draftName || activeMember.name}
+                  avatarUrl={draftAvatar}
+                  accentColor={activeMember.accentColor}
+                  size="lg"
+                />
+                <div className="min-w-0 flex-1 space-y-0.5 pt-4">
+                  <div className="text-base font-bold font-display text-[var(--text-primary)] truncate">
+                    {draftName.trim() || activeMember.name}
+                  </div>
+                  <div className="text-xs text-[var(--accent-primary)] font-semibold truncate">
+                    {draftLoreTitle.trim() || 'بدون لقب'} ·{' '}
+                    <span className="text-[var(--text-muted)] font-normal">
+                      {draftDeviceLabel.trim() || 'حساب عضو'}
+                    </span>
+                  </div>
+                  {draftBio.trim() && (
+                    <p className="text-xs text-[var(--text-secondary)] line-clamp-2 pt-0.5">
+                      {draftBio.trim()}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -990,5 +1030,16 @@ export function ProfileModal({
         )}
       </div>
     </ActionModal>
+
+    <CoverCropSheet
+      open={showCoverSheet}
+      hasExistingCover={Boolean(currentCoverUrl)}
+      onClose={() => setShowCoverSheet(false)}
+      onSaveCover={(blob, _previewDataUrl, onProgress) =>
+        updateMemberCover(blob, onProgress)
+      }
+      onRemoveCover={() => removeMemberCover()}
+    />
+    </>
   );
 }

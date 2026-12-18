@@ -53,6 +53,8 @@
         "deviceLabel": { "type": "string", "maxLength": 80 },
         "bio": { "type": "string", "maxLength": 240 },
         "avatarUrl": { "type": "string", "maxLength": 880000 },
+        "coverUrl": { "type": ["string", "null"], "maxLength": 350000 },
+        "coverUpdatedAt": { "type": ["number", "null"] },
         "accentColor": { "type": "string", "maxLength": 20 },
         "presence": { "type": "string", "enum": ["available", "busy", "mission", "trading", "enroute"] },
         "customStatus": { "type": "string", "maxLength": 160 },

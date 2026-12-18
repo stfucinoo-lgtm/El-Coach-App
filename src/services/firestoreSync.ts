@@ -500,6 +500,18 @@ export function subscribeToClubWorkspace(
             deviceLabel: String(d.deviceLabel ?? base.deviceLabel),
             bio: typeof d.bio === 'string' ? d.bio : (base.bio ?? ''),
             avatarUrl: d.avatarUrl !== undefined ? String(d.avatarUrl) : base.avatarUrl,
+            coverUrl:
+              typeof d.coverUrl === 'string'
+                ? d.coverUrl
+                : d.coverUrl === null
+                  ? null
+                  : (base.coverUrl ?? null),
+            coverUpdatedAt:
+              typeof d.coverUpdatedAt === 'number' && Number.isFinite(d.coverUpdatedAt)
+                ? d.coverUpdatedAt
+                : d.coverUpdatedAt === null
+                  ? null
+                  : (base.coverUpdatedAt ?? null),
             accentColor: String(d.accentColor ?? base.accentColor),
             presence: (d.presence as PresenceCode) ?? base.presence,
             customStatus: String(d.customStatus ?? ''),
@@ -1141,6 +1153,36 @@ export async function cloudUpdateSeatProfile(
   }
   try {
     await updateDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', seatId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cloudUpdateSeatCover(
+  uid: string,
+  seatId: MemberId,
+  coverUrl: string | null,
+  coverUpdatedAt: number | null
+): Promise<void> {
+  const path = `clubs/${CLUB_ID}/squadSeats/${seatId}`;
+  const isHttpsUrl =
+    typeof coverUrl === 'string' && /^https:\/\/.+/.test(coverUrl) && coverUrl.length <= 1024;
+  const isDataUrl =
+    typeof coverUrl === 'string' &&
+    coverUrl.length <= 345_000 &&
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(coverUrl);
+  const safeUrl = isHttpsUrl || isDataUrl ? coverUrl : null;
+  const safeUpdatedAt =
+    safeUrl && typeof coverUpdatedAt === 'number' && Number.isFinite(coverUpdatedAt) && coverUpdatedAt >= 0
+      ? Math.round(coverUpdatedAt)
+      : null;
+  try {
+    await updateDoc(doc(db, 'clubs', CLUB_ID, 'squadSeats', seatId), {
+      coverUrl: safeUrl,
+      coverUpdatedAt: safeUpdatedAt,
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

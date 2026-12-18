@@ -138,6 +138,14 @@ export function OverviewSection(_props: OverviewSectionProps) {
   const otherMembers = members.filter((m) => m.id !== activeMember.id);
   const orderedPulseMembers = [activeMember, ...otherMembers];
   const activeStories = filterActiveStories(snaps);
+  const seenSnapIds = (() => {
+    try {
+      const raw = window.localStorage.getItem(`elcoach_seen_snaps_${activeMember.id}`);
+      return new Set<string>(raw ? (JSON.parse(raw) as string[]) : []);
+    } catch {
+      return new Set<string>();
+    }
+  })();
   const savedSnapIds = new Set(
     savedMemories.map((mem) => mem.snapId).filter((id): id is string => Boolean(id))
   );
@@ -268,20 +276,17 @@ export function OverviewSection(_props: OverviewSectionProps) {
       {/* 1. Evenly Distributed Stories-Style Member Row + Quick Actions Menu */}
       <section
         aria-label="حالة الثلاثي ومحافظهم الشخصية"
-        className="flex items-start gap-2 sm:gap-4 pt-1 pb-4 border-b border-[var(--border-subtle)]"
+        className="flex items-start gap-2 sm:gap-4 pt-2 pb-6 border-b border-[var(--border-subtle)]"
       >
         <div className="flex-1 min-w-0 grid grid-cols-3 gap-2 sm:gap-6 items-start justify-items-center">
           {orderedPulseMembers.map((m) => {
             const isSelf = m.id === activeMember.id;
             const isOnline = onlineByMember[m.id];
             const firstName = m.name.split(' ')[0];
-            const memberStoriesCount = activeStories.filter((s) => s.senderId === m.id).length;
-            const ringClass =
-              memberStoriesCount > 0
-                ? 'ring-2 ring-[var(--accent-primary)] ring-offset-[3px] ring-offset-[var(--bg-canvas)]'
-                : isOnline
-                  ? 'ring-2 ring-[var(--status-online)] ring-offset-[3px] ring-offset-[var(--bg-canvas)]'
-                  : 'ring-1 ring-[var(--border-strong)] ring-offset-[3px] ring-offset-[var(--bg-canvas)]';
+            const memberStories = activeStories.filter((s) => s.senderId === m.id);
+            const memberStoriesCount = memberStories.length;
+            const hasUnseenStory =
+              !isSelf && memberStories.some((s) => !seenSnapIds.has(s.id));
 
             return (
               <button
@@ -289,35 +294,39 @@ export function OverviewSection(_props: OverviewSectionProps) {
                 type="button"
                 onClick={() => setMenuMemberId(m.id)}
                 aria-label={`خيارات ${firstName}: الملف الشخصي أو اللحظة الفورية`}
-                className="group w-full max-w-[140px] flex flex-col items-center gap-2 text-center transition-transform duration-150 ease-out active:scale-[0.97]"
+                className="group w-full max-w-[144px] flex flex-col items-center gap-2 text-center transition-transform duration-150 ease-out active:scale-[0.97]"
               >
                 <div
-                  className={`relative rounded-full p-0.5 transition-transform duration-150 ease-out group-hover:scale-[1.03] ${ringClass}`}
+                  className={`relative rounded-full transition-transform duration-150 ease-out group-hover:scale-[1.03] ${
+                    hasUnseenStory ? 'ring-2 ring-[var(--accent-primary)] p-[2px]' : ''
+                  }`}
                 >
                   <MemberAvatar
                     name={m.name}
                     avatarUrl={m.avatarUrl}
                     accentColor={m.accentColor}
-                    size="lg"
+                    size="home"
                     rounded="full"
                     presence={m.presence}
                     online={isOnline}
+                    showRing={false}
+                    dotRingClassName="ring-[3px] ring-[var(--bg-canvas)]"
                   />
                   {memberStoriesCount > 0 && (
                     <span
                       title={`${memberStoriesCount} قصة نشطة (24 ساعة)`}
-                      className="absolute -top-1 -start-1 w-6 h-6 rounded-full bg-[var(--accent-primary)] text-[var(--accent-ink)] ring-2 ring-[var(--bg-canvas)] flex items-center justify-center"
+                      className="absolute -top-0.5 -start-0.5 w-7 h-7 rounded-full bg-[var(--accent-primary)] text-[var(--accent-ink)] ring-[3px] ring-[var(--bg-canvas)] flex items-center justify-center"
                     >
-                      <Camera className="w-3 h-3" strokeWidth={2} />
+                      <Camera className="w-3.5 h-3.5" strokeWidth={2} />
                     </span>
                   )}
                 </div>
 
-                <div className="space-y-0.5 w-full min-w-0">
-                  <div className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                <div className="space-y-1 w-full min-w-0 pt-0.5">
+                  <div className="text-[15px] sm:text-base font-semibold leading-snug text-[var(--text-primary)] truncate">
                     {isSelf ? 'أنت' : firstName}
                   </div>
-                  <div className="text-xs text-[var(--text-muted)] flex items-center justify-center gap-1.5 min-w-0">
+                  <div className="text-xs font-medium text-[var(--text-muted)] flex items-center justify-center gap-1.5 min-w-0">
                     <StatusDot
                       variant={isOnline ? 'online' : 'offline'}
                       size="xs"
@@ -328,7 +337,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
                       {m.customStatus || (isOnline ? 'متصل' : 'غير متصل')}
                     </span>
                   </div>
-                  <div className="text-xs font-mono-nums tabular-nums text-[var(--text-faint)] truncate">
+                  <div className="text-xs font-medium font-mono-nums tabular-nums text-[var(--text-muted)] truncate">
                     {m.personalBalance.toLocaleString('en-US')} DA
                   </div>
                 </div>
@@ -337,7 +346,7 @@ export function OverviewSection(_props: OverviewSectionProps) {
           })}
         </div>
 
-        <div className="relative shrink-0 pt-2">
+        <div className="relative shrink-0 pt-6">
           <button
             type="button"
             onClick={() => setShowMoreActions((prev) => !prev)}

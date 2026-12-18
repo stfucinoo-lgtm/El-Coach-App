@@ -97,6 +97,7 @@ import {
   cloudUpdateSeatPinnedBadge,
   cloudUpdateSeatPresence,
   cloudUpdateSeatProfile,
+  cloudUpdateSeatCover,
   cloudUpdateSnapReactions,
   cloudUpdateSplitExpenseSettled,
   cloudUpdateWeeklyChallengeCompleted,
@@ -111,6 +112,10 @@ import {
   subscribeToCallRoom,
   subscribeToClubWorkspace,
 } from '../services/firestoreSync';
+import {
+  compressCoverToDataUrl,
+  mapCoverUploadError,
+} from '../utils/coverMedia';
 import { SquadWebRtcMesh, startMicLevelMonitor } from '../services/webrtcCall';
 import {
   dispatchBackgroundPush,
@@ -449,6 +454,11 @@ interface ClubContextValue extends PersistedState {
       bio?: string;
     }
   ) => Promise<{ ok: boolean; error?: string }>;
+  updateMemberCover: (
+    croppedBlob: Blob,
+    onProgress: (pct: number) => void
+  ) => Promise<{ ok: boolean; error?: string }>;
+  removeMemberCover: () => Promise<{ ok: boolean; error?: string }>;
   activeSection: NavSection;
   setActiveSection: (section: NavSection) => void;
   selectedProfileId: MemberId;
@@ -3615,6 +3625,63 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
+  const updateMemberCover = async (
+    croppedBlob: Blob,
+    onProgress: (pct: number) => void
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const uid = auth.currentUser?.uid ?? cloudUid;
+    if (!cloudConnected || !uid) {
+      return {
+        ok: false,
+        error: 'يرجى تسجيل الدخول بحساب السحابة أولاً لحفظ صورة الغلاف.',
+      };
+    }
+    const targetSeatId = stateRef.current.activeMemberId;
+    try {
+      const { coverUrl, coverUpdatedAt } = await compressCoverToDataUrl(
+        croppedBlob,
+        onProgress
+      );
+      onProgress(94);
+      await cloudUpdateSeatCover(uid, targetSeatId, coverUrl, coverUpdatedAt);
+      onProgress(100);
+      setState((prev) => ({
+        ...prev,
+        members: prev.members.map((m) =>
+          m.id === targetSeatId ? { ...m, coverUrl, coverUpdatedAt } : m
+        ),
+      }));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: mapCoverUploadError(err) };
+    }
+  };
+
+  const removeMemberCover = async (): Promise<{ ok: boolean; error?: string }> => {
+    const uid = auth.currentUser?.uid ?? cloudUid;
+    if (!cloudConnected || !uid) {
+      return {
+        ok: false,
+        error: 'يرجى تسجيل الدخول بحساب السحابة أولاً لإزالة صورة الغلاف.',
+      };
+    }
+    const targetSeatId = stateRef.current.activeMemberId;
+    try {
+      await cloudUpdateSeatCover(uid, targetSeatId, null, null);
+      setState((prev) => ({
+        ...prev,
+        members: prev.members.map((m) =>
+          m.id === targetSeatId
+            ? { ...m, coverUrl: null, coverUpdatedAt: null }
+            : m
+        ),
+      }));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: mapCoverUploadError(err) };
+    }
+  };
+
   const setPinnedBadge = (badgeId: BadgeId | '') => {
     const activeId = stateRef.current.activeMemberId;
     if (badgeId !== '') {
@@ -4432,6 +4499,8 @@ export function ClubProvider({ children }: { children: React.ReactNode }) {
         changeMemberPassword,
         logoutSession,
         updateMemberProfile,
+        updateMemberCover,
+        removeMemberCover,
         activeSection,
         setActiveSection,
         selectedProfileId,

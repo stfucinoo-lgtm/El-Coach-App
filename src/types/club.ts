@@ -26,6 +26,8 @@ export interface Member {
   deviceLabel: string;
   bio?: string;
   avatarUrl: string;
+  coverUrl?: string | null;
+  coverUpdatedAt?: number | null;
   accentColor: string;
   presence: PresenceCode;
   customStatus: string;

@@ -57,6 +57,18 @@ service cloud.firestore {
       );
     }
 
+    function isValidCoverUrl(url) {
+      return url == null || (
+        url is string && (
+          (url.size() <= 1024 && url.matches('^https://.*')) ||
+          (
+            url.size() <= 350000 &&
+            url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+          )
+        )
+      );
+    }
+
     function isValidImageRefList(arr) {
       return arr is list && arr.size() <= 4 &&
         (arr.size() < 1 || isValidImageRef(arr[0])) &&
@@ -169,7 +181,8 @@ service cloud.firestore {
           'authorId', 'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'clubId', 'id', 'name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'accentColor',
+          'clubId', 'id', 'name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl',
+          'coverUrl', 'coverUpdatedAt', 'accentColor',
           'presence', 'customStatus', 'personalBalance', 'lat', 'lng', 'mapX', 'mapY',
           'districtId', 'lorePlaceName', 'locationSource', 'locationUpdatedAt', 'lastActiveAtMs',
           'pinnedBadgeId', 'authorId', 'updatedBy', 'createdAt', 'updatedAt'
@@ -183,6 +196,8 @@ service cloud.firestore {
         data.deviceLabel is string && data.deviceLabel.size() <= 80 &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
         isValidImageRef(data.avatarUrl) &&
+        (!('coverUrl' in data) || isValidCoverUrl(data.coverUrl)) &&
+        (!('coverUpdatedAt' in data) || data.coverUpdatedAt == null || (data.coverUpdatedAt is number && data.coverUpdatedAt >= 0)) &&
         data.accentColor is string && data.accentColor.size() <= 20 &&
         data.presence in ['available', 'busy', 'mission', 'trading', 'enroute'] &&
         data.customStatus is string && data.customStatus.size() <= 160 &&
@@ -861,6 +876,7 @@ service cloud.firestore {
               isClubMember(clubId) &&
               (
                 (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'loreTitle', 'deviceLabel', 'bio', 'avatarUrl', 'updatedBy', 'updatedAt'])) ||
+                (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['coverUrl', 'coverUpdatedAt', 'updatedBy', 'updatedAt'])) ||
                 (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['pinnedBadgeId', 'updatedBy', 'updatedAt'])) ||
                 (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['presence', 'customStatus', 'updatedBy', 'updatedAt'])) ||
                 (isSeatOwner(clubId, seatId) && incoming().diff(existing()).affectedKeys().hasOnly(['lastActiveAtMs', 'updatedBy', 'updatedAt'])) ||

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Award,
@@ -36,6 +36,7 @@ import { OudnaMonthlyVoteCard } from '../common/OudnaMonthlyVoteCard';
 import { PostFeedCard } from '../common/PostFeedCard';
 import { SavedMemoriesModal } from '../common/SavedMemoriesModal';
 import { EmptyState, StatusDot } from '../ui/StudioPrimitives';
+import { CoverCropSheet } from './CoverCropSheet';
 
 type ProfileFeedTab = 'posts' | 'badges' | 'memories' | 'contributions';
 
@@ -81,6 +82,8 @@ export function MemberProfileSection({
     toggleCommentLike,
     toggleCommentDislike,
     toggleSnapReaction,
+    updateMemberCover,
+    removeMemberCover,
     setActiveSection,
     openMemberProfile,
   } = useClub();
@@ -107,9 +110,19 @@ export function MemberProfileSection({
     | null
   >(null);
 
+  const [showCoverSheet, setShowCoverSheet] = useState(false);
+  const [coverLoaded, setCoverLoaded] = useState(false);
+  const [coverError, setCoverError] = useState(false);
+
   const member =
     members.find((m) => m.id === selectedProfileId) ?? activeMember;
+  const activeCoverUrl = member.coverUrl ?? null;
   const isOwnProfile = member.id === activeMember.id;
+
+  useEffect(() => {
+    setCoverLoaded(false);
+    setCoverError(false);
+  }, [activeCoverUrl]);
   const standingIdx = leaderboard.findIndex((s) => s.memberId === member.id);
   const standing = standingIdx >= 0 ? leaderboard[standingIdx] : undefined;
   const rank = standingIdx >= 0 ? standingIdx + 1 : 1;
@@ -261,26 +274,56 @@ export function MemberProfileSection({
 
       {/* 2. Ref 2 Profile Hero: Fading Cover, Centered Overlapping Avatar, Name + Badges, 3-Stat Hairline Row, Action Buttons */}
       <section className="overflow-hidden">
-        {/* Cover Image/Gradient Fading Smoothly into Canvas Background */}
+        {/* Cover Image / Gradient Fallback (3:1) Fading Smoothly into Canvas Background */}
         <div
-          className="relative h-36 sm:h-48 rounded-t-[24px] overflow-hidden"
+          className="relative aspect-[3/1] w-full rounded-t-[24px] overflow-hidden"
           style={{
             background: `radial-gradient(ellipse 85% 95% at 50% 18%, ${member.accentColor}48 0%, ${member.accentColor}16 48%, var(--bg-canvas) 100%)`,
           }}
         >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 800 180"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-0 w-full h-full opacity-25"
-          >
-            <path
-              d="M0 115 Q 200 40, 420 105 T 800 65"
-              fill="none"
-              stroke={member.accentColor}
-              strokeWidth="2"
-            />
-          </svg>
+          {activeCoverUrl && !coverError ? (
+            <>
+              {!coverLoaded && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-[var(--bg-surface-soft)] animate-skeleton"
+                />
+              )}
+              <img
+                key={activeCoverUrl}
+                src={activeCoverUrl}
+                alt={`صورة غلاف ${member.name}`}
+                decoding="async"
+                onLoad={() => {
+                  setCoverLoaded(true);
+                  setCoverError(false);
+                }}
+                onError={() => {
+                  setCoverError(true);
+                  setCoverLoaded(false);
+                }}
+                className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 ease-out ${
+                  coverLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            </>
+          ) : (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 800 180"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 w-full h-full opacity-25"
+            >
+              <path
+                d="M0 115 Q 200 40, 420 105 T 800 65"
+                fill="none"
+                stroke={member.accentColor}
+                strokeWidth="2"
+              />
+            </svg>
+          )}
+
+          {/* Smooth fade into canvas */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
@@ -289,6 +332,19 @@ export function MemberProfileSection({
                 'linear-gradient(to bottom, transparent 15%, var(--bg-canvas) 100%)',
             }}
           />
+
+          {/* Own Profile Edit Cover Button (44x44) */}
+          {isOwnProfile && (
+            <button
+              type="button"
+              onClick={() => setShowCoverSheet(true)}
+              aria-label="تعديل صورة الغلاف"
+              title="تعديل صورة الغلاف"
+              className="absolute top-3 end-3 z-10 w-11 h-11 rounded-full bg-black/55 hover:bg-black/70 backdrop-blur-md border border-white/15 text-white flex items-center justify-center transition-all duration-150 ease-out active:scale-[0.97]"
+            >
+              <Camera className="w-5 h-5" strokeWidth={1.9} />
+            </button>
+          )}
         </div>
 
         {/* Centered Overlapping Avatar + Identity */}
@@ -1059,6 +1115,22 @@ export function MemberProfileSection({
               ? () => toggleCommentDislike(zoomedComment.id)
               : undefined
         }
+      />
+
+      <CoverCropSheet
+        open={showCoverSheet}
+        hasExistingCover={Boolean(activeCoverUrl && !coverError)}
+        onClose={() => setShowCoverSheet(false)}
+        onSaveCover={async (blob, _previewDataUrl, onProgress) => {
+          setCoverLoaded(false);
+          setCoverError(false);
+          return updateMemberCover(blob, onProgress);
+        }}
+        onRemoveCover={async () => {
+          setCoverLoaded(false);
+          setCoverError(false);
+          return removeMemberCover();
+        }}
       />
     </div>
   );

@@ -8,11 +8,13 @@ interface MemberAvatarProps {
   name: string;
   avatarUrl: string;
   accentColor?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'home' | 'xl';
   rounded?: 'xl' | 'full';
   hasGoldenPen?: boolean;
   presence?: PresenceCode;
   online?: boolean;
+  showRing?: boolean;
+  dotRingClassName?: string;
 }
 
 export function MemberAvatar({
@@ -24,6 +26,8 @@ export function MemberAvatar({
   hasGoldenPen = false,
   presence,
   online,
+  showRing = true,
+  dotRingClassName,
 }: MemberAvatarProps) {
   const [imgError, setImgError] = useState(false);
 
@@ -38,25 +42,29 @@ export function MemberAvatar({
         ? 'w-9 h-9 text-xs'
         : size === 'lg'
           ? 'w-14 h-14 text-base'
-          : size === 'xl'
-            ? 'w-24 h-24 text-2xl'
-            : 'w-12 h-12 text-sm';
+          : size === 'home'
+            ? 'w-[92px] h-[92px] max-[375px]:w-[78px] max-[375px]:h-[78px] text-2xl'
+            : size === 'xl'
+              ? 'w-24 h-24 text-2xl'
+              : 'w-12 h-12 text-sm';
 
   const dotPos =
     size === 'xs'
       ? '-bottom-0.5 -end-0.5'
       : size === 'sm'
         ? '-bottom-0.5 -end-0.5'
-        : size === 'xl'
-          ? 'bottom-1 end-1'
-          : 'bottom-0 end-0';
+        : size === 'home'
+          ? 'bottom-0.5 end-0.5'
+          : size === 'xl'
+            ? 'bottom-1 end-1'
+            : 'bottom-0 end-0';
 
   const dotSize: 'xs' | 'sm' | 'md' | 'lg' =
     size === 'xs'
       ? 'xs'
       : size === 'sm'
         ? 'sm'
-        : size === 'lg' || size === 'xl'
+        : size === 'lg' || size === 'home' || size === 'xl'
           ? 'lg'
           : 'md';
 
@@ -65,7 +73,7 @@ export function MemberAvatar({
       ? 'w-2 h-2'
       : size === 'sm'
         ? 'w-2.5 h-2.5'
-        : size === 'lg' || size === 'xl'
+        : size === 'lg' || size === 'home' || size === 'xl'
           ? 'w-3.5 h-3.5'
           : 'w-3 h-3';
 
@@ -84,11 +92,15 @@ export function MemberAvatar({
     <div className="relative shrink-0 inline-flex">
       <div
         className={`${dims} ${radiusClass} overflow-hidden bg-[var(--bg-chip)] flex items-center justify-center font-display font-bold text-[var(--text-primary)]`}
-        style={{
-          boxShadow: accentColor
-            ? `0 0 0 1.5px ${accentColor}55`
-            : '0 0 0 1px var(--border-subtle)',
-        }}
+        style={
+          showRing
+            ? {
+                boxShadow: accentColor
+                  ? `0 0 0 1.5px ${accentColor}55`
+                  : '0 0 0 1px var(--border-subtle)',
+              }
+            : undefined
+        }
       >
         {!imgError && avatarUrl ? (
           <img
@@ -110,6 +122,8 @@ export function MemberAvatar({
             variant={online ? 'online' : 'offline'}
             size={dotSize}
             label={dotLabel}
+            ring={!dotRingClassName}
+            className={dotRingClassName}
           />
         </span>
       ) : presenceMeta ? (

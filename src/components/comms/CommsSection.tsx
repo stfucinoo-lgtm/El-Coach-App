@@ -4,8 +4,6 @@ import {
   ArrowRight,
   AtSign,
   BarChart2,
-  BookmarkCheck,
-  BookmarkPlus,
   Camera,
   Check,
   Expand,
@@ -15,33 +13,21 @@ import {
   MapPin,
   MessageSquare,
   Mic,
-  MicOff,
   MoreVertical,
   Pause,
   Phone,
-  PhoneOff,
   Play,
   Plus,
-  Radio,
-  RefreshCw,
   Reply,
   Send,
-  Shield,
   Square,
   Trash2,
   Video,
-  VideoOff,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { MARKER_CATALOG } from '../../data/markerCatalog';
-import { PRESENCE_META } from '../../data/seedData';
 import { useDraftStorage } from '../../hooks/useDraftStorage';
-import {
-  filterActiveStories,
-  formatRemainingStoryHours,
-} from '../../logic/tacticalRules';
+import { filterActiveStories } from '../../logic/tacticalRules';
 import { sanitizeAudioDataUrl } from '../../services/firestoreSync';
 import { useClub } from '../../store/ClubContext';
 import type { ChatReplyMeta, Member, MemberId } from '../../types/club';
@@ -53,6 +39,9 @@ import { MemberAvatar } from '../common/MemberAvatar';
 import { PostFeedCard } from '../common/PostFeedCard';
 import { SavedMemoriesModal } from '../common/SavedMemoriesModal';
 import { EmptyState, SegmentedControl, StatusDot } from '../ui/StudioPrimitives';
+import { CallRoomView } from './CallRoomView';
+import { CreateMomentSheet } from './CreateMomentSheet';
+import { StoriesView } from './StoriesView';
 
 type CommsTab = 'chat' | 'call' | 'instant' | 'posts';
 
@@ -243,65 +232,6 @@ function VoiceMessageBubble({
   );
 }
 
-function RemoteStreamAudioVideo({
-  stream,
-  muted,
-  showVideo,
-  memberName,
-  resumeTick,
-  onAudioBlocked,
-}: {
-  stream: MediaStream;
-  muted: boolean;
-  showVideo: boolean;
-  memberName: string;
-  resumeTick: number;
-  onAudioBlocked: () => void;
-}) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
-  useEffect(() => {
-    const vEl = videoRef.current;
-    if (vEl && showVideo) {
-      vEl.srcObject = stream;
-      void vEl.play().catch(() => undefined);
-    }
-    const aEl = audioRef.current;
-    if (aEl) {
-      aEl.srcObject = stream;
-      aEl.muted = muted;
-      if (!muted) {
-        void aEl.play().catch((err) => {
-          if (
-            err &&
-            typeof err === 'object' &&
-            'name' in err &&
-            err.name === 'NotAllowedError'
-          ) {
-            onAudioBlocked();
-          }
-        });
-      }
-    }
-  }, [stream, showVideo, muted, resumeTick, onAudioBlocked]);
-
-  return (
-    <>
-      <audio ref={audioRef} autoPlay playsInline muted={muted} />
-      {showVideo && (
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          aria-label={`بث فيديو ${memberName}`}
-          className="w-full h-40 rounded-2xl object-cover bg-slate-950 border border-white/15"
-        />
-      )}
-    </>
-  );
-}
 
 export function CommsSection() {
   const {
@@ -327,7 +257,6 @@ export function CommsSection() {
     audioBlocked,
     audioResumeTick,
     localStream,
-    localStreamVersion,
     callError,
     micLevel,
     remoteStreams,
@@ -391,8 +320,6 @@ export function CommsSection() {
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
 
-  const localVideoRef = useRef<HTMLVideoElement | null>(null);
-
   // Lightbox Zoom state for posts & comments
   const [zoomTarget, setZoomTarget] = useState<
     | { kind: 'post'; id: string; author?: Member; initialIndex?: number }
@@ -413,6 +340,20 @@ export function CommsSection() {
   );
   const [snapUploading, setSnapUploading] = useState(false);
   const [snapUploadError, setSnapUploadError] = useState<string | null>(null);
+  const [saveSnapOnSend, setSaveSnapOnSend] = useState(false);
+  const pendingAutoSaveRef = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    const previousIds = pendingAutoSaveRef.current;
+    if (!previousIds) return;
+    const newest = snaps.find(
+      (s) => s.senderId === activeMember.id && !previousIds.has(s.id)
+    );
+    if (newest) {
+      pendingAutoSaveRef.current = null;
+      saveSnapToMemories(newest.id);
+    }
+  }, [snaps, activeMember.id, saveSnapToMemories]);
 
   // Private post state (auto-saved drafts + up to 4 images)
   const [showPostModal, setShowPostModal] = useState(false);
@@ -475,14 +416,6 @@ export function CommsSection() {
       }
     };
   }, [setTypingActivity]);
-
-  useEffect(() => {
-    const el = localVideoRef.current;
-    if (el && inCall && !camOff && localStream) {
-      el.srcObject = localStream;
-      void el.play().catch(() => undefined);
-    }
-  }, [inCall, camOff, localStream, localStreamVersion, tab]);
 
   const handleChatTextChange = (next: string) => {
     setMsgText(next);
@@ -713,6 +646,9 @@ export function CommsSection() {
   const handleSendSnap = (e: React.FormEvent) => {
     e.preventDefault();
     if (!snapCaption.trim() || snapUploading) return;
+    if (saveSnapOnSend) {
+      pendingAutoSaveRef.current = new Set(snaps.map((s) => s.id));
+    }
     sendInstantSnap({
       caption: snapCaption.trim(),
       imageUrl: snapImage,
@@ -724,6 +660,25 @@ export function CommsSection() {
     setSnapMediaId(undefined);
     setSnapOriginalDataUrl(undefined);
     setSnapUploadError(null);
+    setSaveSnapOnSend(false);
+    setShowSnapModal(false);
+  };
+
+  const handleSendTextMoment = (input: {
+    caption: string;
+    imageUrl: string;
+    districtName: string;
+  }) => {
+    if (saveSnapOnSend) {
+      pendingAutoSaveRef.current = new Set(snaps.map((s) => s.id));
+    }
+    sendInstantSnap({
+      caption: input.caption,
+      imageUrl: input.imageUrl,
+      districtName: input.districtName,
+    });
+    setSnapUploadError(null);
+    setSaveSnapOnSend(false);
     setShowSnapModal(false);
   };
 
@@ -762,8 +717,8 @@ export function CommsSection() {
     <div
       className={
         tab === 'chat'
-          ? 'relative flex flex-col w-full h-[100dvh] lg:h-[calc(100dvh-3.5rem)] overflow-hidden bg-[var(--bg-canvas)]'
-          : 'space-y-4 p-4 sm:p-6 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10'
+          ? 'relative flex flex-col w-full h-[100dvh] lg:h-[calc(100dvh-4rem)] lg:mt-16 overflow-hidden bg-[var(--bg-canvas)]'
+          : 'space-y-4 px-4 sm:px-6 pt-[calc(env(safe-area-inset-top)+64px)] pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10'
       }
     >
       {/* Non-chat tabs header + segmented switcher */}
@@ -819,7 +774,7 @@ export function CommsSection() {
           }}
         >
           {/* Floating Translucent Native Chat Header */}
-          <header className="relative z-30 shrink-0 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-4 flex items-center justify-between gap-3">
+          <header className="relative z-30 shrink-0 pt-[calc(env(safe-area-inset-top)+60px)] lg:pt-3 pb-3 px-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -1471,481 +1426,53 @@ export function CommsSection() {
         </section>
       )}
 
-      {/* 2. Real WebRTC Audio/Video Call Room (Full Dark Stage when Active + 64px Controls) */}
+      {/* 2. Redesigned WebRTC Audio/Video Call Room (Lobby, Full-Screen Stage, Incoming Overlay) */}
       {tab === 'call' && (
-        <section
-          className={`rounded-[24px] p-5 sm:p-6 space-y-6 transition-colors ${
-            inCall
-              ? 'bg-[#0B0E14] text-white border border-white/15 shadow-2xl'
-              : 'clean-card'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div
-                className={`flex items-center gap-2 text-xs font-semibold ${
-                  inCall ? 'text-emerald-400' : 'text-[var(--accent-primary)]'
-                }`}
-              >
-                <Shield className="w-4 h-4" />
-                <span>اتصال مشفر WebRTC مباشر</span>
-              </div>
-              <h2
-                className={`text-lg sm:text-xl font-bold font-display mt-1 ${
-                  inCall ? 'text-white' : 'text-[var(--text-primary)]'
-                }`}
-              >
-                {inCall
-                  ? `مكالمة ${callMode === 'video' ? 'مرئية' : 'صوتية'} نشطة للثلاثي`
-                  : 'غرفة الاتصال الآمن للثلاثي'}
-              </h2>
-            </div>
-
-            {!inCall && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void startCall('audio')}
-                  className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-2"
-                >
-                  <Phone className="w-4 h-4" />
-                  <span>
-                    {activeRemotePeersCount > 0 ? 'انضمام للمكالمة' : 'اتصال صوتي'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void startCall('video')}
-                  className="min-h-[44px] px-4 rounded-full btn-cta-solid text-xs font-bold flex items-center gap-2"
-                >
-                  <Video className="w-4 h-4" />
-                  <span>اتصال مرئي</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {callError && (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3.5 py-2.5 text-xs text-[var(--danger)]"
-            >
-              <span className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{callError}</span>
-              </span>
-              <button
-                type="button"
-                onClick={clearCallError}
-                aria-label="إغلاق تنبيه المكالمة"
-                className="p-1 hover:opacity-75"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          {inCall && audioBlocked && (
-            <div className="rounded-2xl bg-emerald-500/15 border border-emerald-400/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-white">
-              <span className="font-semibold">
-                المتصفح حجب تشغيل الصوت التلقائي — اضغط للتفعيل الآن:
-              </span>
-              <button
-                type="button"
-                onClick={resumeBlockedAudio}
-                className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5"
-              >
-                <Volume2 className="w-4 h-4" />
-                <span>تفعيل سماعة الهاتف</span>
-              </button>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {members.map((m) => {
-              const isMe = m.id === activeMember.id;
-              const isOnline = onlineByMember[m.id];
-              const cloudPeer = callPeers.find((p) => p.id === m.id && p.active);
-              const remoteStream = remoteStreams[m.id];
-              const connState = peerConnStates[m.id];
-              const isPeerInCall = isMe
-                ? inCall
-                : Boolean(cloudPeer || remoteStream);
-              const hasRemoteVideoTrack = Boolean(
-                remoteStream
-                  ?.getVideoTracks()
-                  .some((t) => t.enabled && t.readyState === 'live')
-              );
-              const showRemoteVideo = Boolean(
-                remoteStream && (cloudPeer?.camOn || hasRemoteVideoTrack)
-              );
-
-              let statusText = isOnline
-                ? `متصل الآن · ${PRESENCE_META[m.presence].label}`
-                : `غير متصل · ${PRESENCE_META[m.presence].label}`;
-              if (isMe && inCall) {
-                statusText = micMuted ? 'الميكروفون مكتوم' : 'صوتك متصل الآن';
-              } else if (!isMe && cloudPeer) {
-                if (connState === 'connected') {
-                  statusText = cloudPeer.micMuted
-                    ? 'متصل (صامت)'
-                    : 'متصل بالبث الصوتي المباشر';
-                } else if (connState === 'disconnected') {
-                  statusText = 'انقطع الاتصال مؤقتاً — جاري الإعادة...';
-                } else if (connState === 'failed') {
-                  statusText = 'تعذر اختراق الشبكة (جرب إعادة الربط)';
-                } else if (connState === 'connecting' || connState === 'new' || inCall) {
-                  statusText = 'جاري تأسيس اتصال WebRTC...';
-                } else {
-                  statusText = 'متواجد في غرفة الاتصال الآن';
-                }
-              } else if (inCall && !isMe) {
-                statusText = isOnline
-                  ? 'متصل الآن · بانتظار انضمامه للمكالمة'
-                  : 'غير متصل حالياً';
-              }
-
-              const showReconnectButton = Boolean(
-                inCall && !isMe && cloudPeer && connState !== 'connected'
-              );
-
-              return (
-                <div
-                  key={m.id}
-                  className={`border rounded-[20px] p-5 flex flex-col items-center text-center gap-3 transition-colors ${
-                    inCall
-                      ? isPeerInCall
-                        ? 'bg-white/[0.06] border-emerald-400/50'
-                        : 'bg-white/[0.03] border-white/10'
-                      : isPeerInCall
-                        ? 'bg-[var(--bg-surface-soft)] border-[var(--accent-primary-border)]'
-                        : 'bg-[var(--bg-surface-soft)] border-[var(--border-subtle)]'
-                  }`}
-                >
-                  {isMe && inCall && !camOff ? (
-                    <video
-                      ref={localVideoRef}
-                      autoPlay
-                      muted
-                      playsInline
-                      aria-label="معاينة الكاميرا المحلية"
-                      className="w-full h-40 rounded-2xl object-cover bg-slate-950 border border-white/15 -scale-x-100"
-                    />
-                  ) : !isMe && remoteStream ? (
-                    <>
-                      <RemoteStreamAudioVideo
-                        stream={remoteStream}
-                        muted={!speakerOn}
-                        showVideo={showRemoteVideo}
-                        memberName={m.name}
-                        resumeTick={audioResumeTick}
-                        onAudioBlocked={markAudioBlocked}
-                      />
-                      {!showRemoteVideo && (
-                        <MemberAvatar
-                          name={m.name}
-                          avatarUrl={m.avatarUrl}
-                          accentColor={m.accentColor}
-                          size="lg"
-                          rounded="full"
-                          presence={m.presence}
-                          online={isOnline}
-                        />
-                      )}
-                    </>
-                  ) : (
-                    <MemberAvatar
-                      name={m.name}
-                      avatarUrl={m.avatarUrl}
-                      accentColor={m.accentColor}
-                      size="lg"
-                      rounded="full"
-                      presence={m.presence}
-                      online={isOnline}
-                    />
-                  )}
-
-                  <div>
-                    <div
-                      className={`text-base font-bold ${
-                        inCall ? 'text-white' : 'text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {m.name}
-                    </div>
-                    <div
-                      className={`text-xs mt-0.5 ${
-                        inCall ? 'text-slate-300' : 'text-[var(--text-muted)]'
-                      }`}
-                    >
-                      {m.deviceLabel}
-                    </div>
-                  </div>
-
-                  {isMe && inCall && (
-                    <div className="w-full max-w-[180px] space-y-1.5">
-                      <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${
-                            micMuted ? 'bg-rose-500' : 'bg-emerald-400'
-                          }`}
-                          style={{
-                            width: `${micMuted ? 0 : Math.max(6, micLevel)}%`,
-                          }}
-                        />
-                      </div>
-                      <div className="text-xs text-slate-300 flex items-center justify-center gap-1">
-                        <Radio className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>مستوى الميكروفون</span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div
-                    className={`text-xs font-semibold ${
-                      isPeerInCall
-                        ? connState === 'failed'
-                          ? 'text-rose-400'
-                          : inCall
-                            ? 'text-emerald-300'
-                            : 'text-[var(--success)]'
-                        : isOnline
-                          ? inCall
-                            ? 'text-emerald-200'
-                            : 'text-[var(--accent-primary)]'
-                          : inCall
-                            ? 'text-slate-400'
-                            : 'text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {statusText}
-                  </div>
-
-                  {showReconnectButton && (
-                    <button
-                      type="button"
-                      onClick={() => void reconnectCallPeer(m.id)}
-                      className="min-h-[36px] px-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 transition-colors"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>إعادة ربط</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {inCall && (
-            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
-              <div className="flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={toggleMicMute}
-                  aria-label={micMuted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
-                  className={`w-16 h-16 rounded-full border flex items-center justify-center transition-colors ${
-                    micMuted
-                      ? 'bg-rose-500/25 border-rose-400 text-rose-200'
-                      : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
-                  }`}
-                >
-                  {micMuted ? (
-                    <MicOff className="w-6 h-6" />
-                  ) : (
-                    <Mic className="w-6 h-6" />
-                  )}
-                </button>
-                <span className="text-xs text-slate-300">
-                  {micMuted ? 'مكتوم' : 'الميكروفون'}
-                </span>
-              </div>
-
-              <div className="flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void toggleCamera()}
-                  aria-label={camOff ? 'تشغيل الكاميرا' : 'إيقاف الكاميرا'}
-                  className={`w-16 h-16 rounded-full border flex items-center justify-center transition-colors ${
-                    camOff
-                      ? 'bg-white/10 border-white/20 text-white hover:bg-white/20'
-                      : 'bg-sky-500/25 border-sky-400 text-sky-200'
-                  }`}
-                >
-                  {camOff ? (
-                    <VideoOff className="w-6 h-6" />
-                  ) : (
-                    <Video className="w-6 h-6" />
-                  )}
-                </button>
-                <span className="text-xs text-slate-300">
-                  {camOff ? 'الكاميرا' : 'إيقاف'}
-                </span>
-              </div>
-
-              <div className="flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={toggleSpeaker}
-                  aria-label={speakerOn ? 'كتم السماعة' : 'تشغيل السماعة'}
-                  className="w-16 h-16 rounded-full bg-white/10 border border-white/20 text-white hover:bg-white/20 flex items-center justify-center transition-colors"
-                >
-                  {speakerOn ? (
-                    <Volume2 className="w-6 h-6 text-emerald-400" />
-                  ) : (
-                    <VolumeX className="w-6 h-6 text-rose-300" />
-                  )}
-                </button>
-                <span className="text-xs text-slate-300">
-                  {speakerOn ? 'السماعة' : 'صامت'}
-                </span>
-              </div>
-
-              <div className="flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void hangUpCall()}
-                  aria-label="إنهاء المكالمة"
-                  className="w-16 h-16 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg transition-colors"
-                >
-                  <PhoneOff className="w-6 h-6" />
-                </button>
-                <span className="text-xs text-rose-300 font-semibold">إنهاء</span>
-              </div>
-            </div>
-          )}
-        </section>
+        <CallRoomView
+          members={members}
+          activeMember={activeMember}
+          onlineByMember={onlineByMember}
+          callPeers={callPeers}
+          inCall={inCall}
+          callMode={callMode}
+          micMuted={micMuted}
+          camOff={camOff}
+          speakerOn={speakerOn}
+          audioBlocked={audioBlocked}
+          audioResumeTick={audioResumeTick}
+          localStream={localStream}
+          callError={callError}
+          micLevel={micLevel}
+          remoteStreams={remoteStreams}
+          peerConnStates={peerConnStates}
+          onStartCall={(mode) => void startCall(mode)}
+          onHangUp={() => void hangUpCall()}
+          onToggleMic={toggleMicMute}
+          onToggleCamera={() => void toggleCamera()}
+          onToggleSpeaker={toggleSpeaker}
+          onReconnectPeer={(id) => void reconnectCallPeer(id)}
+          onMarkAudioBlocked={markAudioBlocked}
+          onResumeAudio={resumeBlockedAudio}
+          onClearError={clearCallError}
+          onMinimize={() => setActiveSection('overview')}
+        />
       )}
 
-      {/* 3. Instant Photo Snaps (24-Hour Ephemeral Stories + Permanent Memory Archive) */}
+      {/* 3. Redesigned Instant Moments / Stories Row & Full-Screen Viewer */}
       {tab === 'instant' && (
-        <section className="space-y-4">
-          <div className="clean-card rounded-[20px] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Camera className="w-5 h-5 text-[var(--accent-primary)]" />
-              <div>
-                <h3 className="text-base font-bold font-display text-[var(--text-primary)]">
-                  اللحظات الفورية · 24 ساعة ({activeSnaps.length})
-                </h3>
-                <p className="text-xs text-[var(--text-muted)]">
-                  تظهر كقصة سريعة ويمكنك حفظ المميز منها في أرشيف الذكريات
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowMemoriesModal(true)}
-                className="min-h-[44px] px-3.5 rounded-full btn-surface-pill text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <BookmarkCheck className="w-4 h-4 text-[var(--accent-primary)]" />
-                <span>أرشيف الذكريات ({savedMemories.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSnapModal(true)}
-                className="min-h-[44px] px-4 rounded-full btn-cta-emerald text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إرسال لحظة</span>
-              </button>
-            </div>
-          </div>
-
-          {activeSnaps.length === 0 ? (
-            <EmptyState
-              icon={Camera}
-              title="لا توجد لحظات نشطة خلال 24 ساعة"
-              description="التقط أول لحظة ميدانية ليراها الثلاثي في شريط القصص العلوي."
-              action={
-                <button
-                  type="button"
-                  onClick={() => setShowSnapModal(true)}
-                  className="min-h-[44px] px-5 rounded-full btn-cta-emerald text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>إرسال لحظة الآن</span>
-                </button>
-              }
-            />
-          ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {activeSnaps.map((snap) => {
-                const sender = members.find((m) => m.id === snap.senderId);
-                const reacted = snap.reactions.includes(activeMember.id);
-                const isSaved = savedSnapIds.has(snap.id);
-                return (
-                  <article
-                    key={snap.id}
-                    className="clean-card-interactive aspect-[3/4] rounded-[24px] overflow-hidden relative bg-[#0B0E14] group"
-                  >
-                    <img
-                      src={snap.imageUrl}
-                      alt={snap.caption}
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/30 pointer-events-none" />
-
-                    <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
-                      <span className="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-bold text-white truncate max-w-[54%]">
-                        {sender?.name}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => saveSnapToMemories(snap.id)}
-                          disabled={isSaved}
-                          aria-label={isSaved ? 'محفوظة في الذكريات' : 'حفظ في الذكريات'}
-                          title={isSaved ? 'محفوظة في الذكريات' : 'حفظ في الذكريات'}
-                          className={`min-h-[36px] min-w-[36px] px-2 rounded-full backdrop-blur-md border text-xs font-semibold flex items-center justify-center ${
-                            isSaved
-                              ? 'bg-emerald-500 border-emerald-300 text-slate-950'
-                              : 'bg-black/45 border-white/15 text-white hover:bg-black/65'
-                          }`}
-                        >
-                          {isSaved ? (
-                            <BookmarkCheck className="w-3.5 h-3.5" />
-                          ) : (
-                            <BookmarkPlus className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleSnapReaction(snap.id)}
-                          aria-label={`تفاعل على صورة ${sender?.name ?? ''}`}
-                          className={`min-h-[36px] px-2.5 rounded-full backdrop-blur-md border text-xs font-semibold flex items-center gap-1 ${
-                            reacted
-                              ? 'bg-rose-500/85 border-rose-300/60 text-white'
-                              : 'bg-black/45 border-white/15 text-white/90 hover:bg-black/65'
-                          }`}
-                        >
-                          <Heart className="w-3.5 h-3.5" />
-                          <span className="font-mono-nums">
-                            {snap.reactions.length}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="absolute bottom-3.5 inset-x-3.5 space-y-1">
-                      <p className="text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug">
-                        {snap.caption}
-                      </p>
-                      <div className="flex items-center justify-between text-xs text-white/85">
-                        <span className="truncate">{snap.districtName}</span>
-                        <span className="shrink-0 font-mono-nums">
-                          {formatRemainingStoryHours(snap)}
-                        </span>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        <StoriesView
+          members={members}
+          activeMember={activeMember}
+          activeSnaps={activeSnaps}
+          savedMemories={savedMemories}
+          savedSnapIds={savedSnapIds}
+          uploadingProgress={snapUploading ? 68 : undefined}
+          onOpenCreate={() => setShowSnapModal(true)}
+          onOpenMemories={() => setShowMemoriesModal(true)}
+          onSaveToMemories={saveSnapToMemories}
+          onToggleReaction={toggleSnapReaction}
+          onSendReply={(text) => sendMessage(text)}
+        />
       )}
 
       {/* 4. Private 3-Member Posts & Diaries */}
@@ -2121,110 +1648,30 @@ export function CommsSection() {
         </form>
       </ActionModal>
 
-      {/* Pop-up Modal: Instant Snap */}
-      <ActionModal
+      {/* Full-Screen Sheet: Create Moment (Photo/Camera or Text-only + Save to Memories toggle) */}
+      <CreateMomentSheet
         open={showSnapModal}
+        authorName={activeMember.name}
+        districts={districts}
+        presetImages={PRESET_SNAP_IMAGES}
+        imageUrl={snapImage}
+        caption={snapCaption}
+        district={snapDistrict}
+        uploading={snapUploading}
+        uploadError={snapUploadError}
+        saveToMemories={saveSnapOnSend}
         onClose={() => setShowSnapModal(false)}
-        title="إرسال صورة فورية (لحظة حية)"
-        subtitle={`باسم: ${activeMember.name}`}
-      >
-        <form onSubmit={handleSendSnap} className="space-y-4">
-          <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-[var(--bg-input)] border border-[var(--border-subtle)]">
-            <img
-              src={snapImage}
-              alt="معاينة الصورة الفورية"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {PRESET_SNAP_IMAGES.map((preset) => (
-              <button
-                key={preset.url}
-                type="button"
-                onClick={() => {
-                  setSnapImage(preset.url);
-                  setSnapUploadError(null);
-                }}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium ${
-                  snapImage === preset.url
-                    ? 'bg-[var(--accent-primary-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-semibold'
-                    : 'btn-surface-pill'
-                }`}
-              >
-                {preset.label}
-              </button>
-            ))}
-            <label className="min-h-[38px] px-3 py-1.5 rounded-xl btn-surface-pill text-xs font-medium flex items-center gap-1.5 cursor-pointer">
-              <ImagePlus className="w-4 h-4 text-[var(--accent-primary)]" />
-              <span>{snapUploading ? 'جاري ضغط الصورة...' : 'رفع من الجهاز'}</span>
-              <input
-                type="file"
-                accept="image/*"
-                disabled={snapUploading}
-                onChange={handleSnapFileUpload}
-                className="sr-only"
-              />
-            </label>
-          </div>
-
-          {snapUploadError && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] px-3 py-2 text-xs text-[var(--danger)]"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{snapUploadError}</span>
-            </div>
-          )}
-
-          <select
-            aria-label="المنطقة"
-            value={snapDistrict}
-            onChange={(e) => setSnapDistrict(e.target.value)}
-            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] outline-none"
-          >
-            {districts.length === 0 ? (
-              <option value="ولاية وهران">ولاية وهران</option>
-            ) : (
-              districts.map((d) => (
-                <option key={d.id} value={d.loreName}>
-                  {d.loreName}
-                </option>
-              ))
-            )}
-          </select>
-
-          <input
-            type="text"
-            required
-            autoFocus
-            aria-label="تعليق اللحظة الفورية"
-            value={snapCaption}
-            onChange={(e) => setSnapCaption(e.target.value)}
-            placeholder="ماذا يحدث الآن في هذه اللحظة؟"
-            className="w-full min-h-[44px] bg-[var(--bg-input)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] rounded-xl px-3.5 text-sm text-[var(--text-primary)] outline-none"
-          />
-
-          <div className="flex items-center gap-2 pt-1">
-            <button
-              type="submit"
-              disabled={snapUploading}
-              className="flex-1 min-h-[44px] rounded-xl btn-cta-emerald disabled:opacity-60 text-sm font-bold"
-            >
-              بث اللحظة للثلاثي
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSnapModal(false)}
-              className="min-h-[44px] px-4 rounded-xl btn-surface-pill text-xs font-medium"
-            >
-              إلغاء
-            </button>
-          </div>
-        </form>
-      </ActionModal>
+        onSelectPreset={(url) => {
+          setSnapImage(url);
+          setSnapUploadError(null);
+        }}
+        onFileUpload={handleSnapFileUpload}
+        onCaptionChange={setSnapCaption}
+        onDistrictChange={setSnapDistrict}
+        onSaveToMemoriesChange={setSaveSnapOnSend}
+        onSubmitPhoto={handleSendSnap}
+        onSubmitTextMoment={handleSendTextMoment}
+      />
 
       {/* Pop-up Modal: Private Post (Multi-Image Album 1-4 + Auto-Saved Drafts) */}
       <ActionModal

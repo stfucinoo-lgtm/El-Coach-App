@@ -60,6 +60,21 @@
     --status-offline: #64748B;
     --status-unread: var(--danger);
 
+    /* Call Stage & Stories Tokens (exact existing palette values) */
+    --call-stage: #0B0E14;
+    --call-tile-bg: #111318;
+    --call-tile-soft: #161921;
+    --call-scrim: rgba(11, 14, 20, 0.72);
+    --call-control-bg: rgba(255, 255, 255, 0.12);
+    --call-control-bg-hover: rgba(255, 255, 255, 0.2);
+    --call-control-border: rgba(255, 255, 255, 0.16);
+    --call-end-bg: #E11D48;
+    --call-end-hover: #F43F5E;
+    --call-speaking: #10B981;
+    --story-ring-gradient: linear-gradient(135deg, var(--accent-primary) 0%, var(--gold) 100%);
+    --story-ring-seen: var(--border-strong);
+    --story-overlay: rgba(8, 9, 12, 0.96);
+
     --cta-solid-bg: #0F172A;
     --cta-solid-hover: #1E293B;
     --cta-solid-fg: #FFFFFF;
@@ -164,6 +179,21 @@
     --status-online: #10B981;
     --status-offline: #64748B;
     --status-unread: var(--danger);
+
+    /* Call Stage & Stories Tokens (exact existing palette values) */
+    --call-stage: #0B0E14;
+    --call-tile-bg: #111318;
+    --call-tile-soft: #161921;
+    --call-scrim: rgba(11, 14, 20, 0.72);
+    --call-control-bg: rgba(255, 255, 255, 0.12);
+    --call-control-bg-hover: rgba(255, 255, 255, 0.2);
+    --call-control-border: rgba(255, 255, 255, 0.16);
+    --call-end-bg: #E11D48;
+    --call-end-hover: #F43F5E;
+    --call-speaking: #10B981;
+    --story-ring-gradient: linear-gradient(135deg, var(--accent-primary) 0%, var(--gold) 100%);
+    --story-ring-seen: var(--border-strong);
+    --story-overlay: rgba(8, 9, 12, 0.96);
 
     --cta-solid-bg: #10B981;
     --cta-solid-hover: #34D399;
@@ -443,6 +473,26 @@
   }
 }
 
+@keyframes speakingRingPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes callAvatarBreathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.22;
+  }
+}
+
 .animate-sheet-up {
   animation: sheetSlideUp var(--dur-base) var(--ease-out);
 }
@@ -455,10 +505,63 @@
   animation: skeletonShimmer 1.2s ease-in-out infinite;
 }
 
+.animate-speaking-ring {
+  animation: speakingRingPulse 1.6s var(--ease-out) infinite;
+}
+
+.animate-call-breathe {
+  animation: callAvatarBreathe 1.8s var(--ease-out) infinite;
+}
+
+/* Floating Brand Pill & Dropdown Menu Motion */
+.brand-pill-trigger {
+  transition:
+    transform 200ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 180ms var(--ease-out);
+  will-change: transform;
+}
+
+.brand-pill-visible {
+  transform: translate3d(0, 0, 0);
+}
+
+.brand-pill-hidden {
+  transform: translate3d(0, calc(-100% - 20px - env(safe-area-inset-top)), 0);
+}
+
+.brand-menu-backdrop {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+
+.brand-menu-backdrop.is-open {
+  opacity: 1;
+  transition-duration: 200ms;
+}
+
+.brand-menu-panel {
+  opacity: 0;
+  transform: translate3d(0, -8px, 0) scale(0.96);
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+  will-change: opacity, transform;
+}
+
+.brand-menu-panel.is-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition-duration: 200ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-up,
   .animate-section-in,
-  .animate-skeleton {
+  .animate-skeleton,
+  .animate-speaking-ring,
+  .animate-call-breathe {
     animation: none !important;
   }
   *,
@@ -466,6 +569,18 @@
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+  .brand-menu-panel,
+  .brand-menu-panel.is-open {
+    transform: none !important;
+    transition: opacity 150ms ease !important;
+  }
+  .brand-menu-backdrop,
+  .brand-menu-backdrop.is-open {
+    transition: opacity 150ms ease !important;
+  }
+  .brand-pill-trigger {
+    transition: transform 150ms ease !important;
   }
   button:not(:disabled):active,
   [role="button"]:not([aria-disabled="true"]):active,
